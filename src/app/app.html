@@ -1,1 +1,43 @@
-<canvas id="app"></canvas>
+<canvas #canvas id="app"></canvas>
+
+<div id="loading" class="loading">
+  <div class="loading-title">Village de Three.js</div>
+  <div class="loading-bar"><div id="loading-fill"></div></div>
+  <div id="loading-text">Chargement…</div>
+</div>
+
+<div class="hud">
+  <div class="crosshair" id="crosshair"></div>
+  <div class="prompt" id="prompt"></div>
+
+  <div class="dialog" id="dialog">
+    <div class="dialog-name" id="dialog-name"></div>
+    <div class="dialog-text" id="dialog-text"></div>
+  </div>
+
+  <div class="status">
+    <span id="clock">10:30</span>
+    <span id="weather">☀️</span>
+    <span id="coins">🪙 0</span>
+  </div>
+
+  <canvas id="minimap" class="minimap" width="200" height="200"></canvas>
+  <div class="speedo" id="speedo"></div>
+  <div class="toast" id="toast"></div>
+
+  <div class="help" id="help">
+    <b>Commandes</b>
+    <ul>
+      <li><kbd>ZQSD</kbd> / <kbd>WASD</kbd> / flèches : se déplacer</li>
+      <li><kbd>Souris</kbd> : regarder · <kbd>Clic</kbd> : lancer une boule</li>
+      <li><kbd>Shift</kbd> courir · <kbd>Espace</kbd> sauter · <kbd>C</kbd> s'accroupir</li>
+      <li><kbd>E</kbd> interagir (parler, s'asseoir, conduire…)</li>
+      <li><kbd>H</kbd> klaxon · <kbd>V</kbd> mode vol (<kbd>Espace</kbd>/<kbd>Ctrl</kbd>)</li>
+      <li><kbd>T</kbd> vitesse du temps · <kbd>Y</kbd> +3 h · <kbd>R</kbd> météo</li>
+      <li><kbd>N</kbd> minimap · <kbd>I</kbd> cette aide · <kbd>Échap</kbd> libérer la souris</li>
+    </ul>
+    <i>Ramasse les pièces dorées 🪙 et apporte-les au maire pour lancer le feu d'artifice !</i>
+  </div>
+
+  <div class="start" id="start">Cliquez pour jouer</div>
+</div>

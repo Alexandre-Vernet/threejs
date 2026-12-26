@@ -1,0 +1,130 @@
+import * as T from 'three';
+import { Assets } from '../core/assets';
+import { Sfx } from '../core/audio';
+import { Colliders } from '../core/colliders';
+import { Rng } from '../core/rng';
+import { Hud } from '../ui/hud';
+import { Creatures } from './creatures';
+import { Effects } from './effects';
+import { Environment } from './environment';
+import { LampField } from './lamps';
+import { Rect } from './layout';
+
+export interface Interactable {
+  /** position monde (référence vivante : les PNJ la mettent à jour en marchant) */
+  pos: T.Vector3;
+  radius: number;
+  /** texte affiché ; `null` désactive l'interaction pour l'instant */
+  label: () => string | null;
+  action: () => void;
+}
+
+/** Obstacle dynamique pour les voitures (piéton, joueur, voiture du joueur). */
+export interface DynamicObstacle {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export interface NpcSpawn {
+  pos: T.Vector3;
+  /** rotation Y (l'avant du modèle est +Z) */
+  yaw: number;
+  name: string;
+  role: string;
+  lines: string[];
+  anim: 'idle' | 'sit' | 'wave' | 'emote-yes' | 'holding-both' | 'interact-right' | 'sprint';
+  /** hauteur à laquelle poser le PNJ (assis sur un banc…) */
+  lift?: number;
+  /** rayon d'interaction (m) */
+  radius?: number;
+  /** donne une pièce au joueur la première fois qu'on lui parle */
+  givesCoin?: boolean;
+  /** déclenche le feu d'artifice (maire) */
+  mayor?: boolean;
+}
+
+export interface PlayerLike {
+  /** position des pieds (ou de la voiture quand on conduit) */
+  pos: T.Vector3;
+  inCar: boolean;
+  /** vitesse horizontale (m/s) */
+  speed: number;
+  sitAt(pos: T.Vector3, yaw: number): void;
+  enterCar(): void;
+  ride(obj: T.Object3D | null, offset?: T.Vector3): void;
+  readonly isRiding: boolean;
+  readonly isSitting: boolean;
+  /** direction du regard (horizontale) */
+  forward(out?: T.Vector3): T.Vector3;
+  /** vrai quand le joueur se tient sur la chaussée (les voitures doivent s'arrêter) */
+  obstacle: DynamicObstacle;
+}
+
+export interface MinimapDot {
+  x: number;
+  z: number;
+  color: string;
+  size: number;
+}
+
+/** Contexte partagé entre tous les modules du village. */
+export interface Ctx {
+  scene: T.Scene;
+  renderer: T.WebGLRenderer;
+  camera: T.PerspectiveCamera;
+  assets: Assets;
+  rng: Rng;
+  colliders: Colliders;
+  sfx: Sfx;
+  env: Environment;
+  hud: Hud;
+  player: PlayerLike;
+  effects: Effects;
+  /** zones d'eau peu profonde (étang) : ralentissent le joueur */
+  water: Array<(x: number, z: number) => boolean>;
+  interactables: Interactable[];
+  /** fonctions appelées à chaque frame (dt en secondes, t = temps écoulé) */
+  updaters: Array<(dt: number, t: number) => void>;
+  /** hauteur du sol à (x, z) — ponts, marches… */
+  groundHeights: Array<(x: number, z: number) => number | null>;
+  /** points dynamiques dessinés sur la minimap */
+  minimapSources: Array<() => MinimapDot[]>;
+  /** dessins statiques de la minimap (coordonnées monde, 1 px = 1 m) */
+  minimapStatics: Array<(g: CanvasRenderingContext2D) => void>;
+  lamps: LampField;
+  /** surfaces dallées (pas d'herbe) */
+  pavedAreas: Rect[];
+  /** zones où l'on ne plante pas d'arbres aléatoires */
+  noTree: Rect[];
+  creatures: Creatures;
+  /** groupes d'habitants qui flânent dans une zone ; `kids` = enfants qui courent */
+  crowds: { zone: Rect; count: number; kids?: boolean }[];
+  /** zones où planter des arbres supplémentaires (sous-bois) */
+  treeZones: { zone: Rect; count: number }[];
+  /** PNJ à créer (boutiquiers, pêcheur, gens assis…) */
+  npcSpawns: NpcSpawn[];
+  /** fait s'envoler les oiseaux autour d'un point (cloche, pétard…) */
+  flushBirds?: (pos: T.Vector3) => void;
+  /** événements globaux */
+  game: {
+    coins: number;
+    coinsTotal: number;
+    /** emplacements où des pièces seront posées (remplis par les modules) */
+    coinSpots: T.Vector3[];
+    addCoin: () => void;
+    /** dépense des pièces ; renvoie false si le joueur n'en a pas assez */
+    spendCoins: (n: number) => boolean;
+    /** lance le feu d'artifice sur la place */
+    startFireworks: () => void;
+  };
+}
+
+export const groundHeightAt = (ctx: Ctx, x: number, z: number) => {
+  let h = 0;
+  for (const fn of ctx.groundHeights) {
+    const v = fn(x, z);
+    if (v !== null && v > h) h = v;
+  }
+  return h;
+};

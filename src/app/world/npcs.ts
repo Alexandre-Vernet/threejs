@@ -1,0 +1,531 @@
+import * as T from 'three';
+import { CHARACTER_MODELS } from '../core/assets';
+import { Point2 } from '../core/colliders';
+import { Rng, angleDiff, clamp, headingY, rand } from '../core/rng';
+import { Ctx, DynamicObstacle, MinimapDot, NpcSpawn } from './context';
+import { ARMS, L, Rect, armPoint } from './layout';
+import { Traffic } from './traffic';
+
+const NAMES_M = ['Louis', 'Hugo', 'Arthur', 'Jules', 'Léon', 'Gaspard', 'Théo', 'Marcel', 'Émile', 'Basile', 'Paul', 'Victor', 'Nicolas', 'Antoine'];
+const NAMES_F = ['Emma', 'Jade', 'Louise', 'Alice', 'Chloé', 'Léa', 'Manon', 'Camille', 'Margaux', 'Inès', 'Zoé', 'Juliette', 'Rose', 'Anaïs'];
+
+const GENERIC_LINES = [
+  'Bonjour ! Belle journée pour se promener dans le village.',
+  'Vous avez vu le sapin sur la place ? Il est magnifique !',
+  'Les voitures s\'arrêtent toujours aux passages piétons, ici. Enfin… presque toujours.',
+  'Il paraît qu\'il y a des pièces dorées cachées un peu partout.',
+  'Le maire cherche quelqu\'un pour l\'aider à organiser un feu d\'artifice.',
+  'Faites un tour au parc : les canards sont adorables.',
+  'Le moulin tourne mieux quand il y a du vent… ou quand on appuie sur E !',
+  'Je ne me lasse jamais de ce village.',
+  'Attention aux boules de neige !',
+  'Le boulanger fait les meilleurs croissants à dix lieues à la ronde.',
+];
+
+const KID_LINES = [
+  'Attrape-moi si tu peux !',
+  'On joue à chat ! Tu veux jouer ?',
+  "J'ai vu un canard qui m'a regardé de travers.",
+  "Ma maman dit qu'il ne faut pas lancer de boules de neige. Mais c'est trop drôle !",
+];
+
+const TIME_LINES = {
+  night: ['Il fait nuit noire… mais les lampadaires sont jolis, non ?', 'Chut, il se fait tard !'],
+  rain: ['Quelle pluie ! Heureusement j\'ai mon parapluie.', 'Les flaques, c\'est pour les enfants… et pour moi.'],
+  snow: ['Il neige ! Un vrai lendemain de Noël.', 'La neige, ça rend tout plus calme, vous ne trouvez pas ?'],
+};
+
+type Anim =
+  | 'idle' | 'walk' | 'sprint' | 'sit' | 'emote-yes' | 'emote-no' | 'interact-right'
+  | 'holding-both' | 'wheelchair-sit' | 'wheelchair-move-forward' | 'pick-up' | 'jump' | 'crouch';
+
+type Behaviour =
+  | { kind: 'static' }
+  | { kind: 'walker' }
+  | { kind: 'wanderer'; zone: Rect }
+  ;
+
+interface GraphNode { id: number; x: number; z: number; edges: { to: number; cross?: number }[] }
+
+/** Réseau de trottoirs et de passages piétons. */
+function buildSidewalkGraph() {
+  const nodes: GraphNode[] = [];
+  const add = (x: number, z: number) => {
+    const n = { id: nodes.length, x, z, edges: [] };
+    nodes.push(n);
+    return n;
+  };
+  const link = (a: GraphNode, b: GraphNode, cross?: number) => {
+    a.edges.push({ to: b.id, cross });
+    b.edges.push({ to: a.id, cross });
+  };
+  const SW = (L.roadHalf + L.sidewalkOuter) / 2;
+  // extrémités des passages piétons : cw[arm][side]
+  const cw: GraphNode[][] = [];
+  ARMS.forEach((arm, ai) => {
+    const row: GraphNode[] = [];
+    for (const side of [-1, 1]) {
+      const p = armPoint(arm, L.crossS, side * (SW + 0.2));
+      row.push(add(p.x, p.z));
+    }
+    cw.push(row);
+    link(row[0], row[1], ai);
+    // trottoirs vers l'extérieur
+    for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? -1 : 1;
+      let prev = row[k];
+      for (let s = L.corner + 6; s <= 200; s += 26) {
+        const p = armPoint(arm, s, side * SW);
+        const n = add(p.x, p.z);
+        link(prev, n);
+        prev = n;
+      }
+    }
+  });
+  // liaisons d'angle autour du rond-point
+  ARMS.forEach((a, i) => {
+    const b = ARMS[(i + 1) % 4];
+    const ka = armPoint(a, L.crossS), kb = armPoint(b, L.crossS);
+    const corner = add(ka.x + kb.x, ka.z + kb.z);
+    link(cw[i][0], corner);
+    link(corner, cw[(i + 1) % 4][1]);
+  });
+  return nodes;
+}
+
+class Npc implements DynamicObstacle {
+  x = 0;
+  z = 0;
+  radius = 0.45;
+  readonly root = new T.Group();
+  readonly pos = this.root.position;
+  yaw = 0;
+  private mixer?: T.AnimationMixer;
+  private actions = new Map<string, T.AnimationAction>();
+  private current = '';
+  state: 'move' | 'wait' | 'talk' | 'scared' | 'hit' | 'pause' = 'pause';
+  timer = 0;
+  speed = 1.4;
+  /** progression */
+  node = -1;
+  prevNode = -1;
+  target?: Point2;
+  crossing?: { arm: number; waited: number };
+  stuck = 0;
+  lastPos = new T.Vector3();
+  gaveCoin = false;
+  baseAnim: Anim = 'idle';
+  wheelchair = false;
+  kid = false;
+
+  constructor(
+    public name: string,
+    public role: string,
+    public lines: string[],
+    public behaviour: Behaviour,
+    model: T.Object3D,
+    clips: T.AnimationClip[],
+    public interactRadius = 2.6,
+    public mayor = false,
+    public givesCoin = false,
+  ) {
+    this.root.add(model);
+    this.mixer = new T.AnimationMixer(model);
+    for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+  }
+
+  play(name: Anim, fade = 0.25) {
+    if (this.current === name) return;
+    const next = this.actions.get(name);
+    if (!next) return;
+    const prev = this.actions.get(this.current);
+    next.reset().setEffectiveWeight(1).fadeIn(fade).play();
+    prev?.fadeOut(fade);
+    this.current = name;
+  }
+
+  setTimeScale(s: number) {
+    const a = this.actions.get(this.current);
+    if (a) a.timeScale = s;
+  }
+
+  tickAnimation(dt: number) {
+    this.mixer?.update(dt);
+  }
+
+  sync() {
+    this.x = this.pos.x;
+    this.z = this.pos.z;
+  }
+}
+
+/** Gestion des habitants : promeneurs sur les trottoirs, flâneurs dans les parcs, commerçants, dialogues. */
+export class Npcs {
+  list: Npc[] = [];
+  private graph = buildSidewalkGraph();
+  private heightScale = 1;
+  private lineIndex = new Map<Npc, number>();
+
+  constructor(private ctx: Ctx, private traffic: Traffic) {
+    const sample = ctx.assets.clone(CHARACTER_MODELS[0], false);
+    const h = new T.Box3().setFromObject(sample).getSize(new T.Vector3()).y;
+    this.heightScale = 1.75 / h;
+
+    const rng = ctx.rng;
+    // 1. PNJ placés par les autres modules (boutiquiers, banc, pêcheur, maire…)
+    for (const sp of ctx.npcSpawns) this.spawnStatic(sp);
+
+    // 2. promeneurs sur les trottoirs
+    for (let i = 0; i < 34; i++) this.spawnWalker(rng, i < 2);
+
+    // 3. flâneurs dans les zones
+    for (const crowd of ctx.crowds) for (let i = 0; i < crowd.count; i++) this.spawnWanderer(rng, crowd.zone, crowd.kids);
+
+    // Les voitures voient tous les habitants
+    traffic.pedestrians = this.list;
+
+    ctx.updaters.push((dt) => this.update(dt));
+    ctx.minimapSources.push(() => this.list.map((n): MinimapDot => ({ x: n.x, z: n.z, color: '#ffffff', size: 1.6 })));
+
+    // Boules de neige : les habitants touchés réagissent
+    ctx.effects.hitTesters.push((p) => {
+      for (const n of this.list) {
+        if (n.state === 'hit') continue;
+        const dx = n.x - p.x, dz = n.z - p.z;
+        if (dx * dx + dz * dz < 0.35 * 0.35 + 0.1 && p.y < 2 && p.y > 0.1) {
+          this.onHit(n);
+          return true;
+        }
+      }
+      return false;
+    });
+  }
+
+  private makeModel(rng: Rng, female?: boolean) {
+    const isFemale = female ?? rng.chance(0.5);
+    const letter = 'abcdef'[rng.int(0, 5)];
+    const path = `models/characters/character-${isFemale ? 'female' : 'male'}-${letter}.glb`;
+    const model = this.ctx.assets.clone(path);
+    model.scale.setScalar(this.heightScale);
+    return { model, clips: this.ctx.assets.animations(path), female: isFemale };
+  }
+
+  private pickName(female: boolean) {
+    return rand.pick(female ? NAMES_F : NAMES_M);
+  }
+
+  private add(npc: Npc) {
+    npc.sync();
+    this.list.push(npc);
+    this.ctx.scene.add(npc.root);
+    npc.root.traverse((o) => ((o as T.Mesh).isMesh ? ((o.frustumCulled = true), (o.castShadow = true)) : 0));
+    this.ctx.interactables.push({
+      pos: npc.pos,
+      radius: npc.interactRadius,
+      label: () => (npc.state === 'hit' ? null : `Parler à ${npc.name}`),
+      action: () => this.talk(npc),
+    });
+  }
+
+  private spawnStatic(sp: NpcSpawn) {
+    const rng = this.ctx.rng;
+    const { model, clips, female } = this.makeModel(rng);
+    const name = sp.name || this.pickName(female);
+    const npc = new Npc(name, sp.role, sp.lines, { kind: 'static' }, model, clips, sp.radius ?? 3, !!sp.mayor, !!sp.givesCoin);
+    npc.pos.copy(sp.pos);
+    if (sp.lift) npc.pos.y += sp.lift;
+    npc.yaw = sp.yaw;
+    npc.root.rotation.y = sp.yaw;
+    npc.baseAnim = sp.anim === 'sit' ? 'sit' : sp.anim === 'wave' ? 'emote-yes' : (sp.anim as Anim);
+    npc.play(npc.baseAnim, 0);
+    npc.tickAnimation(rng.range(0, 3));
+    this.add(npc);
+  }
+
+  private spawnWalker(rng: Rng, wheelchair = false) {
+    const { model, clips, female } = this.makeModel(rng);
+    const npc = new Npc(this.pickName(female), wheelchair ? 'Habitant en fauteuil' : 'Habitant', GENERIC_LINES, { kind: 'walker' }, model, clips);
+    npc.speed = rng.range(1.15, 1.7);
+    npc.wheelchair = wheelchair;
+    if (wheelchair) {
+      const chair = this.ctx.assets.clone('models/characters/wheelchair.glb');
+      chair.scale.setScalar(this.heightScale);
+      chair.position.set(0, 0, 0.05);
+      npc.root.add(chair);
+      npc.speed = 1.3;
+    }
+    // départ sur un nœud aléatoire, puis on laisse marcher vers un voisin
+    const start = rand.pick(this.graph);
+    npc.node = start.id;
+    npc.pos.set(start.x, L.curb, start.z);
+    this.chooseNext(npc);
+    this.add(npc);
+  }
+
+  private spawnWanderer(rng: Rng, zone: Rect, kid = false) {
+    const { model, clips, female } = this.makeModel(rng);
+    const npc = new Npc(this.pickName(female), kid ? 'Enfant' : 'Habitant', kid ? KID_LINES : GENERIC_LINES, { kind: 'wanderer', zone }, model, clips);
+    npc.kid = kid;
+    npc.speed = kid ? rng.range(2.5, 3.4) : rng.range(1.0, 1.5);
+    if (kid) model.scale.multiplyScalar(0.62);
+    const p = this.randomPointIn(zone);
+    npc.pos.set(p.x, 0, p.z);
+    npc.state = 'pause';
+    npc.timer = rng.range(0, 4);
+    npc.play('idle', 0);
+    this.add(npc);
+  }
+
+  private randomPointIn(zone: Rect): Point2 {
+    const c = this.ctx.colliders;
+    for (let i = 0; i < 20; i++) {
+      const p = { x: rand.range(zone.minX + 3, zone.maxX - 3), z: rand.range(zone.minZ + 3, zone.maxZ - 3) };
+      if (!c.isBlocked(p.x, p.z, 1.0) && !this.ctx.water.some((fn) => fn(p.x, p.z))) return p;
+    }
+    return { x: (zone.minX + zone.maxX) / 2, z: (zone.minZ + zone.maxZ) / 2 };
+  }
+
+  // ---------- Dialogues ----------
+  private talk(npc: Npc) {
+    const ctx = this.ctx;
+    if (npc.state === 'hit') return;
+    npc.state = 'talk';
+    npc.timer = 6;
+    npc.play(npc.wheelchair ? 'wheelchair-sit' : 'emote-yes');
+
+    let line: string;
+    if (npc.mayor) {
+      line = this.mayorDialog();
+    } else {
+      const idx = (this.lineIndex.get(npc) ?? -1) + 1;
+      this.lineIndex.set(npc, idx);
+      const env = ctx.env;
+      const timeLines = env.night > 0.6 ? TIME_LINES.night : env.weather === 'rain' ? TIME_LINES.rain : env.weather === 'snow' ? TIME_LINES.snow : null;
+      line = timeLines && rand.chance(0.35) ? rand.pick(timeLines) : npc.lines[idx % npc.lines.length];
+      if (npc.role === 'Habitant' && rand.chance(0.25)) line = rand.pick(GENERIC_LINES);
+    }
+    if (npc.givesCoin && !npc.gaveCoin) {
+      npc.gaveCoin = true;
+      ctx.game.addCoin();
+      line += '  🪙 Tenez, une pièce pour vous !';
+    }
+    ctx.hud.say(`${npc.name} — ${npc.role}`, line);
+    ctx.sfx.voice(npc.role === 'Habitant' ? 0.8 + Math.random() * 0.6 : 1);
+  }
+
+  private mayorShown = false;
+  private mayorDialog(): string {
+    const g = this.ctx.game;
+    if (this.mayorShown) return 'Quel spectacle ! Merci encore, vous êtes un citoyen d\'honneur de notre village.';
+    if (g.coins >= 10) {
+      if (g.spendCoins(10)) {
+        this.mayorShown = true;
+        g.startFireworks();
+        return 'Dix pièces ! Magnifique ! Regardez le ciel : feu d\'artifice pour tout le village !';
+      }
+    }
+    return `Bienvenue dans notre village ! Rapportez-moi 10 pièces dorées pour financer un feu d'artifice. Vous en avez ${g.coins}.`;
+  }
+
+  private onHit(n: Npc) {
+    n.state = 'hit';
+    n.timer = 2;
+    n.play('emote-no');
+    this.ctx.hud.toast(`❄️ Touché ! ${n.name} n'est pas content…`, 1400);
+  }
+
+  // ---------- Déplacements ----------
+  private chooseNext(npc: Npc) {
+    const node = this.graph[npc.node];
+    const options = node.edges.filter((e) => e.to !== npc.prevNode);
+    const choice = options.length ? rand.pick(options) : node.edges[0];
+    // passages piétons un peu moins souvent que le trottoir
+    const pick = choice.cross !== undefined && options.length > 1 && rand.chance(0.35) ? options.find((e) => e.cross === undefined) ?? choice : choice;
+    const to = this.graph[pick.to];
+    npc.target = { x: to.x, z: to.z };
+    npc.prevNode = npc.node;
+    npc.node = to.id;
+    if (pick.cross !== undefined) {
+      npc.crossing = { arm: pick.cross, waited: 0 };
+      npc.state = 'wait';
+    } else {
+      npc.crossing = undefined;
+      npc.state = 'move';
+    }
+  }
+
+  private moveTo(npc: Npc, target: Point2, dt: number, speed: number): boolean {
+    const dx = target.x - npc.pos.x, dz = target.z - npc.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.35) return true;
+    const want = headingY(dx, dz);
+    const diff = angleDiff(want, npc.yaw);
+    npc.yaw += clamp(diff, -dt * 7, dt * 7);
+    const step = Math.min(d, speed * dt) * Math.max(0.2, 1 - Math.abs(diff) / 2);
+    npc.pos.x += (dx / d) * step;
+    npc.pos.z += (dz / d) * step;
+    return false;
+  }
+
+  private update(dt: number) {
+    dt = Math.min(dt, 0.05);
+    const ctx = this.ctx;
+    const player = ctx.player;
+    const camPos = ctx.camera.position;
+
+    for (const npc of this.list) {
+      const prevX = npc.pos.x, prevZ = npc.pos.z;
+      npc.timer -= dt;
+
+      // Le joueur arrive en voiture vers un habitant : il s'écarte
+      if (npc.behaviour.kind !== 'static' && npc.state !== 'scared' && player.inCar && player.speed > 3) {
+        const d = Math.hypot(player.pos.x - npc.x, player.pos.z - npc.z);
+        if (d < 5.5) {
+          npc.state = 'scared';
+          npc.timer = 1.6;
+          const away = Math.atan2(npc.x - player.pos.x, npc.z - player.pos.z);
+          npc.target = { x: npc.x + Math.sin(away) * 7, z: npc.z + Math.cos(away) * 7 };
+          npc.play('sprint');
+          npc.setTimeScale(1.1);
+        }
+      }
+
+      switch (npc.state) {
+        case 'talk': {
+          // se tourne vers le joueur
+          const want = headingY(player.pos.x - npc.x, player.pos.z - npc.z);
+          npc.yaw += clamp(angleDiff(want, npc.yaw), -dt * 5, dt * 5);
+          if (npc.timer <= 0) this.resume(npc);
+          break;
+        }
+        case 'hit':
+          if (npc.timer <= 0) this.resume(npc);
+          break;
+        case 'scared':
+          if (npc.target) this.moveTo(npc, npc.target, dt, 4.6);
+          if (npc.timer <= 0) this.resume(npc);
+          break;
+        case 'wait': {
+          const c = npc.crossing!;
+          c.waited += dt;
+          npc.play(npc.wheelchair ? 'wheelchair-sit' : 'idle');
+          const arm = ARMS[c.arm];
+          const clear = this.traffic.isClear(armPoint(arm, L.crossS), 22);
+          // on attend une éclaircie, mais pas indéfiniment : les voitures freinent pour les piétons engagés
+          if ((clear && c.waited > 0.4) || c.waited > 9) {
+            npc.state = 'move';
+          }
+          // regarde la route
+          npc.yaw += clamp(angleDiff(headingY(npc.target!.x - npc.x, npc.target!.z - npc.z), npc.yaw), -dt * 4, dt * 4);
+          break;
+        }
+        case 'move': {
+          const sp = npc.crossing ? Math.max(npc.speed, 1.8) : npc.speed;
+          npc.play(npc.wheelchair ? 'wheelchair-move-forward' : sp > 2.2 ? 'sprint' : 'walk');
+          npc.setTimeScale(clamp(sp / 1.4, 0.7, 1.5));
+          if (npc.behaviour.kind === 'walker') {
+            if (this.moveTo(npc, npc.target!, dt, sp)) {
+              // petite pause de temps en temps
+              if (!npc.crossing && rand.chance(0.18)) {
+                npc.state = 'pause';
+                npc.timer = rand.range(1.5, 4);
+                npc.play(npc.wheelchair ? 'wheelchair-sit' : 'idle');
+              } else this.chooseNext(npc);
+            }
+          } else if (npc.behaviour.kind === 'wanderer') {
+            if (this.moveTo(npc, npc.target!, dt, sp)) {
+              npc.state = 'pause';
+              npc.timer = rand.range(1.5, 6);
+              npc.play(rand.chance(0.25) ? 'emote-yes' : 'idle');
+            }
+            // coincé derrière un obstacle ? nouvelle destination
+            npc.stuck += Math.hypot(npc.pos.x - npc.lastPos.x, npc.pos.z - npc.lastPos.z) < sp * dt * 0.2 ? dt : -npc.stuck;
+            if (npc.stuck > 2) {
+              npc.stuck = 0;
+              npc.target = this.randomPointIn(npc.behaviour.zone);
+            }
+          }
+          break;
+        }
+        case 'pause':
+          if (npc.behaviour.kind === 'static') {
+            // reste en place
+          } else if (npc.timer <= 0) {
+            this.resume(npc);
+          }
+          break;
+      }
+
+      // collisions (arbres, bâtiments…) sauf sur les trottoirs balisés
+      if (npc.behaviour.kind !== 'static') {
+        ctx.colliders.resolve(npc.pos, npc.radius, 0);
+        npc.pos.y = npc.behaviour.kind === 'walker' && this.onPavement(npc) ? L.curb : 0;
+      }
+      npc.lastPos.set(prevX, 0, prevZ);
+      npc.sync();
+      npc.root.rotation.y = npc.yaw;
+
+      // animation uniquement pour les PNJ proches de la caméra
+      const dd = (npc.x - camPos.x) ** 2 + (npc.z - camPos.z) ** 2;
+      if (dd < 130 * 130) npc.tickAnimation(dt);
+    }
+
+    this.separate();
+  }
+
+  private onPavement(npc: Npc) {
+    // sur la chaussée (anneau, bras de route) le sol est à 0 ; ailleurs on marche sur le trottoir (hauteur de bordure)
+    if (Math.hypot(npc.x, npc.z) < L.ringOuter) return false;
+    for (const arm of ARMS) {
+      const s = npc.x * arm.d.x + npc.z * arm.d.z;
+      const lat = Math.abs(npc.x * arm.n.x + npc.z * arm.n.z);
+      if (s > 5 && lat < L.roadHalf) return false;
+    }
+    return true;
+  }
+
+  private resume(npc: Npc) {
+    if (npc.behaviour.kind === 'walker') {
+      if (npc.node >= 0) {
+        // reprend vers le prochain nœud (ou le suivant si on est dessus)
+        const n = this.graph[npc.node];
+        if (Math.hypot(n.x - npc.x, n.z - npc.z) < 0.6) this.chooseNext(npc);
+        else {
+          npc.target = { x: n.x, z: n.z };
+          npc.state = npc.crossing ? 'wait' : 'move';
+        }
+      }
+    } else if (npc.behaviour.kind === 'wanderer') {
+      npc.target = this.randomPointIn(npc.behaviour.zone);
+      npc.state = 'move';
+      npc.speed = npc.kid ? rand.range(2.5, 3.4) : rand.range(1.0, 1.5);
+    } else {
+      npc.state = 'pause';
+      npc.play(npc.baseAnim);
+    }
+  }
+
+  /** Évite que les habitants se superposent. */
+  private separate() {
+    const l = this.list;
+    for (let i = 0; i < l.length; i++) {
+      const a = l[i];
+      if (a.behaviour.kind === 'static') continue;
+      for (let j = i + 1; j < l.length; j++) {
+        const b = l[j];
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 0.64 || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2), push = (0.8 - d) * 0.5;
+        const nx = dx / d, nz = dz / d;
+        a.pos.x -= nx * push;
+        a.pos.z -= nz * push;
+        if (b.behaviour.kind !== 'static') {
+          b.pos.x += nx * push;
+          b.pos.z += nz * push;
+        }
+      }
+    }
+  }
+}
+

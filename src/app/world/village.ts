@@ -1,0 +1,254 @@
+import * as T from 'three';
+import { Assets, BUILDING_MODELS, CAR_MODELS, CHARACTER_MODELS, KIT } from '../core/assets';
+import { Sfx } from '../core/audio';
+import { Colliders } from '../core/colliders';
+import { Input } from '../core/input';
+import { Rng } from '../core/rng';
+import { Hud } from '../ui/hud';
+import { Minimap } from '../ui/minimap';
+import { Ctx, Interactable } from './context';
+import { Birds, Creatures } from './creatures';
+import { buildCamp } from './camp';
+import { buildCenter } from './center';
+import { buildFarm } from './farm';
+import { buildGame } from './game';
+import { buildPark } from './park';
+import { buildPlaza } from './plaza';
+import { scatterGrassDetail, scatterTrees } from './scatter';
+import { buildStreetProps } from './streetprops';
+import { buildStreets } from './buildings';
+import { LampField } from './lamps';
+import { Npcs } from './npcs';
+import { Effects } from './effects';
+import { Environment, Weather } from './environment';
+import { Player, PlayerCar } from './player';
+import { buildTerrain } from './terrain';
+import { Traffic } from './traffic';
+
+const WEATHER_ICON: Record<Weather, string> = { clear: '☀️', rain: '🌧️', snow: '❄️' };
+
+/** Orchestre le monde : rendu, boucle de jeu, chargement des modules. */
+export class Village {
+  readonly renderer: T.WebGLRenderer;
+  readonly scene = new T.Scene();
+  readonly camera: T.PerspectiveCamera;
+  readonly input: Input;
+  readonly hud = new Hud();
+  ctx!: Ctx;
+  player!: Player;
+  private minimap!: Minimap;
+  npcs?: Npcs;
+  traffic?: Traffic;
+  private raf = 0;
+  private last = 0;
+  private time = 0;
+  private disposed = false;
+  private timeSpeeds = [1, 8, 0];
+  private timeSpeedIndex = 0;
+  private resizeHandler = () => this.resize();
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = T.PCFSoftShadowMap;
+    this.renderer.toneMapping = T.ACESFilmicToneMapping;
+    this.renderer.outputColorSpace = T.SRGBColorSpace;
+    // near/far : un near trop petit (0.1) avec far = 1000 provoquait du z-fighting sur la route et la ligne blanche
+    this.camera = new T.PerspectiveCamera(70, 1, 0.2, 2600);
+    this.input = new Input(canvas);
+    window.addEventListener('resize', this.resizeHandler);
+    this.resize();
+  }
+
+  private resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h; // l'ancien code ne gérait pas le redimensionnement : image déformée
+    this.camera.updateProjectionMatrix();
+    this.ctx?.effects.resize(h * this.renderer.getPixelRatio(), this.camera.fov);
+  }
+
+  async init() {
+    const hud = this.hud;
+    const assets = new Assets();
+    const rng = new Rng(20261226);
+    const sfx = new Sfx();
+    const env = new Environment(this.scene, this.renderer, rng);
+    const effects = new Effects(this.scene, sfx);
+
+    const models = [
+      ...CAR_MODELS, ...CHARACTER_MODELS, ...BUILDING_MODELS,
+      ...['fence', 'fence-low', 'planter', 'tree-large', 'tree-small', 'path-stones-long', 'path-stones-short', 'path-stones-messy', 'path-long', 'driveway-long', 'driveway-short'].map(KIT),
+      'models/characters/wheelchair.glb',
+    ];
+    await assets.preload(models, (d, n) => hud.setLoading((d / n) * 0.8, `Chargement des modèles… ${d}/${n}`));
+    hud.setLoading(0.85, 'Construction du village…');
+    await new Promise((r) => setTimeout(r));
+
+    this.ctx = {
+      scene: this.scene, renderer: this.renderer, camera: this.camera, assets, rng,
+      colliders: new Colliders(), sfx, env, hud, effects,
+      player: undefined as never,
+      creatures: undefined as never,
+      lamps: new LampField(), noTree: [], pavedAreas: [], npcSpawns: [], crowds: [], treeZones: [],
+      water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [],
+      game: { coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined },
+    };
+    const ctx = this.ctx;
+    this.player = new Player(ctx, this.input);
+    ctx.player = this.player;
+    effects.resize(this.canvas.height, this.camera.fov);
+
+    ctx.creatures = new Creatures(ctx);
+
+    hud.setLoading(0.88, 'Les rues et les maisons…');
+    await new Promise((r) => setTimeout(r));
+    buildTerrain(ctx);
+    buildStreets(ctx);
+    buildCenter(ctx);
+    hud.setLoading(0.92, 'Place, parc, ferme et camping…');
+    await new Promise((r) => setTimeout(r));
+    buildPlaza(ctx);
+    buildPark(ctx);
+    buildFarm(ctx);
+    buildCamp(ctx);
+    const car = buildStreetProps(ctx);
+    this.player.setCar(car);
+    buildGame(ctx);
+    scatterTrees(ctx);
+    scatterGrassDetail(ctx);
+    ctx.lamps.build(ctx);
+
+    hud.setLoading(0.97, 'Les habitants arrivent…');
+    await new Promise((r) => setTimeout(r));
+    const traffic = new Traffic(ctx);
+    this.traffic = traffic;
+    traffic.extras.push(car.obstacle);
+    this.npcs = new Npcs(ctx, traffic);
+    new Birds(ctx, new T.Vector3(62, 0, -50));
+
+    this.applyUrlParams();
+    if (new URLSearchParams(location.search).has('debug')) (window as unknown as Record<string, unknown>)['__village'] = this;
+    this.player.update(0);
+    this.minimap = new Minimap(hud.minimapCanvas, ctx);
+
+    hud.setLoading(1, 'Prêt !');
+    hud.hideLoading();
+    let helpTimer: ReturnType<typeof setTimeout> | undefined;
+    document.addEventListener('pointerlockchange', () => {
+      const locked = document.pointerLockElement === this.canvas;
+      hud.setStartVisible(!locked);
+      // l'aide se range toute seule 12 s après le premier clic (touche I pour la rouvrir)
+      if (locked && !helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
+    });
+    this.canvas.addEventListener('mousedown', () => void sfx.init());
+    window.addEventListener('keydown', () => void sfx.init(), { once: true });
+  }
+
+  /** Paramètres d'URL : ?hour=21&weather=snow&pos=x,z,yawDeg&fly=1 (pratique pour partager un point de vue). */
+  private applyUrlParams() {
+    const q = new URLSearchParams(location.search);
+    const env = this.ctx.env;
+    if (q.has('hour')) env.hour = Number(q.get('hour'));
+    if (q.has('weather')) env.setWeather(q.get('weather') as Weather);
+    if (q.has('freeze')) env.hoursPerSecond = 0;
+    if (q.has('pos')) {
+      const [x, z, yaw = 0, y = 0] = q.get('pos')!.split(',').map(Number);
+      this.player.pos.set(x, y, z);
+      this.player.yaw = (yaw * Math.PI) / 180;
+    }
+    if (q.has('pitch')) this.player.pitch = (Number(q.get('pitch')) * Math.PI) / 180;
+    if (q.has('fly')) this.player.flying = true;
+  }
+
+  /** Utilitaire de débogage / captures : téléporte le joueur (x, z, cap en degrés, inclinaison en degrés, altitude). */
+  teleport(x: number, z: number, yawDeg = 0, pitchDeg = 0, y = 0) {
+    this.player.pos.set(x, y, z);
+    this.player.yaw = (yawDeg * Math.PI) / 180;
+    this.player.pitch = (pitchDeg * Math.PI) / 180;
+  }
+
+  /** Débogage : se place face au n-ième habitant. */
+  lookAtNpc(i: number, dist = 3.2) {
+    const n = this.npcs!.list[i];
+    const a = n.yaw;
+    this.player.pos.set(n.x + Math.sin(a) * dist, n.pos.y, n.z + Math.cos(a) * dist);
+    this.player.yaw = a;
+    this.player.pitch = -0.1;
+    return { name: n.name, role: n.role, x: n.x, z: n.z };
+  }
+
+  start() {
+    this.last = performance.now();
+    const loop = (now: number) => {
+      if (this.disposed) return;
+      this.raf = requestAnimationFrame(loop);
+      const dt = Math.min(Math.max((now - this.last) / 1000, 0), 0.1);
+      this.last = now;
+      this.frame(dt);
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  private frame(dt: number) {
+    this.update(dt);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Avance la simulation d'un pas (sans rendu) : utilisé par la boucle de jeu et par les tests. */
+  update(dt: number) {
+    const { ctx, input, player, hud } = this;
+    this.time += dt;
+
+    // touches globales
+    if (input.pressed('help')) hud.toggleHelp();
+    if (input.pressed('map')) hud.toggleMap();
+    if (input.pressed('time')) {
+      this.timeSpeedIndex = (this.timeSpeedIndex + 1) % this.timeSpeeds.length;
+      const f = this.timeSpeeds[this.timeSpeedIndex];
+      ctx.env.hoursPerSecond = f / 25;
+      hud.toast(f === 0 ? '⏸️ Temps arrêté' : f === 1 ? '⏱️ Temps normal' : `⏩ Temps x${f}`);
+    }
+    if (input.pressed('skipTime')) {
+      ctx.env.hour = (ctx.env.hour + 3) % 24;
+      hud.toast(`🕒 ${ctx.env.clockText}`);
+    }
+    if (input.pressed('weather')) {
+      const w = ctx.env.cycleWeather();
+      hud.toast(`Météo : ${w === 'clear' ? 'dégagé' : w === 'rain' ? 'pluie' : 'neige'} ${WEATHER_ICON[w]}`);
+    }
+    if (input.pressed('horn') && !player.inCar) ctx.sfx.honk(player.pos);
+    if (input.clicked() && !player.inCar) {
+      const dir = new T.Vector3();
+      this.camera.getWorldDirection(dir);
+      ctx.effects.throwBall(this.camera.position.clone().addScaledVector(dir, 0.6), dir);
+    }
+
+    player.update(dt);
+    ctx.sfx.listener.copy(this.camera.position);
+    player.updateInteractions();
+    ctx.env.update(dt, player.pos, this.camera);
+    ctx.sfx.setRain(ctx.env.weather === 'rain' ? ctx.env.precip : 0);
+    ctx.sfx.setWind(0.3 + ctx.env.precip * 0.7);
+    for (const fn of ctx.updaters) fn(dt, this.time);
+    ctx.effects.update(dt);
+
+    hud.setClock(ctx.env.clockText, WEATHER_ICON[ctx.env.weather]);
+    this.minimap.draw();
+    input.endFrame();
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener('resize', this.resizeHandler);
+    this.input.dispose();
+    this.renderer.dispose();
+  }
+
+  /** utilisé par app.ts pour accéder à la voiture du joueur */
+  setPlayerCar(car: PlayerCar) {
+    this.player.setCar(car);
+  }
+}
