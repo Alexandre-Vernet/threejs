@@ -45,13 +45,13 @@ export function scatterTrees(ctx: Ctx) {
   // sous-bois
   for (const t of ctx.treeZones) fill(t.zone, t.count);
   // arbres épars dans tout le village (arrière-cours, bords de champs…)
-  fill({ minX: -L.mapLimit, maxX: L.mapLimit, minZ: -L.mapLimit, maxZ: L.mapLimit }, 260);
+  fill({ minX: -L.mapLimit, maxX: L.mapLimit, minZ: -L.mapLimit, maxZ: L.mapLimit }, 560);
 
   // grande forêt autour de la carte (pas de collision : inaccessible)
   const R0 = L.mapLimit + 6;
-  for (let i = 0; i < 1100; i++) {
+  for (let i = 0; i < 1900; i++) {
     const side = rng.int(0, 3);
-    const t = rng.range(-1, 1) * 330, depth = rng.range(R0, R0 + 90);
+    const t = rng.range(-1, 1) * (R0 + 90), depth = rng.range(R0, R0 + 90);
     const x = side === 0 ? depth : side === 1 ? -depth : t;
     const z = side === 2 ? depth : side === 3 ? -depth : t;
     place(x, z, false);
@@ -78,7 +78,7 @@ export function scatterGrassDetail(ctx: Ctx) {
   const tuftGeo = new T.ConeGeometry(0.09, 0.36, 4);
   tuftGeo.translate(0, 0.18, 0);
   const tuftItems: InstanceItem[] = [];
-  for (let tries = 0; tuftItems.length < 14000 && tries < 60000; tries++) {
+  for (let tries = 0; tuftItems.length < 26000 && tries < 120000; tries++) {
     const x = rng.range(-L.mapLimit, L.mapLimit), z = rng.range(-L.mapLimit, L.mapLimit);
     if (!ok(x, z)) continue;
     q.setFromEuler(e.set(0, rng.range(0, 6.28), 0));
@@ -93,7 +93,7 @@ export function scatterGrassDetail(ctx: Ctx) {
   petalGeo.translate(0, 0.32, 0);
   const palette = [0xffffff, 0xffd23f, 0xff6b9a, 0xb48cff, 0xff8a3c, 0x6fb7ff];
   const flowerItems: InstanceItem[] = [];
-  for (let tries = 0; flowerItems.length < 1800 && tries < 20000; tries++) {
+  for (let tries = 0; flowerItems.length < 3200 && tries < 40000; tries++) {
     const x = rng.range(-L.mapLimit, L.mapLimit), z = rng.range(-L.mapLimit, L.mapLimit);
     if (!ok(x, z)) continue;
     for (let k = 0; k < 3; k++) {

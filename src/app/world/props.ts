@@ -107,3 +107,55 @@ export function addTrashBin(ctx: Ctx, x: number, z: number) {
 
 /** Étincelle d'interaction (poussière dorée) à une position. */
 export const sparkle = (ctx: Ctx, p: T.Vector3) => ctx.effects.sparkleBurst(p, 0xffd23f, 22);
+
+/**
+ * Collision AABB d'un rectangle défini dans le repère local d'un groupe (rotation multiple de 90°).
+ * À appeler après avoir placé / orienté le groupe.
+ */
+export function localBox(ctx: Ctx, g: T.Object3D, minX: number, maxX: number, minZ: number, maxZ: number, top: number) {
+  g.updateMatrixWorld(true);
+  const a = g.localToWorld(new T.Vector3(minX, 0, minZ)), b = g.localToWorld(new T.Vector3(maxX, 0, maxZ));
+  return ctx.colliders.addBox(Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z), top);
+}
+
+/**
+ * Coque de bâtiment enterrable : on ajoute des murs (mesh + collision) dans le repère local d'un groupe ;
+ * `commit()` crée les collisions une fois le groupe placé dans la scène.
+ */
+export class Shell {
+  private rects: [number, number, number, number, number][] = [];
+
+  constructor(public g: T.Group) {}
+
+  wall(material: T.Material, minX: number, maxX: number, minZ: number, maxZ: number, y0: number, y1: number, collide = true) {
+    const m = new T.Mesh(new T.BoxGeometry(maxX - minX, y1 - y0, maxZ - minZ), material);
+    m.position.set((minX + maxX) / 2, (y0 + y1) / 2, (minZ + maxZ) / 2);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    this.g.add(m);
+    if (collide) this.rects.push([minX, maxX, minZ, maxZ, y1]);
+    return m;
+  }
+
+  /** Mur horizontal (le long de x) avec une porte de largeur `gap` centrée en `gapX` (aucune porte si gap = 0). */
+  wallX(material: T.Material, x0: number, x1: number, z: number, t: number, h: number, gapX = 0, gap = 0, doorH = 3.4) {
+    if (!gap) return this.wall(material, x0, x1, z - t / 2, z + t / 2, 0, h);
+    this.wall(material, x0, gapX - gap / 2, z - t / 2, z + t / 2, 0, h);
+    this.wall(material, gapX + gap / 2, x1, z - t / 2, z + t / 2, 0, h);
+    return this.wall(material, gapX - gap / 2, gapX + gap / 2, z - t / 2, z + t / 2, doorH, h, false);
+  }
+
+  wallZ(material: T.Material, z0: number, z1: number, x: number, t: number, h: number, gapZ = 0, gap = 0, doorH = 3.4) {
+    if (!gap) return this.wall(material, x - t / 2, x + t / 2, z0, z1, 0, h);
+    this.wall(material, x - t / 2, x + t / 2, z0, gapZ - gap / 2, 0, h);
+    this.wall(material, x - t / 2, x + t / 2, gapZ + gap / 2, z1, 0, h);
+    return this.wall(material, x - t / 2, x + t / 2, gapZ - gap / 2, gapZ + gap / 2, doorH, h, false);
+  }
+
+  commit(ctx: Ctx) {
+    for (const [a, b, c, d, top] of this.rects) localBox(ctx, this.g, a, b, c, d, top);
+  }
+}
+
+/** Matériau d'intérieur auto-éclairé (les intérieurs sont dans l'ombre du toit). */
+export const lit = (color: number, glow = 0.35) => mat(color, { emissive: color, emissiveIntensity: glow * 0.5 });

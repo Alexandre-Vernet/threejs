@@ -9,7 +9,7 @@
 export type Action =
   | 'forward' | 'backward' | 'left' | 'right'
   | 'jump' | 'down' | 'sprint' | 'crouch'
-  | 'interact' | 'horn' | 'fly' | 'time' | 'weather' | 'map' | 'help' | 'skipTime';
+  | 'photo' | 'radio' | 'interact' | 'horn' | 'fly' | 'time' | 'weather' | 'map' | 'help' | 'skipTime';
 
 const BINDINGS: Record<string, Action> = {
   KeyW: 'forward', ArrowUp: 'forward',
@@ -28,6 +28,8 @@ const BINDINGS: Record<string, Action> = {
   KeyR: 'weather',
   KeyN: 'map',
   KeyI: 'help', F1: 'help',
+  KeyP: 'photo',
+  KeyB: 'radio',
 };
 
 export class Input {
@@ -37,6 +39,13 @@ export class Input {
   mouseDX = 0;
   mouseDY = 0;
   locked = false;
+  /** commandes tactiles actives (téléphone / tablette) */
+  touchMode = false;
+  /** joystick analogique : x = droite, y = avant (-1…1) ; 0 au repos */
+  axisX = 0;
+  axisY = 0;
+  /** horodatage du dernier contact tactile (ignore les événements souris émulés qui suivent) */
+  lastTouch = 0;
 
   private handlers: [EventTarget, string, EventListener][] = [];
 
@@ -54,7 +63,7 @@ export class Input {
       const action = BINDINGS[(e as KeyboardEvent).code];
       if (action) this.held.delete(action);
     });
-    this.on(window, 'blur', () => this.held.clear());
+    this.on(window, 'blur', () => this.releaseAll());
     this.on(document, 'pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) this.held.clear();
@@ -66,6 +75,7 @@ export class Input {
       this.mouseDY += ev.movementY;
     });
     this.on(canvas, 'mousedown', () => {
+      if (this.touchMode && performance.now() - this.lastTouch < 1000) return;
       if (this.locked) this.mouseDownThisFrame = true;
       else canvas.requestPointerLock();
     });
@@ -77,7 +87,50 @@ export class Input {
   }
 
   down(a: Action) {
-    return this.held.has(a);
+    if (this.held.has(a)) return true;
+    // le joystick se comporte comme les touches de direction (et pousse à fond = courir)
+    switch (a) {
+      case 'forward': return this.axisY > 0.3;
+      case 'backward': return this.axisY < -0.3;
+      case 'right': return this.axisX > 0.3;
+      case 'left': return this.axisX < -0.3;
+      case 'sprint': return Math.hypot(this.axisX, this.axisY) > 0.97;
+      default: return false;
+    }
+  }
+
+  /** vrai quand le joystick est utilisé (déplacement analogique) */
+  get analog() {
+    return this.axisX !== 0 || this.axisY !== 0;
+  }
+
+  /** Bouton virtuel maintenu (équivalent à appuyer / relâcher une touche). */
+  holdVirtual(a: Action, on: boolean) {
+    if (on) {
+      if (!this.held.has(a)) this.pressedThisFrame.add(a);
+      this.held.add(a);
+    } else this.held.delete(a);
+  }
+
+  /** Appui bref virtuel (une seule frame). */
+  tapVirtual(a: Action) {
+    this.pressedThisFrame.add(a);
+  }
+
+  /** Clic virtuel (lancer de boule). */
+  clickVirtual() {
+    this.mouseDownThisFrame = true;
+  }
+
+  /** Regard au doigt (en pixels, comme la souris). */
+  lookBy(dx: number, dy: number) {
+    this.mouseDX += dx;
+    this.mouseDY += dy;
+  }
+
+  releaseAll() {
+    this.held.clear();
+    this.axisX = this.axisY = 0;
   }
 
   /** Vrai une seule fois par appui. */

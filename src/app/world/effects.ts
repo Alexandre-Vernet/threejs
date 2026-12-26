@@ -237,6 +237,14 @@ export class Effects {
     });
   }
 
+  /** jet d'eau dirigé (lance à incendie) */
+  waterJet(x: number, y: number, z: number, vx: number, vy: number, vz: number) {
+    this.soft.emit({
+      x, y, z, vx: vx + (Math.random() - 0.5) * 0.8, vy: vy + (Math.random() - 0.5) * 0.6, vz: vz + (Math.random() - 0.5) * 0.8,
+      life: 1.6, size: 0.28, color: 0xd5eeff, gravity: 9.8, alpha: 0.85,
+    });
+  }
+
   puff(p: T.Vector3, color = 0xffffff, n = 8) {
     for (let i = 0; i < n; i++) {
       this.soft.emit({

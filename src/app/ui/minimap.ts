@@ -1,5 +1,5 @@
 import { Ctx } from '../world/context';
-import { ARMS, L, armPoint } from '../world/layout';
+import { ARMS, L, POIS, armPoint } from '../world/layout';
 
 /** Minimap ronde qui tourne avec le regard du joueur (le haut = devant soi). */
 export class Minimap {
@@ -40,6 +40,10 @@ export class Minimap {
     g.arc(0, 0, L.ringInner, 0, Math.PI * 2);
     g.fill();
     for (const draw of this.ctx.minimapStatics) draw(g);
+    g.font = '14px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const p of POIS) g.fillText(p.icon, p.x, p.z);
   }
 
   draw() {

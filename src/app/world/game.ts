@@ -41,6 +41,14 @@ export function buildGame(ctx: Ctx) {
     refresh();
     return true;
   };
+  const visited = new Set<string>();
+  g.visit = (id, icon, label) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    ctx.hud.addBadge(icon, label);
+    ctx.hud.toast(`${icon} Nouveau lieu visité : ${label} (${visited.size})`, 3000);
+    ctx.sfx.melody([784, 988, 1175], 0.1);
+  };
   g.giveCoins = (n) => {
     g.coins += n;
     ctx.sfx.ding();

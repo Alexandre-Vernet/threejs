@@ -2,13 +2,13 @@ import * as T from 'three';
 import { BUILDING_MODELS, KIT } from '../core/assets';
 import { headingY } from '../core/rng';
 import { Ctx } from './context';
-import { ARMS, L, ZONES, armPoint, inRect } from './layout';
+import { ARMS, L, RESERVED, ZONES, armPoint, inRect } from './layout';
 import { box, cyl, gableRoof, mat, roofTexture, signTexture, sphere, stripeTexture, windowMaterial } from './kit';
 
 const FENCE_SCALE = 3.4;
 const FENCE_W = 0.48 * FENCE_SCALE;
 
-interface ShopDef {
+export interface ShopDef {
   id: string;
   sign: string;
   wall: number;
@@ -18,6 +18,10 @@ interface ShopDef {
   role: string;
   lines: string[];
   props: (g: T.Group, w: number, d: number) => void;
+  /** couleur des tuiles (défaut : terre cuite) */
+  roof?: string;
+  /** toit-terrasse moderne au lieu du toit à deux pans */
+  flat?: boolean;
 }
 
 const SHOPS: ShopDef[] = [
@@ -100,8 +104,47 @@ const SHOPS: ShopDef[] = [
   },
 ];
 
+const EXTRA_SHOPS: ShopDef[] = [
+  {
+    id: 'post', sign: 'LA POSTE', wall: 0xf4d35e, signBg: '#1d4e89', awning: ['#1d4e89', '#ffd23f'],
+    keeper: 'Bernadette', role: 'Factrice',
+    lines: ["Un timbre pour la lune ? Je n'ai que des timbres de Noël, désolée.", 'Le courrier arrive toujours… le lendemain.', 'Une lettre pour le maire ? Il en reçoit beaucoup.'],
+    props: (g, w, d) => {
+      const box1 = mat(0xffd23f);
+      for (let i = 0; i < 4; i++) g.add(box(0.9, 0.7, 0.7, box1, -w / 2 + 1.5 + i * 1.2, 0.45, d / 2 + 1.2));
+    },
+  },
+  {
+    id: 'pizza', sign: 'PIZZERIA ROMA', wall: 0xf0c9a0, signBg: '#8b1e1e', awning: ['#2a9d4a', '#ffffff'],
+    keeper: 'Luigi', role: 'Pizzaïolo',
+    lines: ['Une margherita ? Elle est cuite au feu de bois, comme il se doit !', "Pas d'ananas ici. Jamais. Mamma mia !", 'Ma pâte repose quarante-huit heures, comme un bon pilote avant la course.'],
+    props: (g, w, d) => {
+      const pizza = mat(0xe8a23a);
+      for (let i = 0; i < 3; i++) g.add(cyl(0.55, 0.55, 0.05, pizza, -w / 2 + 2.2 + i * 2.2, 1.0, d / 2 + 1.3, 14));
+      g.add(cyl(0.06, 0.06, 1.0, mat(0x555555), -w / 2 + 2.2, 0.5, d / 2 + 1.3, 6));
+    },
+  },
+  {
+    id: 'hair', sign: 'COIFFURE ÉLISE', wall: 0xd5c3f0, signBg: '#5b2a86', awning: ['#9b5de5', '#ffffff'],
+    keeper: 'Élise', role: 'Coiffeuse',
+    lines: ['Une petite coupe pour la nouvelle année ?', 'Je coiffe même les personnages en carton, si si.', 'Vous avez un joli casque de cheveux, dites donc !'],
+    props: (g, w, d) => {
+      g.add(cyl(0.12, 0.12, 2.6, mat(0xf2f2f2), w / 2 - 1.2, 1.3, d / 2 + 0.9, 8));
+      for (let i = 0; i < 8; i++) g.add(cyl(0.14, 0.14, 0.28, mat(i % 2 ? 0xd62828 : 0x1d4e89), w / 2 - 1.2, 0.3 + i * 0.3, d / 2 + 0.9, 8));
+    },
+  },
+  {
+    id: 'bank', sign: 'BANQUE DES CIMES', wall: 0xdad7cd, signBg: '#14304a', awning: ['#14304a', '#d4af37'],
+    keeper: 'M. Argentier', role: 'Banquier',
+    lines: ['Vos pièces dorées sont en sécurité ici. Enfin, théoriquement.', "Le taux d'intérêt d'une pièce trouvée dans un puits est de… une pièce.", "Je ne prête qu'aux riches. Et aux boulangers."],
+    props: (g, w, d) => {
+      for (const sx of [-1, 1]) g.add(cyl(0.3, 0.3, 3.4, mat(0xefe8d8), sx * 2.2 + w / 2 - 6, 1.7, d / 2 + 1.2, 12));
+    },
+  },
+];
+
 /** Construit une boutique en coquille (intérieur visible par la vitrine). Avant = +Z. */
-function buildShop(def: ShopDef): { group: T.Group; w: number; d: number; keeperLocal: T.Vector3 } {
+export function buildShop(def: ShopDef): { group: T.Group; w: number; d: number; keeperLocal: T.Vector3 } {
   const w = 16, d = 11, h = 9, floorH = 3.7;
   const g = new T.Group();
   const wall = mat(def.wall);
@@ -156,12 +199,19 @@ function buildShop(def: ShopDef): { group: T.Group; w: number; d: number; keeper
   }
 
   // toit en tuiles (arête le long de x)
-  const roofMat = new T.MeshStandardMaterial({ map: roofTexture(), roughness: 0.8 });
-  const roof = gableRoof(w, d, 3.2, roofMat, 0.7);
-  roof.position.y = h;
-  g.add(roof);
-  // cheminée
-  g.add(box(1.0, 2.6, 1.0, mat(0x8a4a38), -w / 3, h + 2.0, -1.5));
+  if (def.flat) {
+    // acrotère + petits équipements techniques
+    g.add(box(w + 0.4, 0.6, d + 0.4, trim, 0, h + 0.3, 0));
+    g.add(box(w - 0.6, 0.1, d - 0.6, mat(0x55585e), 0, h + 0.62, 0, false));
+    g.add(box(2.2, 1.2, 1.6, mat(0xa9adb3, { metalness: 0.4 }), -w / 4, h + 1.2, -1.5));
+  } else {
+    const roofMat = new T.MeshStandardMaterial({ map: roofTexture(def.roof), roughness: 0.8 });
+    const roof = gableRoof(w, d, 3.2, roofMat, 0.7);
+    roof.position.y = h;
+    g.add(roof);
+    // cheminée
+    g.add(box(1.0, 2.6, 1.0, mat(0x8a4a38), -w / 3, h + 2.0, -1.5));
+  }
 
   // auvent rayé
   const stripes = stripeTexture(def.awning[0], def.awning[1], 10);
@@ -199,8 +249,9 @@ export function buildStreets(ctx: Ctx) {
   };
 
   let shopIndex = 0;
+  let extraIndex = 0;
   let lastModel = -1;
-  const forbidden = [ZONES.plaza, ZONES.park, ZONES.farm];
+  const forbidden = [ZONES.plaza, ZONES.park, ZONES.farm, ...RESERVED];
 
   for (const arm of ARMS) {
     for (const side of [-1, 1]) {
@@ -209,11 +260,12 @@ export function buildStreets(ctx: Ctx) {
       for (let d = L.houseStart; d <= L.houseEnd; d += L.houseStep) {
         const c = armPoint(arm, d, side * L.houseOffset);
         if (forbidden.some((r) => inRect(c, r, 9))) continue;
-        const isShopSlot = arm.name === 'S' && d <= 96;
+        const isExtraSlot = arm.name === 'N' && (d === 122 || d === 144);
+        const isShopSlot = (arm.name === 'S' && d <= 96) || isExtraSlot;
 
         let obj: T.Object3D;
         if (isShopSlot) {
-          const def = SHOPS[shopIndex++ % SHOPS.length];
+          const def = isExtraSlot ? EXTRA_SHOPS[extraIndex++ % EXTRA_SHOPS.length] : SHOPS[shopIndex++ % SHOPS.length];
           const shop = buildShop(def);
           obj = shop.group;
           obj.position.set(c.x, 0, c.z);

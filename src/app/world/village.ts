@@ -6,6 +6,7 @@ import { Input } from '../core/input';
 import { Rng } from '../core/rng';
 import { Hud } from '../ui/hud';
 import { Minimap } from '../ui/minimap';
+import { TouchControls, isTouchDevice } from '../ui/touch';
 import { Ctx, Interactable } from './context';
 import { Birds, Creatures } from './creatures';
 import { buildCamp } from './camp';
@@ -15,6 +16,17 @@ import { buildGame } from './game';
 import { buildPark } from './park';
 import { buildPlaza } from './plaza';
 import { scatterGrassDetail, scatterTrees } from './scatter';
+import { buildCircuit } from './circuit';
+import { Race } from './race';
+import { buildCathedral } from './cathedral';
+import { buildCinema } from './cinema';
+import { buildHotel } from './hotel';
+import { buildStation } from './station';
+import { buildObservatory } from './observatory';
+import { buildFireStation } from './firestation';
+import { buildFerris } from './ferris';
+import { buildDistricts } from './district';
+import { updateDayFill } from './kit';
 import { buildStreetProps } from './streetprops';
 import { buildStreets } from './buildings';
 import { LampField } from './lamps';
@@ -39,6 +51,9 @@ export class Village {
   private minimap!: Minimap;
   npcs?: Npcs;
   traffic?: Traffic;
+  race?: Race;
+  touch?: TouchControls;
+  circuit?: ReturnType<typeof buildCircuit>;
   private raf = 0;
   private last = 0;
   private time = 0;
@@ -49,7 +64,8 @@ export class Village {
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // sur mobile, on limite la résolution pour garder un jeu fluide
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice() ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFSoftShadowMap;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -91,9 +107,9 @@ export class Village {
       colliders: new Colliders(), sfx, env, hud, effects,
       player: undefined as never,
       creatures: undefined as never,
-      lamps: new LampField(), noTree: [], pavedAreas: [], npcSpawns: [], crowds: [], treeZones: [],
+      lamps: new LampField(), noTree: [], pavedAreas: [], obstacles: [], npcSpawns: [], crowds: [], treeZones: [],
       water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [],
-      game: { coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined },
+      game: { coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, visit: () => undefined },
     };
     const ctx = this.ctx;
     this.player = new Player(ctx, this.input);
@@ -115,6 +131,18 @@ export class Village {
     buildCamp(ctx);
     const car = buildStreetProps(ctx);
     this.player.setCar(car);
+    const circuit = buildCircuit(ctx);
+    this.circuit = circuit;
+    buildCathedral(ctx);
+    buildCinema(ctx);
+    buildHotel(ctx);
+    buildStation(ctx);
+    buildObservatory(ctx);
+    buildFireStation(ctx);
+    buildFerris(ctx);
+    hud.setLoading(0.94, 'Les nouveaux quartiers…');
+    await new Promise((r) => setTimeout(r));
+    buildDistricts(ctx);
     buildGame(ctx);
     scatterTrees(ctx);
     scatterGrassDetail(ctx);
@@ -126,6 +154,7 @@ export class Village {
     this.traffic = traffic;
     traffic.extras.push(car.obstacle);
     this.npcs = new Npcs(ctx, traffic);
+    this.race = new Race(ctx, circuit);
     new Birds(ctx, new T.Vector3(62, 0, -50));
 
     this.applyUrlParams();
@@ -141,6 +170,13 @@ export class Village {
     hud.setLoading(1, 'Prêt !');
     hud.hideLoading();
     let helpTimer: ReturnType<typeof setTimeout> | undefined;
+    // commandes tactiles (téléphone / tablette) : le premier toucher lance la partie
+    this.touch = new TouchControls(this.canvas, this.input, hud, () => {
+      hud.setStartVisible(false);
+      void sfx.init();
+      if (!helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
+    });
+    this.touch.listen();
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
       hud.setStartVisible(!locked);
@@ -201,6 +237,22 @@ export class Village {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Mode photo : masque l'interface, capture l'image du canvas et la télécharge en PNG. */
+  private takePhoto() {
+    this.hud.setVisible(false);
+    this.renderer.render(this.scene, this.camera);
+    this.canvas.toBlob((blob) => {
+      this.hud.setVisible(true);
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `village-${Date.now()}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      this.hud.toast('📸 Photo enregistrée dans vos téléchargements', 2500);
+    }, 'image/png');
+  }
+
   /** Avance la simulation d'un pas (sans rendu) : utilisé par la boucle de jeu et par les tests. */
   update(dt: number) {
     const { ctx, input, player, hud } = this;
@@ -230,10 +282,19 @@ export class Village {
       ctx.effects.throwBall(this.camera.position.clone().addScaledVector(dir, 0.6), dir);
     }
 
+    if (input.pressed('radio') && player.inCar) {
+      const next = (ctx.sfx.radioStation + 1) % 4;
+      ctx.sfx.setRadio(next);
+      hud.toast(`📻 ${['Radio éteinte', '🎷 Jazz FM', '🪩 Disco 78', '🎻 Radio Classique'][next]}`, 2000);
+    }
+    if (!player.inCar && ctx.sfx.radioStation) ctx.sfx.setRadio(0);
+    if (input.pressed('photo')) this.takePhoto();
     player.update(dt);
     ctx.sfx.listener.copy(this.camera.position);
     player.updateInteractions();
+    this.touch?.sync({ inCar: player.inCar, flying: player.flying, prompt: hud.promptVisible ? 'oui' : null });
     ctx.env.update(dt, player.pos, this.camera);
+    updateDayFill(ctx.env.night);
     ctx.sfx.setRain(ctx.env.weather === 'rain' ? ctx.env.precip : 0);
     ctx.sfx.setWind(0.3 + ctx.env.precip * 0.7);
     for (const fn of ctx.updaters) fn(dt, this.time);
@@ -249,6 +310,7 @@ export class Village {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resizeHandler);
     this.input.dispose();
+    this.touch?.dispose();
     this.renderer.dispose();
   }
 

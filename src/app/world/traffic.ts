@@ -180,7 +180,7 @@ export class Traffic {
   /** obstacles dynamiques (piétons…) fournis par d'autres modules */
   pedestrians: DynamicObstacle[] = [];
   /** autres obstacles fixes ou mobiles (voiture du joueur) */
-  extras: DynamicObstacle[] = [];
+  extras: DynamicObstacle[];
   /** statistiques de simulation (utiles pour les tests) */
   stats = { ghostEvents: 0, spawned: 0, despawned: 0, maxWait: 0 };
   private spawnTimer = 0;
@@ -189,6 +189,7 @@ export class Traffic {
   private readonly maxCars = 30;
 
   constructor(private ctx: Ctx) {
+    this.extras = ctx.obstacles;
     // 4 entrées × 3 manœuvres (tourner à droite, tout droit, tourner à gauche)
     for (let a = 0; a < 4; a++) {
       for (const q of [1, 2, 3]) this.paths.push(buildCarPath(ARMS[a], ARMS[(a + q) % 4], q));
