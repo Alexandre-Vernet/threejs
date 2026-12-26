@@ -29,8 +29,36 @@ export class Hud {
     this.lastPrompt = text;
     const el = this.$('prompt');
     el.classList.toggle('visible', !!text);
-    if (text) el.textContent = text;
+    // sur mobile, l'invite est un bouton à toucher : pas de « [E] »
+    if (text) el.textContent = this.touch ? `👆 ${text.replace(/^\[E\]\s*/, '')}` : text;
     this.$('crosshair').classList.toggle('active', !!text);
+  }
+
+  /** vrai quand une interaction est proposée au joueur */
+  get promptVisible() {
+    return !!this.lastPrompt;
+  }
+
+  private touch = false;
+
+  /** Interface tactile : aide adaptée et invites sans touche clavier. */
+  setTouch(on: boolean) {
+    this.touch = on;
+    const p = this.lastPrompt;
+    this.lastPrompt = '';
+    this.setPrompt(p);
+    if (!on) return;
+    this.$('help').innerHTML = `
+      <b>Commandes tactiles</b> <small>(touchez pour fermer)</small>
+      <ul>
+        <li><b>Pouce gauche</b> : joystick pour se déplacer (à fond = courir)</li>
+        <li><b>Glisser à droite</b> : regarder autour de soi</li>
+        <li><b>Toucher l'écran</b> : interagir (parler, s'asseoir, conduire…) ou lancer une boule ❄️</li>
+        <li><b>⤒</b> sauter · <b>⤓</b> s'accroupir · <b>🏃</b> courir · <b>✋</b> action</li>
+        <li>En voiture : <b>🛑</b> frein · <b>🚀</b> turbo · <b>📯</b> klaxon · <b>📻</b> radio · <b>🚪</b> sortir</li>
+        <li><b>☰</b> : photo, mode vol, temps, météo, carte, aide, admin, plein écran</li>
+      </ul>
+      <i>Ramasse les pièces dorées 🪙 et apporte-les au maire pour lancer le feu d'artifice !</i>`;
   }
 
   say(name: string, text: string, ms = 4500) {

@@ -6,6 +6,7 @@ import { Input } from '../core/input';
 import { Rng } from '../core/rng';
 import { Hud } from '../ui/hud';
 import { Minimap } from '../ui/minimap';
+import { TouchControls, isTouchDevice } from '../ui/touch';
 import { Ctx, Interactable } from './context';
 import { Birds, Creatures } from './creatures';
 import { buildCamp } from './camp';
@@ -51,6 +52,7 @@ export class Village {
   npcs?: Npcs;
   traffic?: Traffic;
   race?: Race;
+  touch?: TouchControls;
   circuit?: ReturnType<typeof buildCircuit>;
   private raf = 0;
   private last = 0;
@@ -62,7 +64,8 @@ export class Village {
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // sur mobile, on limite la résolution pour garder un jeu fluide
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice() ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFSoftShadowMap;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -167,6 +170,13 @@ export class Village {
     hud.setLoading(1, 'Prêt !');
     hud.hideLoading();
     let helpTimer: ReturnType<typeof setTimeout> | undefined;
+    // commandes tactiles (téléphone / tablette) : le premier toucher lance la partie
+    this.touch = new TouchControls(this.canvas, this.input, hud, () => {
+      hud.setStartVisible(false);
+      void sfx.init();
+      if (!helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
+    });
+    this.touch.listen();
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
       hud.setStartVisible(!locked);
@@ -282,6 +292,7 @@ export class Village {
     player.update(dt);
     ctx.sfx.listener.copy(this.camera.position);
     player.updateInteractions();
+    this.touch?.sync({ inCar: player.inCar, flying: player.flying, prompt: hud.promptVisible ? 'oui' : null });
     ctx.env.update(dt, player.pos, this.camera);
     updateDayFill(ctx.env.night);
     ctx.sfx.setRain(ctx.env.weather === 'rain' ? ctx.env.precip : 0);
@@ -299,6 +310,7 @@ export class Village {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resizeHandler);
     this.input.dispose();
+    this.touch?.dispose();
     this.renderer.dispose();
   }
 

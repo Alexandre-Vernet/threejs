@@ -1,0 +1,338 @@
+import { Action, Input } from '../core/input';
+import { Hud } from './hud';
+
+/** Détecte un appareil tactile sans souris (téléphone, tablette). */
+export const isTouchDevice = () =>
+  typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0) && !window.matchMedia?.('(pointer: fine)').matches;
+
+export interface TouchState {
+  inCar: boolean;
+  flying: boolean;
+  /** une action est possible (texte de l'invite) */
+  prompt: string | null;
+}
+
+interface Btn {
+  el: HTMLButtonElement;
+  action?: Action;
+}
+
+const JOY_R = 60; // rayon du joystick (px)
+const LOOK_SPEED = 2.1; // pixels de doigt → « pixels souris »
+const TAP_MS = 260;
+const TAP_PX = 14;
+
+/**
+ * Commandes tactiles : joystick virtuel à gauche, glisser à droite pour regarder, toucher bref = interagir
+ * (ou lancer une boule), boutons contextuels (sauter, s'accroupir, klaxon…) et menu ☰ pour toutes les
+ * autres touches du clavier. Tout passe par `Input` : le gameplay est strictement le même qu'au clavier.
+ */
+export class TouchControls {
+  readonly root = document.createElement('div');
+  private joyBase = document.createElement('div');
+  private joyKnob = document.createElement('div');
+  private menu = document.createElement('div');
+  private rotate = document.createElement('div');
+  private joyId: number | null = null;
+  private joyX = 0;
+  private joyY = 0;
+  private look: { id: number; x: number; y: number; t: number; moved: number } | null = null;
+  private started = false;
+  private btns: Record<string, Btn> = {};
+  private lastKey = '';
+  private handlers: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
+
+  constructor(private canvas: HTMLCanvasElement, private input: Input, private hud: Hud, private onStart: () => void) {}
+
+  /** Active les commandes tactiles (appelé dès le premier contact ou au démarrage sur mobile). */
+  enable() {
+    if (this.input.touchMode) return;
+    this.input.touchMode = true;
+    document.body.classList.add('touch');
+    this.build();
+    this.hud.setTouch(true);
+  }
+
+  /** Écoute le premier contact (appareils hybrides avec écran tactile). */
+  listen() {
+    if (isTouchDevice()) this.enable();
+    const opts: AddEventListenerOptions = { passive: false };
+    this.on(window, 'touchstart', () => this.enable(), { passive: true });
+    this.on(this.canvas, 'touchstart', (e) => this.touchStart(e as TouchEvent), opts);
+    this.on(this.canvas, 'touchmove', (e) => this.touchMove(e as TouchEvent), opts);
+    this.on(this.canvas, 'touchend', (e) => this.touchEnd(e as TouchEvent), opts);
+    this.on(this.canvas, 'touchcancel', (e) => this.touchEnd(e as TouchEvent), opts);
+    // l'aide se referme d'un toucher
+    this.on(document.getElementById('help')!, 'touchstart', (e) => {
+      e.preventDefault();
+      this.input.lastTouch = performance.now();
+      if (!this.started) this.start();
+      this.hud.hideHelp();
+    }, opts);
+    // l'invite d'interaction est un gros bouton sur mobile
+    this.on(document.getElementById('prompt')!, 'touchstart', (e) => {
+      e.preventDefault();
+      this.input.lastTouch = performance.now();
+      this.input.tapVirtual('interact');
+    }, opts);
+  }
+
+  private on(t: EventTarget, type: string, fn: EventListener, opts?: AddEventListenerOptions) {
+    t.addEventListener(type, fn, opts);
+    this.handlers.push([t, type, fn, opts]);
+  }
+
+  private build() {
+    const r = this.root;
+    r.className = 'touch-ui';
+    this.joyBase.className = 'joy-base';
+    this.joyKnob.className = 'joy-knob';
+    this.joyBase.appendChild(this.joyKnob);
+    r.appendChild(this.joyBase);
+
+    const pad = document.createElement('div');
+    pad.className = 'touch-pad';
+    r.appendChild(pad);
+    // boutons principaux (maintenus)
+    this.btns['interact'] = this.button(pad, 'interact', '✋', 'tbtn big interact', 'interact', false);
+    this.btns['jump'] = this.button(pad, 'jump', '⤒', 'tbtn big', 'jump', true);
+    this.btns['crouch'] = this.button(pad, 'crouch', '⤓', 'tbtn', 'crouch', true);
+    this.btns['sprint'] = this.button(pad, 'sprint', '🏃', 'tbtn', 'sprint', true);
+    this.btns['throw'] = this.button(pad, 'throw', '❄️', 'tbtn', undefined, false, () => this.input.clickVirtual());
+    this.btns['horn'] = this.button(pad, 'horn', '📯', 'tbtn', 'horn', false);
+    this.btns['radio'] = this.button(pad, 'radio', '📻', 'tbtn', 'radio', false);
+
+    // menu ☰ : toutes les autres touches
+    this.button(r, 'menu', '☰', 'tbtn menu-btn', undefined, false, () => this.toggleMenu());
+    this.menu.className = 'touch-menu hidden';
+    const items: [string, string, () => void][] = [
+      ['📸', 'Photo', () => this.input.tapVirtual('photo')],
+      ['🕊️', 'Mode vol', () => this.input.tapVirtual('fly')],
+      ['⏩', 'Vitesse du temps', () => this.input.tapVirtual('time')],
+      ['🕒', '+3 heures', () => this.input.tapVirtual('skipTime')],
+      ['🌦️', 'Météo', () => this.input.tapVirtual('weather')],
+      ['🗺️', 'Minimap', () => this.input.tapVirtual('map')],
+      ['📯', 'Klaxon', () => this.input.tapVirtual('horn')],
+      ['📻', 'Radio (voiture)', () => this.input.tapVirtual('radio')],
+      ['❔', 'Aide', () => this.input.tapVirtual('help')],
+      ['🛠️', 'Admin : +20 🪙', () => document.getElementById('admin')?.click()],
+      ['⛶', 'Plein écran', () => this.fullscreen()],
+    ];
+    for (const [icon, label, fn] of items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'menu-item';
+      b.innerHTML = `<span>${icon}</span>${label}`;
+      this.bindTap(b, () => {
+        fn();
+        if (label !== 'Plein écran') this.toggleMenu(false);
+      });
+      this.menu.appendChild(b);
+    }
+    r.appendChild(this.menu);
+
+    // message « tournez votre téléphone »
+    this.rotate.className = 'rotate-hint';
+    this.rotate.innerHTML = '<div class="rotate-phone">📱</div><p>Tournez votre téléphone<br>en mode paysage</p><small>pour profiter du village en grand</small>';
+    const cont = document.createElement('button');
+    cont.type = 'button';
+    cont.textContent = 'Continuer en portrait';
+    this.bindTap(cont, () => this.rotate.classList.add('dismissed'));
+    this.rotate.appendChild(cont);
+    document.body.appendChild(this.rotate);
+
+    document.body.appendChild(r);
+    const start = document.getElementById('start');
+    if (start) start.textContent = 'Touchez l\'écran pour jouer';
+  }
+
+  private bindTap(el: HTMLElement, fn: () => void) {
+    this.on(el, 'touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.input.lastTouch = performance.now();
+      fn();
+    }, { passive: false });
+    this.on(el, 'click', (e) => {
+      if (performance.now() - this.input.lastTouch < 800) return;
+      e.stopPropagation();
+      fn();
+    });
+  }
+
+  private button(parent: HTMLElement, id: string, icon: string, cls: string, action: Action | undefined, hold: boolean, tap?: () => void): Btn {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = `${cls} b-${id}`;
+    el.innerHTML = `<span class="ico">${icon}</span><span class="lbl"></span>`;
+    const btn: Btn = { el, action };
+    // l'action est lue à chaque appui (elle change selon le contexte : s'accroupir / descendre en vol)
+    let held: Action | null = null;
+    const down = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.input.lastTouch = performance.now();
+      if (!this.started) this.start();
+      el.classList.add('down');
+      if (tap) tap();
+      else if (btn.action && hold) this.input.holdVirtual((held = btn.action), true);
+      else if (btn.action) this.input.tapVirtual(btn.action);
+    };
+    const up = (e: Event) => {
+      e.preventDefault();
+      el.classList.remove('down');
+      if (held) this.input.holdVirtual(held, false);
+      held = null;
+    };
+    const opts = { passive: false };
+    this.on(el, 'touchstart', down, opts);
+    this.on(el, 'touchend', up, opts);
+    this.on(el, 'touchcancel', up, opts);
+    parent.appendChild(el);
+    return btn;
+  }
+
+  private toggleMenu(force?: boolean) {
+    const open = force ?? this.menu.classList.contains('hidden');
+    this.menu.classList.toggle('hidden', !open);
+  }
+
+  private fullscreen() {
+    const d = document as Document & { webkitExitFullscreen?: () => void; webkitFullscreenElement?: Element };
+    if (document.fullscreenElement || d.webkitFullscreenElement) {
+      (document.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
+      return;
+    }
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    const req = el.requestFullscreen?.bind(el) ?? el.webkitRequestFullscreen?.bind(el);
+    try {
+      const p = req?.() as Promise<void> | undefined;
+      p?.then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> })?.lock?.('landscape').catch(() => undefined)).catch(() => undefined);
+    } catch {
+      /* plein écran indisponible (iPhone) : on continue sans */
+    }
+  }
+
+  private start() {
+    this.started = true;
+    this.input.locked = true;
+    this.fullscreen();
+    this.onStart();
+  }
+
+  // ---------- Joystick et regard ----------
+  private touchStart(e: TouchEvent) {
+    e.preventDefault();
+    this.enable();
+    this.input.lastTouch = performance.now();
+    if (!this.started) {
+      this.start();
+      return;
+    }
+    this.toggleMenu(false);
+    for (const t of Array.from(e.changedTouches)) {
+      if (this.joyId === null && t.clientX < window.innerWidth * 0.42) {
+        this.joyId = t.identifier;
+        this.joyX = t.clientX;
+        this.joyY = t.clientY;
+        this.joyBase.style.left = `${t.clientX}px`;
+        this.joyBase.style.top = `${t.clientY}px`;
+        this.joyBase.classList.add('active');
+        this.setKnob(0, 0);
+      } else if (!this.look) {
+        this.look = { id: t.identifier, x: t.clientX, y: t.clientY, t: performance.now(), moved: 0 };
+      }
+    }
+  }
+
+  private touchMove(e: TouchEvent) {
+    e.preventDefault();
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier === this.joyId) {
+        let dx = t.clientX - this.joyX, dy = t.clientY - this.joyY;
+        const d = Math.hypot(dx, dy);
+        // le joystick suit le doigt s'il va trop loin
+        if (d > JOY_R * 1.6) {
+          const k = (d - JOY_R * 1.6) / d;
+          this.joyX += dx * k;
+          this.joyY += dy * k;
+          this.joyBase.style.left = `${this.joyX}px`;
+          this.joyBase.style.top = `${this.joyY}px`;
+          dx = t.clientX - this.joyX;
+          dy = t.clientY - this.joyY;
+        }
+        const len = Math.min(JOY_R, Math.hypot(dx, dy));
+        const a = Math.atan2(dy, dx);
+        const kx = (Math.cos(a) * len) / JOY_R, ky = (Math.sin(a) * len) / JOY_R;
+        this.input.axisX = kx;
+        this.input.axisY = -ky;
+        this.setKnob(kx * JOY_R, ky * JOY_R);
+        this.joyBase.classList.toggle('sprint', Math.hypot(kx, ky) > 0.97);
+      } else if (this.look && t.identifier === this.look.id) {
+        const dx = t.clientX - this.look.x, dy = t.clientY - this.look.y;
+        this.look.moved += Math.abs(dx) + Math.abs(dy);
+        this.look.x = t.clientX;
+        this.look.y = t.clientY;
+        this.input.lookBy(dx * LOOK_SPEED, dy * LOOK_SPEED);
+      }
+    }
+  }
+
+  private touchEnd(e: TouchEvent) {
+    e.preventDefault();
+    this.input.lastTouch = performance.now();
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier === this.joyId) {
+        this.joyId = null;
+        this.input.axisX = this.input.axisY = 0;
+        this.joyBase.classList.remove('active', 'sprint');
+      } else if (this.look && t.identifier === this.look.id) {
+        // toucher bref : interagir s'il y a quelque chose à faire, sinon lancer une boule
+        if (performance.now() - this.look.t < TAP_MS && this.look.moved < TAP_PX) {
+          if (this.hud.promptVisible) this.input.tapVirtual('interact');
+          else this.input.clickVirtual();
+        }
+        this.look = null;
+      }
+    }
+  }
+
+  private setKnob(x: number, y: number) {
+    this.joyKnob.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
+  }
+
+  /** Adapte les boutons au contexte (à pied, en voiture, en vol, action possible). */
+  sync(s: TouchState) {
+    if (!this.input.touchMode) return;
+    const key = `${s.inCar}|${s.flying}|${s.prompt}`;
+    if (key === this.lastKey) return;
+    this.lastKey = key;
+    const b = this.btns;
+    const show = (id: string, v: boolean) => b[id].el.classList.toggle('hidden', !v);
+    const label = (id: string, icon: string, text: string) => {
+      b[id].el.querySelector('.ico')!.textContent = icon;
+      b[id].el.querySelector('.lbl')!.textContent = text;
+    };
+    show('interact', !!s.prompt || s.inCar);
+    label('interact', s.inCar ? '🚪' : '✋', s.inCar ? 'Sortir' : 'Action');
+    b['interact'].el.classList.toggle('pulse', !!s.prompt && !s.inCar);
+    label('jump', s.inCar ? '🛑' : s.flying ? '⬆️' : '⤒', s.inCar ? 'Frein' : s.flying ? 'Monter' : 'Sauter');
+    // en vol, « s'accroupir » devient « descendre » (touche Ctrl)
+    b['crouch'].action = s.flying ? 'down' : 'crouch';
+    show('crouch', !s.inCar);
+    label('crouch', s.flying ? '⬇️' : '⤓', s.flying ? 'Descendre' : 'Accroupi');
+    label('sprint', s.inCar ? '🚀' : '🏃', s.inCar ? 'Turbo' : 'Courir');
+    show('throw', !s.inCar);
+    label('throw', '❄️', 'Lancer');
+    show('horn', s.inCar);
+    label('horn', '📯', 'Klaxon');
+    show('radio', s.inCar);
+    label('radio', '📻', 'Radio');
+  }
+
+  dispose() {
+    this.handlers.forEach(([t, type, fn, o]) => t.removeEventListener(type, fn, o));
+    this.root.remove();
+    this.rotate.remove();
+  }
+}

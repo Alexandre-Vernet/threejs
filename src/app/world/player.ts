@@ -155,6 +155,13 @@ export class Player implements PlayerLike {
     const len = Math.hypot(fx, fz) || 1;
     fx /= len;
     fz /= len;
+    // joystick tactile : direction et intensité analogiques (marcher doucement… ou courir à fond)
+    if (input.analog) {
+      const m = Math.min(1, Math.hypot(input.axisX, input.axisY));
+      const k = m > 0.12 ? m / Math.hypot(input.axisX, input.axisY) : 0;
+      fx = input.axisX * k;
+      fz = input.axisY * k;
+    }
 
     const inWater = ctx.water.some((fn) => fn(this.pos.x, this.pos.z)) && this.pos.y < 0.2;
     let speed = input.down('sprint') ? 8.5 : crouch ? 2 : 4.4;
@@ -344,17 +351,19 @@ export class PlayerCar {
       this.model.setLights(ctx.env.night, true);
       return;
     }
-    const throttle = (input.down('forward') ? 1 : 0) - (input.down('backward') ? 1 : 0);
+    let throttle = (input.down('forward') ? 1 : 0) - (input.down('backward') ? 1 : 0);
+    if (input.analog && Math.abs(input.axisY) > 0.15) throttle = clamp(input.axisY * 1.25, -1, 1);
     const handbrake = input.down('jump');
     const maxFwd = (input.down('sprint') ? 34 : 24) * (this.offTrack ? 0.5 : 1);
-    if (throttle > 0) this.speed += (this.speed < 0 ? 16 : 9) * dt;
-    else if (throttle < 0) this.speed -= (this.speed > 0 ? 16 : 6) * dt;
+    if (throttle > 0) this.speed += (this.speed < 0 ? 16 : 9) * dt * throttle;
+    else if (throttle < 0) this.speed -= (this.speed > 0 ? 16 : 6) * dt * -throttle;
     else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), (this.offTrack ? 9 : 3.5) * dt);
     if (this.offTrack && this.speed > maxFwd) this.speed -= 14 * dt;
     if (handbrake) this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 22 * dt);
     this.speed = clamp(this.speed, -8, maxFwd);
 
-    const steerInput = (input.down('left') ? 1 : 0) - (input.down('right') ? 1 : 0);
+    let steerInput = (input.down('left') ? 1 : 0) - (input.down('right') ? 1 : 0);
+    if (input.analog) steerInput = clamp(-input.axisX * 1.3, -1, 1);
     this.steer = lerp(this.steer, steerInput, 1 - Math.exp(-dt * 8));
     const steerAngle = this.steer * 0.62 / (1 + Math.abs(this.speed) * 0.07);
     this.heading += (this.speed * Math.tan(steerAngle) / 2.7) * dt;
