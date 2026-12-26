@@ -313,18 +313,28 @@ export class Npcs {
     ctx.sfx.voice(npc.role === 'Habitant' ? 0.8 + Math.random() * 0.6 : 1);
   }
 
-  private mayorShown = false;
+  private donated = 0;
+  /** Le maire accepte toutes vos pièces (10 minimum la première fois) : plus on donne, plus le feu d'artifice est grand. */
   private mayorDialog(): string {
     const g = this.ctx.game;
-    if (this.mayorShown) return 'Quel spectacle ! Merci encore, vous êtes un citoyen d\'honneur de notre village.';
-    if (g.coins >= 10) {
-      if (g.spendCoins(10)) {
-        this.mayorShown = true;
-        g.startFireworks();
-        return 'Dix pièces ! Magnifique ! Regardez le ciel : feu d\'artifice pour tout le village !';
-      }
+    const wallet = g.coins;
+    const minimum = this.donated === 0 ? 10 : 1;
+    if (wallet < minimum) {
+      return this.donated === 0
+        ? `Bienvenue dans notre village ! Rapportez-moi 10 pièces dorées pour financer un feu d'artifice. Vous en avez ${wallet}.`
+        : "Quel spectacle ! Merci encore, vous êtes un citoyen d'honneur de notre village.";
     }
-    return `Bienvenue dans notre village ! Rapportez-moi 10 pièces dorées pour financer un feu d'artifice. Vous en avez ${g.coins}.`;
+    const before = this.donated;
+    g.spendCoins(wallet);
+    this.donated += wallet;
+    g.startFireworks(Math.min(90, 12 + this.donated * 3));
+    if (before < 20 && this.donated >= 20) {
+      this.ctx.hud.toast("🏅 Citoyen d'honneur du village !", 5000);
+      this.ctx.sfx.melody([523, 659, 784, 1047, 784, 1047, 1319], 0.16);
+      this.ctx.effects.sparkleBurst(new T.Vector3(96, 6, -52), 0xffd23f, 80);
+      return `Vingt pièces et plus ! ${this.donated} au total ! Je vous nomme citoyen d'honneur : grand bouquet final pour tout le village !`;
+    }
+    return `${wallet} pièce${wallet > 1 ? 's' : ''} ! Merci ! (${this.donated} au total) Regardez le ciel : feu d'artifice pour tout le village !`;
   }
 
   private onHit(n: Npc) {

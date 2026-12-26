@@ -41,9 +41,14 @@ export function buildGame(ctx: Ctx) {
     refresh();
     return true;
   };
-  g.startFireworks = () => {
+  g.giveCoins = (n) => {
+    g.coins += n;
+    ctx.sfx.ding();
+    refresh();
+  };
+  g.startFireworks = (rockets = 22) => {
     const c = new T.Vector3(62, 0, -52);
-    ctx.effects.fireworkShow(c, 22);
+    ctx.effects.fireworkShow(c, rockets);
     ctx.hud.toast('🎆 Feu d\'artifice !', 4000);
     // les oiseaux s'enfuient
     ctx.flushBirds?.(c);

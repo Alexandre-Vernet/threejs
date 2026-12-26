@@ -74,6 +74,15 @@ export class Hud {
     if (kmh !== null) el.textContent = `${Math.round(kmh)} km/h`;
   }
 
+  /** Bouton « mode admin » : appelle `cb` au clic (Échap pour libérer la souris d'abord). */
+  onAdmin(cb: () => void) {
+    this.$('admin').addEventListener('click', (e) => {
+      e.stopPropagation();
+      cb();
+      (e.currentTarget as HTMLElement).blur();
+    });
+  }
+
   toggleHelp() {
     this.$('help').classList.toggle('hidden');
   }

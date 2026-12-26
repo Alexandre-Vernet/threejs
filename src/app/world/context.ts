@@ -116,7 +116,9 @@ export interface Ctx {
     /** dépense des pièces ; renvoie false si le joueur n'en a pas assez */
     spendCoins: (n: number) => boolean;
     /** lance le feu d'artifice sur la place */
-    startFireworks: () => void;
+    startFireworks: (rockets?: number) => void;
+    /** mode admin : ajoute des pièces au portefeuille sans les compter comme « trouvées » */
+    giveCoins: (n: number) => void;
   };
 }
 

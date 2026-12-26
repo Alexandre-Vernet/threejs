@@ -93,7 +93,7 @@ export class Village {
       creatures: undefined as never,
       lamps: new LampField(), noTree: [], pavedAreas: [], npcSpawns: [], crowds: [], treeZones: [],
       water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [],
-      game: { coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined },
+      game: { coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined },
     };
     const ctx = this.ctx;
     this.player = new Player(ctx, this.input);
@@ -132,6 +132,11 @@ export class Village {
     if (new URLSearchParams(location.search).has('debug')) (window as unknown as Record<string, unknown>)['__village'] = this;
     this.player.update(0);
     this.minimap = new Minimap(hud.minimapCanvas, ctx);
+
+    hud.onAdmin(() => {
+      ctx.game.giveCoins(20);
+      hud.toast('🛠️ Admin : +20 pièces (parlez au maire !)', 3000);
+    });
 
     hud.setLoading(1, 'Prêt !');
     hud.hideLoading();
