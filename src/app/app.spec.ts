@@ -1,6 +1,6 @@
 import { Rng, angleDiff, clamp } from './core/rng';
 import { Colliders } from './core/colliders';
-import { ARMS, armPoint } from './world/layout';
+import { ARMS, L, armPoint } from './world/layout';
 import { buildCarPath } from './world/traffic';
 import { Track } from './world/track';
 import { fmtTime } from './world/circuit';
@@ -47,8 +47,8 @@ describe('Trajectoires des voitures', () => {
       for (const q of [1, 2, 3]) {
         const outArm = ARMS[(ARMS.indexOf(inArm) + q) % 4];
         const p = buildCarPath(inArm, outArm, q);
-        const s = armPoint(inArm, 240, -2.5);
-        const e = armPoint(outArm, 240, 2.5);
+        const s = armPoint(inArm, L.armEnd, -2.5);
+        const e = armPoint(outArm, L.armEnd, 2.5);
         expect(p.xs[0]).toBeCloseTo(s.x, 1);
         expect(p.zs[0]).toBeCloseTo(s.z, 1);
         // le dernier échantillon est au plus à 1 m de l'extrémité (pas d'échantillonnage de 1 m)

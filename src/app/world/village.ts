@@ -24,6 +24,7 @@ import { buildStation } from './station';
 import { buildObservatory } from './observatory';
 import { buildFireStation } from './firestation';
 import { buildFerris } from './ferris';
+import { buildDistricts } from './district';
 import { updateDayFill } from './kit';
 import { buildStreetProps } from './streetprops';
 import { buildStreets } from './buildings';
@@ -136,6 +137,9 @@ export class Village {
     buildObservatory(ctx);
     buildFireStation(ctx);
     buildFerris(ctx);
+    hud.setLoading(0.94, 'Les nouveaux quartiers…');
+    await new Promise((r) => setTimeout(r));
+    buildDistricts(ctx);
     buildGame(ctx);
     scatterTrees(ctx);
     scatterGrassDetail(ctx);

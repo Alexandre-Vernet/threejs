@@ -1,13 +1,13 @@
 import * as T from 'three';
 import { Ctx, DynamicObstacle } from './context';
 import { box, canvasTex, cyl, dayFill, gableRoof, mat, signTexture, windowMaterial } from './kit';
-import { POIS, SITES } from './layout';
+import { L, POIS, SITES } from './layout';
 import { makeClock } from './plaza';
 import { addBench, Shell, lit } from './props';
 import { pavementMaterial, slab } from './terrain';
 
 const RAIL_Z = SITES.railZ;
-const X_MIN = -240, X_MAX = 240;
+const X_MIN = -L.armEnd, X_MAX = L.armEnd;
 const HEAD_STOP = 106;
 const PLATFORM_H = 0.9;
 const TRAIN_LEN = 66;
@@ -73,8 +73,8 @@ export function buildStation(ctx: Ctx) {
   sleepers.frustumCulled = false;
   scene.add(sleepers);
   for (const sz of [-0.72, 0.72]) scene.add(box(X_MAX - X_MIN, 0.14, 0.12, mat(0xb9bec6, { metalness: 0.8, roughness: 0.3 }), 0, 0.42, RAIL_Z + sz, false));
-  ctx.noTree.push({ minX: -240, maxX: 240, minZ: RAIL_Z - 8, maxZ: RAIL_Z + 10 });
-  ctx.pavedAreas.push({ minX: -240, maxX: 240, minZ: RAIL_Z - 3, maxZ: RAIL_Z + 3 });
+  ctx.noTree.push({ minX: X_MIN, maxX: X_MAX, minZ: RAIL_Z - 8, maxZ: RAIL_Z + 10 });
+  ctx.pavedAreas.push({ minX: X_MIN, maxX: X_MAX, minZ: RAIL_Z - 3, maxZ: RAIL_Z + 3 });
 
   // passage à niveau en x = 0
   const arms: { pivot: T.Group; dir: number; box: ReturnType<Ctx['colliders']['addBox']> }[] = [];

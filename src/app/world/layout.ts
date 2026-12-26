@@ -22,10 +22,14 @@ export const L = {
   sidewalkOuter: 8.5,
   curb: 0.14,
   armStart: 13,
-  armEnd: 240,
+  armEnd: 420,
   corner: 27,
   crossS: 22,
-  mapLimit: 238,
+  mapLimit: 418,
+  /** début des nouveaux quartiers (faubourgs) le long des avenues */
+  outerStart: 238,
+  /** fin des faubourgs */
+  outerEnd: 412,
   houseOffset: 17,
   houseStart: 34,
   houseStep: 22,

@@ -8,7 +8,7 @@ import { box, cyl, gableRoof, mat, roofTexture, signTexture, sphere, stripeTextu
 const FENCE_SCALE = 3.4;
 const FENCE_W = 0.48 * FENCE_SCALE;
 
-interface ShopDef {
+export interface ShopDef {
   id: string;
   sign: string;
   wall: number;
@@ -18,6 +18,10 @@ interface ShopDef {
   role: string;
   lines: string[];
   props: (g: T.Group, w: number, d: number) => void;
+  /** couleur des tuiles (défaut : terre cuite) */
+  roof?: string;
+  /** toit-terrasse moderne au lieu du toit à deux pans */
+  flat?: boolean;
 }
 
 const SHOPS: ShopDef[] = [
@@ -140,7 +144,7 @@ const EXTRA_SHOPS: ShopDef[] = [
 ];
 
 /** Construit une boutique en coquille (intérieur visible par la vitrine). Avant = +Z. */
-function buildShop(def: ShopDef): { group: T.Group; w: number; d: number; keeperLocal: T.Vector3 } {
+export function buildShop(def: ShopDef): { group: T.Group; w: number; d: number; keeperLocal: T.Vector3 } {
   const w = 16, d = 11, h = 9, floorH = 3.7;
   const g = new T.Group();
   const wall = mat(def.wall);
@@ -195,12 +199,19 @@ function buildShop(def: ShopDef): { group: T.Group; w: number; d: number; keeper
   }
 
   // toit en tuiles (arête le long de x)
-  const roofMat = new T.MeshStandardMaterial({ map: roofTexture(), roughness: 0.8 });
-  const roof = gableRoof(w, d, 3.2, roofMat, 0.7);
-  roof.position.y = h;
-  g.add(roof);
-  // cheminée
-  g.add(box(1.0, 2.6, 1.0, mat(0x8a4a38), -w / 3, h + 2.0, -1.5));
+  if (def.flat) {
+    // acrotère + petits équipements techniques
+    g.add(box(w + 0.4, 0.6, d + 0.4, trim, 0, h + 0.3, 0));
+    g.add(box(w - 0.6, 0.1, d - 0.6, mat(0x55585e), 0, h + 0.62, 0, false));
+    g.add(box(2.2, 1.2, 1.6, mat(0xa9adb3, { metalness: 0.4 }), -w / 4, h + 1.2, -1.5));
+  } else {
+    const roofMat = new T.MeshStandardMaterial({ map: roofTexture(def.roof), roughness: 0.8 });
+    const roof = gableRoof(w, d, 3.2, roofMat, 0.7);
+    roof.position.y = h;
+    g.add(roof);
+    // cheminée
+    g.add(box(1.0, 2.6, 1.0, mat(0x8a4a38), -w / 3, h + 2.0, -1.5));
+  }
 
   // auvent rayé
   const stripes = stripeTexture(def.awning[0], def.awning[1], 10);
