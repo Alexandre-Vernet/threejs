@@ -83,6 +83,34 @@ export class Hud {
     });
   }
 
+  addBadge(icon: string, label: string) {
+    const el = document.createElement('span');
+    el.textContent = icon;
+    el.title = label;
+    this.$('badges').appendChild(el);
+  }
+
+  /** Panneau de course / chrono ; `null` le masque. */
+  setRace(text: string | null) {
+    const el = this.$('race');
+    el.style.display = text === null ? 'none' : 'block';
+    if (text !== null) el.textContent = text;
+  }
+
+  setCountdown(text: string | null, color = '#fff') {
+    const el = this.$('countdown');
+    el.style.display = text === null ? 'none' : 'block';
+    if (text !== null) {
+      el.textContent = text;
+      el.style.color = color;
+    }
+  }
+
+  /** Masque / affiche toute l'interface (mode photo). */
+  setVisible(v: boolean) {
+    (document.querySelector('.hud') as HTMLElement).style.visibility = v ? 'visible' : 'hidden';
+  }
+
   toggleHelp() {
     this.$('help').classList.toggle('hidden');
   }

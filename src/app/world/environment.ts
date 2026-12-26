@@ -98,6 +98,7 @@ export class Environment {
   private stars: T.Points;
   private sunSprite: T.Sprite;
   private moonSprite: T.Sprite;
+  private planetSprite: T.Sprite;
   private clouds: T.Mesh[] = [];
   private cloudMat = new T.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, fog: true });
   private rain: T.LineSegments;
@@ -155,7 +156,37 @@ export class Environment {
     this.sunSprite.scale.setScalar(230);
     this.moonSprite = new T.Sprite(new T.SpriteMaterial({ map: moonTexture(), fog: false, depthWrite: false, transparent: true }));
     this.moonSprite.scale.setScalar(110);
-    this.skyGroup.add(this.sunSprite, this.moonSprite);
+    // planète à anneaux, visible la nuit (observatoire)
+    const planetTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d')!;
+      g.save();
+      g.translate(64, 64);
+      g.rotate(-0.4);
+      g.strokeStyle = 'rgba(240,210,160,0.85)';
+      g.lineWidth = 7;
+      g.beginPath();
+      g.ellipse(0, 0, 56, 14, 0, Math.PI, Math.PI * 2);
+      g.stroke();
+      const grad = g.createRadialGradient(-10, -10, 4, 0, 0, 30);
+      grad.addColorStop(0, '#f7e1b4');
+      grad.addColorStop(1, '#b5833e');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(0, 0, 28, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.ellipse(0, 0, 56, 14, 0, 0, Math.PI);
+      g.stroke();
+      g.restore();
+      const tex = new T.CanvasTexture(c);
+      tex.colorSpace = T.SRGBColorSpace;
+      return tex;
+    })();
+    this.planetSprite = new T.Sprite(new T.SpriteMaterial({ map: planetTex, fog: false, depthWrite: false, transparent: true, opacity: 0 }));
+    this.planetSprite.scale.setScalar(26);
+    this.skyGroup.add(this.sunSprite, this.moonSprite, this.planetSprite);
     scene.add(this.skyGroup);
 
     // Lumières
@@ -283,6 +314,8 @@ export class Environment {
     (this.sunSprite.material as T.SpriteMaterial).opacity = clamp(smoothstep(-0.1, 0.05, e) * (1 - grey), 0, 1);
     (this.moonSprite.material as T.SpriteMaterial).opacity = clamp(smoothstep(0.05, -0.1, e) * (1 - grey), 0, 1);
     (this.stars.material as T.PointsMaterial).opacity = this.night * (1 - grey);
+    this.planetSprite.position.set(-520, 620, 380);
+    (this.planetSprite.material as T.SpriteMaterial).opacity = this.night * (1 - grey);
     this.stars.rotation.y += dt * 0.003;
     this.stars.rotation.z = 0.4;
 
@@ -302,7 +335,7 @@ export class Environment {
 
     this.hemi.color.copy(top).lerp(c(0xffffff), 0.35);
     this.hemi.groundColor.set(0x4d6a3a).multiplyScalar(lerp(0.25, 1, 1 - this.night));
-    this.hemi.intensity = lerp(0.35, 1.15, 1 - this.night) * lerp(1, 0.85, grey);
+    this.hemi.intensity = lerp(0.35, 1.5, 1 - this.night) * lerp(1, 0.85, grey);
     this.renderer.toneMappingExposure = lerp(1.15, 1, 1 - this.night);
 
     // Nuages : dérivent avec le vent, plus sombres la nuit / sous la pluie

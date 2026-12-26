@@ -52,6 +52,10 @@ export interface PlayerLike {
   speed: number;
   sitAt(pos: T.Vector3, yaw: number): void;
   enterCar(): void;
+  /** téléporte le joueur (ascenseur, retour de balade…) */
+  teleportTo(x: number, y: number, z: number, yaw?: number): void;
+  readonly flying: boolean;
+  car?: { pos: T.Vector3; heading: number; speed: number; occupied: boolean; frozen: boolean; offTrack: boolean; place(x: number, z: number, heading: number): void };
   ride(obj: T.Object3D | null, offset?: T.Vector3): void;
   readonly isRiding: boolean;
   readonly isSitting: boolean;
@@ -106,6 +110,8 @@ export interface Ctx {
   npcSpawns: NpcSpawn[];
   /** fait s'envoler les oiseaux autour d'un point (cloche, pétard…) */
   flushBirds?: (pos: T.Vector3) => void;
+  /** obstacles partagés vus par les voitures (barrières de passage à niveau…) */
+  obstacles: DynamicObstacle[];
   /** événements globaux */
   game: {
     coins: number;
@@ -119,6 +125,8 @@ export interface Ctx {
     startFireworks: (rockets?: number) => void;
     /** mode admin : ajoute des pièces au portefeuille sans les compter comme « trouvées » */
     giveCoins: (n: number) => void;
+    /** enregistre la visite d'un lieu (badge affiché dans l'interface) */
+    visit: (id: string, icon: string, label: string) => void;
   };
 }
 

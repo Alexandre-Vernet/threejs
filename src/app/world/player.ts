@@ -57,6 +57,13 @@ export class Player implements PlayerLike {
     if (obj) this.sitting = null;
   }
 
+  teleportTo(x: number, y: number, z: number, yaw?: number) {
+    this.pos.set(x, y, z);
+    this.vel.set(0, 0, 0);
+    this.vy = 0;
+    if (yaw !== undefined) this.yaw = yaw;
+  }
+
   get isRiding() {
     return !!this.ridden;
   }
@@ -78,8 +85,9 @@ export class Player implements PlayerLike {
     const { input, ctx } = this;
     // Regard
     if (input.locked) {
-      this.yaw -= input.mouseDX * 0.0022;
-      this.pitch = clamp(this.pitch - input.mouseDY * 0.0022, -1.45, 1.45);
+      const sens = 0.0022 * (ctx.camera.fov / 70); // viseur plus lent quand on zoome
+      this.yaw -= input.mouseDX * sens;
+      this.pitch = clamp(this.pitch - input.mouseDY * sens, -1.45, 1.45);
     }
 
     if (input.pressed('fly') && !this.inCar) {
@@ -295,6 +303,10 @@ export class PlayerCar {
   heading = 0; // direction de marche : avant = (sin h, cos h)
   speed = 0;
   occupied = false;
+  /** vrai pendant le compte à rebours d'une course : la voiture ne bouge pas */
+  frozen = false;
+  /** vrai quand la voiture est hors de la piste (ralentie) */
+  offTrack = false;
   model: CarModel;
   private steer = 0;
   private hitCooldown = 0;
@@ -309,6 +321,14 @@ export class PlayerCar {
     this.sync();
   }
 
+  /** Pose la voiture (grille de départ…). */
+  place(x: number, z: number, heading: number) {
+    this.pos.set(x, 0, z);
+    this.heading = heading;
+    this.speed = 0;
+    this.sync();
+  }
+
   private sync() {
     this.model.holder.position.copy(this.pos);
     // modèle orienté vers -Z : rotation = heading + PI
@@ -319,12 +339,18 @@ export class PlayerCar {
 
   update(dt: number, input: Input, ctx: Ctx) {
     this.hitCooldown -= dt;
+    if (this.frozen) {
+      this.speed = 0;
+      this.model.setLights(ctx.env.night, true);
+      return;
+    }
     const throttle = (input.down('forward') ? 1 : 0) - (input.down('backward') ? 1 : 0);
     const handbrake = input.down('jump');
-    const maxFwd = input.down('sprint') ? 34 : 24;
+    const maxFwd = (input.down('sprint') ? 34 : 24) * (this.offTrack ? 0.5 : 1);
     if (throttle > 0) this.speed += (this.speed < 0 ? 16 : 9) * dt;
     else if (throttle < 0) this.speed -= (this.speed > 0 ? 16 : 6) * dt;
-    else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 3.5 * dt);
+    else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), (this.offTrack ? 9 : 3.5) * dt);
+    if (this.offTrack && this.speed > maxFwd) this.speed -= 14 * dt;
     if (handbrake) this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 22 * dt);
     this.speed = clamp(this.speed, -8, maxFwd);
 

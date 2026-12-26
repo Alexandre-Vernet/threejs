@@ -247,3 +247,39 @@ canvas#app {
     background: rgba(255, 210, 63, 0.25);
   }
 }
+
+.badges {
+  position: absolute;
+  left: 16px;
+  top: 104px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 320px;
+  font-size: 22px;
+}
+
+.race {
+  position: absolute;
+  right: 16px;
+  top: 240px;
+  min-width: 220px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(15, 20, 30, 0.7);
+  font: 600 16px 'Segoe UI', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: pre;
+  display: none;
+}
+
+.countdown {
+  position: absolute;
+  left: 50%;
+  top: 28%;
+  transform: translateX(-50%);
+  font: 800 120px 'Segoe UI', system-ui, sans-serif;
+  text-shadow: 0 6px 0 rgba(0, 0, 0, 0.4);
+  display: none;
+}

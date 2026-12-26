@@ -2,7 +2,7 @@ import * as T from 'three';
 import { BUILDING_MODELS, KIT } from '../core/assets';
 import { headingY } from '../core/rng';
 import { Ctx } from './context';
-import { ARMS, L, ZONES, armPoint, inRect } from './layout';
+import { ARMS, L, RESERVED, ZONES, armPoint, inRect } from './layout';
 import { box, cyl, gableRoof, mat, roofTexture, signTexture, sphere, stripeTexture, windowMaterial } from './kit';
 
 const FENCE_SCALE = 3.4;
@@ -96,6 +96,45 @@ const SHOPS: ShopDef[] = [
       const colors = [0xc0392b, 0x2980b9, 0x27ae60, 0xf1c40f, 0x8e44ad, 0xe67e22];
       for (let i = 0; i < 12; i++) g.add(box(0.28, 0.9, 0.6, mat(colors[i % 6]), -w / 2 + 1.6 + i * 0.34, 0.95, d / 2 + 1.3));
       g.add(box(4.6, 0.12, 0.8, mat(0x7a5230), -w / 2 + 3.6, 0.45, d / 2 + 1.3));
+    },
+  },
+];
+
+const EXTRA_SHOPS: ShopDef[] = [
+  {
+    id: 'post', sign: 'LA POSTE', wall: 0xf4d35e, signBg: '#1d4e89', awning: ['#1d4e89', '#ffd23f'],
+    keeper: 'Bernadette', role: 'Factrice',
+    lines: ["Un timbre pour la lune ? Je n'ai que des timbres de Noël, désolée.", 'Le courrier arrive toujours… le lendemain.', 'Une lettre pour le maire ? Il en reçoit beaucoup.'],
+    props: (g, w, d) => {
+      const box1 = mat(0xffd23f);
+      for (let i = 0; i < 4; i++) g.add(box(0.9, 0.7, 0.7, box1, -w / 2 + 1.5 + i * 1.2, 0.45, d / 2 + 1.2));
+    },
+  },
+  {
+    id: 'pizza', sign: 'PIZZERIA ROMA', wall: 0xf0c9a0, signBg: '#8b1e1e', awning: ['#2a9d4a', '#ffffff'],
+    keeper: 'Luigi', role: 'Pizzaïolo',
+    lines: ['Une margherita ? Elle est cuite au feu de bois, comme il se doit !', "Pas d'ananas ici. Jamais. Mamma mia !", 'Ma pâte repose quarante-huit heures, comme un bon pilote avant la course.'],
+    props: (g, w, d) => {
+      const pizza = mat(0xe8a23a);
+      for (let i = 0; i < 3; i++) g.add(cyl(0.55, 0.55, 0.05, pizza, -w / 2 + 2.2 + i * 2.2, 1.0, d / 2 + 1.3, 14));
+      g.add(cyl(0.06, 0.06, 1.0, mat(0x555555), -w / 2 + 2.2, 0.5, d / 2 + 1.3, 6));
+    },
+  },
+  {
+    id: 'hair', sign: 'COIFFURE ÉLISE', wall: 0xd5c3f0, signBg: '#5b2a86', awning: ['#9b5de5', '#ffffff'],
+    keeper: 'Élise', role: 'Coiffeuse',
+    lines: ['Une petite coupe pour la nouvelle année ?', 'Je coiffe même les personnages en carton, si si.', 'Vous avez un joli casque de cheveux, dites donc !'],
+    props: (g, w, d) => {
+      g.add(cyl(0.12, 0.12, 2.6, mat(0xf2f2f2), w / 2 - 1.2, 1.3, d / 2 + 0.9, 8));
+      for (let i = 0; i < 8; i++) g.add(cyl(0.14, 0.14, 0.28, mat(i % 2 ? 0xd62828 : 0x1d4e89), w / 2 - 1.2, 0.3 + i * 0.3, d / 2 + 0.9, 8));
+    },
+  },
+  {
+    id: 'bank', sign: 'BANQUE DES CIMES', wall: 0xdad7cd, signBg: '#14304a', awning: ['#14304a', '#d4af37'],
+    keeper: 'M. Argentier', role: 'Banquier',
+    lines: ['Vos pièces dorées sont en sécurité ici. Enfin, théoriquement.', "Le taux d'intérêt d'une pièce trouvée dans un puits est de… une pièce.", "Je ne prête qu'aux riches. Et aux boulangers."],
+    props: (g, w, d) => {
+      for (const sx of [-1, 1]) g.add(cyl(0.3, 0.3, 3.4, mat(0xefe8d8), sx * 2.2 + w / 2 - 6, 1.7, d / 2 + 1.2, 12));
     },
   },
 ];
@@ -199,8 +238,9 @@ export function buildStreets(ctx: Ctx) {
   };
 
   let shopIndex = 0;
+  let extraIndex = 0;
   let lastModel = -1;
-  const forbidden = [ZONES.plaza, ZONES.park, ZONES.farm];
+  const forbidden = [ZONES.plaza, ZONES.park, ZONES.farm, ...RESERVED];
 
   for (const arm of ARMS) {
     for (const side of [-1, 1]) {
@@ -209,11 +249,12 @@ export function buildStreets(ctx: Ctx) {
       for (let d = L.houseStart; d <= L.houseEnd; d += L.houseStep) {
         const c = armPoint(arm, d, side * L.houseOffset);
         if (forbidden.some((r) => inRect(c, r, 9))) continue;
-        const isShopSlot = arm.name === 'S' && d <= 96;
+        const isExtraSlot = arm.name === 'N' && (d === 122 || d === 144);
+        const isShopSlot = (arm.name === 'S' && d <= 96) || isExtraSlot;
 
         let obj: T.Object3D;
         if (isShopSlot) {
-          const def = SHOPS[shopIndex++ % SHOPS.length];
+          const def = isExtraSlot ? EXTRA_SHOPS[extraIndex++ % EXTRA_SHOPS.length] : SHOPS[shopIndex++ % SHOPS.length];
           const shop = buildShop(def);
           obj = shop.group;
           obj.position.set(c.x, 0, c.z);

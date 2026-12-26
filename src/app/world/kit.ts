@@ -165,3 +165,20 @@ export const chunkedInstances = (geo: T.BufferGeometry, material: T.Material, it
   };
   return { group, update };
 };
+
+const dayFillList: { m: T.MeshStandardMaterial; base: number }[] = [];
+
+/**
+ * Matériau de façade « éclairci le jour » : les murs orientés vers le nord restent dans l'ombre du soleil,
+ * on leur ajoute une émission qui s'éteint la nuit (voir `updateDayFill`).
+ */
+export const dayFill = (color: number, glow = 0.5) => {
+  const m = new T.MeshStandardMaterial({ color, roughness: 0.85, emissive: color, emissiveIntensity: glow * 0.5 });
+  dayFillList.push({ m, base: glow * 0.5 });
+  return m;
+};
+
+export const updateDayFill = (night: number) => {
+  const k = 0.3 + 0.7 * (1 - night);
+  for (const d of dayFillList) d.m.emissiveIntensity = d.base * k;
+};

@@ -93,3 +93,24 @@ export const roadRects = (margin = 0): Rect[] =>
       maxZ: Math.max(p0.z, p1.z) + (a.d.z === 0 ? half : 0),
     };
   });
+
+/** Emplacements de façade réservés à de grands bâtiments (pas de maison standard ici). */
+export const RESERVED: Rect[] = [
+  { minX: -90, maxX: -44, minZ: 9, maxZ: 33 }, // cinéma (avenue ouest, côté sud)
+  { minX: 164, maxX: 208, minZ: 9, maxZ: 36 }, // hôtel (avenue est, côté sud)
+  { minX: 4, maxX: 27, minZ: -114, maxZ: -86 }, // caserne de pompiers (avenue nord, côté est)
+  { minX: 132, maxX: 156, minZ: -34, maxZ: -5 }, // entrée du circuit (avenue est, côté nord)
+];
+
+/** Grands emplacements hors des rues. */
+export const SITES = {
+  circuit: { minX: 118, maxX: 232, minZ: -230, maxZ: -40 } as Rect,
+  cathedral: { x: -75, z: -165 },
+  observatory: { x: -172, z: -76 },
+  station: { x: 70, z: 207 },
+  railZ: 205,
+  ferris: { x: 212, z: -46 },
+};
+
+/** Points d'intérêt affichés sur la minimap. */
+export const POIS: { x: number; z: number; icon: string; name: string }[] = [];

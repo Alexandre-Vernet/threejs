@@ -212,6 +212,67 @@ export class Sfx {
     this.tone(340, 0.6, 'sine', 0.18, { slideTo: 290, delay: 0.5, pos, attack: 0.05 });
   }
 
+  /** sirène deux tons (pompiers) */
+  siren(pos?: T.Vector3, seconds = 4) {
+    for (let i = 0; i < seconds * 1.6; i++) this.tone(i % 2 ? 960 : 720, 0.6, 'sawtooth', 0.12, { delay: i * 0.62, pos });
+  }
+
+  /** cloche de passage à niveau */
+  crossingBell(pos?: T.Vector3) {
+    this.tone(1350, 0.35, 'sine', 0.3, { pos, attack: 0.003 });
+  }
+
+  trainHorn(pos?: T.Vector3) {
+    this.tone(196, 1.6, 'sawtooth', 0.22, { pos, attack: 0.08 });
+    this.tone(247, 1.6, 'sawtooth', 0.2, { pos, attack: 0.08 });
+  }
+
+  /** orgue : accords tenus, timbre en dents de scie */
+  organ(notes: number[], step = 0.5, pos?: T.Vector3) {
+    notes.forEach((f, i) => {
+      this.tone(f, step * 2.2, 'sawtooth', 0.09, { delay: i * step, pos, attack: 0.05 });
+      this.tone(f / 2, step * 2.2, 'square', 0.07, { delay: i * step, pos, attack: 0.05 });
+      this.tone(f * 1.5, step * 2, 'triangle', 0.05, { delay: i * step, pos, attack: 0.05 });
+    });
+  }
+
+  beep(freq: number, dur = 0.2) {
+    this.tone(freq, dur, 'square', 0.12);
+  }
+
+  private radioTimer?: ReturnType<typeof setInterval>;
+  private radioStep = 0;
+  radioStation = 0;
+  static readonly STATIONS = ['Radio éteinte', '🎷 Jazz FM', '🪩 Disco 78', '🎻 Radio Classique'];
+
+  /** Radio de voiture synthétique : 0 = éteinte, 1 = jazz, 2 = disco, 3 = classique. */
+  setRadio(station: number) {
+    this.radioStation = station;
+    clearInterval(this.radioTimer);
+    this.radioStep = 0;
+    if (!station || !this.ctx) return;
+    const jazz = [262, 330, 392, 466, 440, 392, 330, 294];
+    const bass = [65, 65, 87, 98];
+    const classic = [392, 494, 587, 784, 587, 494, 392, 330, 349, 440, 523, 698, 523, 440, 349, 294];
+    const beat = station === 2 ? 0.23 : station === 1 ? 0.3 : 0.26;
+    this.radioTimer = setInterval(() => {
+      const i = this.radioStep++;
+      if (station === 1) {
+        this.tone(jazz[i % 8] * (Math.floor(i / 8) % 2 ? 1.25 : 1), 0.28, 'triangle', 0.1);
+        if (i % 2 === 0) this.tone(bass[(i / 2) % 4 | 0] * 2, 0.5, 'sine', 0.16);
+        if (i % 4 === 3) this.noise(0.06, 0.05, 6000, 'highpass');
+      } else if (station === 2) {
+        if (i % 2 === 0) this.tone(110, 0.18, 'sine', 0.28, { slideTo: 45 });
+        this.tone(bass[(i >> 2) % 4] * 2 * (i % 2 ? 2 : 1), 0.2, 'sawtooth', 0.07);
+        if (i % 4 === 2) this.noise(0.08, 0.08, 7000, 'highpass');
+        if (i % 8 === 0) this.tone(523 * (1 + ((i >> 3) % 3) * 0.25), 0.6, 'square', 0.05);
+      } else {
+        this.tone(classic[i % 16], 0.35, 'sine', 0.1);
+        this.tone(classic[i % 16] / 2, 0.6, 'triangle', 0.06);
+      }
+    }, beat * 1000);
+  }
+
   thud() {
     this.tone(120, 0.15, 'sine', 0.3, { slideTo: 50 });
   }
