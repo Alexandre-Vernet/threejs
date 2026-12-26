@@ -30,6 +30,7 @@ import { updateDayFill } from './kit';
 import { buildStreetProps } from './streetprops';
 import { buildStreets } from './buildings';
 import { LampField } from './lamps';
+import { bakeStatic, freezeStatic, snapshotStatic } from './batch';
 import { Npcs } from './npcs';
 import { Effects } from './effects';
 import { Environment, Weather } from './environment';
@@ -61,17 +62,29 @@ export class Village {
   private timeSpeeds = [1, 8, 0];
   private timeSpeedIndex = 0;
   private resizeHandler = () => this.resize();
+  /** profil allégé pour téléphones / tablettes */
+  private readonly lowEnd = isTouchDevice();
+  /** résolution adaptative : bornes et valeur courante du pixel ratio */
+  private prMax = Math.min(window.devicePixelRatio, this.lowEnd ? 1.25 : 2);
+  private prMin = this.lowEnd ? 0.55 : 0.75;
+  private pr = this.lowEnd ? Math.min(1, this.prMax) : this.prMax;
+  private perfAcc = 0;
+  private perfFrames = 0;
+  private frameNo = 0;
+  /** vérifie qu'aucun objet figé n'a été déplacé (sinon il est dégelé) */
+  private checkFrozen?: () => void;
 
   constructor(private canvas: HTMLCanvasElement) {
-    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    // sur mobile, on limite la résolution pour garder un jeu fluide
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice() ? 1.5 : 2));
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: !this.lowEnd, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(this.pr);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = T.PCFSoftShadowMap;
+    // ombres douces sur ordinateur, ombres simples (bien moins chères) sur mobile
+    this.renderer.shadowMap.type = this.lowEnd ? T.PCFShadowMap : T.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = !this.lowEnd;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     // near/far : un near trop petit (0.1) avec far = 1000 provoquait du z-fighting sur la route et la ligne blanche
-    this.camera = new T.PerspectiveCamera(70, 1, 0.2, 2600);
+    this.camera = new T.PerspectiveCamera(70, 1, 0.2, 1800);
     this.input = new Input(canvas);
     window.addEventListener('resize', this.resizeHandler);
     this.resize();
@@ -91,6 +104,7 @@ export class Village {
     const rng = new Rng(20261226);
     const sfx = new Sfx();
     const env = new Environment(this.scene, this.renderer, rng);
+    if (this.lowEnd) env.sunLight.shadow.mapSize.set(1024, 1024);
     const effects = new Effects(this.scene, sfx);
 
     const models = [
@@ -112,6 +126,7 @@ export class Village {
       game: { coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, visit: () => undefined },
     };
     const ctx = this.ctx;
+    if (this.lowEnd) ctx.lamps.pool = 3;
     this.player = new Player(ctx, this.input);
     ctx.player = this.player;
     effects.resize(this.canvas.height, this.camera.fov);
@@ -154,6 +169,11 @@ export class Village {
     this.traffic = traffic;
     traffic.extras.push(car.obstacle);
     this.npcs = new Npcs(ctx, traffic);
+    if (this.lowEnd) {
+      this.npcs.viewDist = 120;
+      this.npcs.animDist = 30;
+      ctx.creatures.viewDist = 110;
+    }
     this.race = new Race(ctx, circuit);
     new Birds(ctx, new T.Vector3(62, 0, -50));
 
@@ -161,6 +181,23 @@ export class Village {
     if (new URLSearchParams(location.search).has('debug')) (window as unknown as Record<string, unknown>)['__village'] = this;
     this.player.update(0);
     this.minimap = new Minimap(hud.minimapCanvas, ctx);
+
+    // Fusion de la géométrie statique : on simule quelques secondes pour repérer ce qui bouge,
+    // puis tout le reste (des milliers d'objets) est regroupé en quelques gros maillages.
+    hud.setLoading(0.98, 'Optimisation du rendu…');
+    await new Promise((r) => setTimeout(r));
+    const snap = snapshotStatic(this.scene);
+    // une phase de jour puis de nuit : ce qui s'allume ou bouge la nuit est aussi détecté
+    const hour0 = ctx.env.hour;
+    for (let i = 0; i < 30; i++) this.update(0.1);
+    ctx.env.hour = 22.5;
+    for (let i = 0; i < 30; i++) this.update(0.1);
+    ctx.env.hour = hour0;
+    this.update(0.016);
+    const baked = bakeStatic(this.scene, snap);
+    const frozen = freezeStatic(this.scene, snap);
+    this.checkFrozen = frozen.check;
+    console.info(`[village] géométrie statique : ${baked.removed} objets fusionnés en ${baked.batches} maillages, ${frozen.objects} objets figés`);
 
     hud.onAdmin(() => {
       ctx.game.giveCoins(20);
@@ -234,7 +271,29 @@ export class Village {
 
   private frame(dt: number) {
     this.update(dt);
+    this.checkFrozen?.();
+    // sur mobile, la carte d'ombre n'est recalculée qu'une image sur deux
+    if (this.lowEnd) this.renderer.shadowMap.needsUpdate = this.frameNo++ % 2 === 0;
     this.renderer.render(this.scene, this.camera);
+    this.adaptResolution(dt);
+  }
+
+  /** Baisse la résolution quand le jeu rame (et la remonte quand il y a de la marge). */
+  private adaptResolution(dt: number) {
+    this.perfAcc += dt;
+    this.perfFrames++;
+    if (this.perfAcc < 1) return;
+    const avg = this.perfAcc / this.perfFrames;
+    this.perfAcc = 0;
+    this.perfFrames = 0;
+    let pr = this.pr;
+    if (avg > 1 / 45) pr = Math.max(this.prMin, pr * 0.85);
+    else if (avg < 1 / 58) pr = Math.min(this.prMax, pr * 1.08);
+    if (Math.abs(pr - this.pr) > 0.02) {
+      this.pr = pr;
+      this.renderer.setPixelRatio(pr);
+      this.resize();
+    }
   }
 
   /** Mode photo : masque l'interface, capture l'image du canvas et la télécharge en PNG. */

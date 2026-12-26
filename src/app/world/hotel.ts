@@ -144,9 +144,7 @@ export function buildHotel(ctx: Ctx) {
   ctx.scene.add(g);
   sh.commit(ctx);
   // la façade pleine des étages ne bloque que jusqu'à la hauteur du toit : on laisse passer le joueur sur la terrasse
-  localBox(ctx, g, -W / 2, W / 2, -D / 2, D / 2, H - 0.4); // empreinte (aucune collision au rez-de-chaussée à l'intérieur du hall…)
-  // ... la boîte ci-dessus bloquerait le hall : on la retire et on garde seulement les murs du hall
-  ctx.colliders.boxes.pop();
+  // pas de boîte pleine sur l'empreinte (elle bloquerait le hall) : seuls les murs du hall ont une collision
   // garde-corps de la terrasse
   const rails: [number, number, number, number][] = [[-W / 2, W / 2, D / 2 - 0.3, D / 2], [-W / 2, W / 2, -D / 2, -D / 2 + 0.3], [-W / 2, -W / 2 + 0.3, -D / 2, D / 2], [W / 2 - 0.3, W / 2, -D / 2, D / 2]];
   rails.forEach(([a, b, c, d]) => {

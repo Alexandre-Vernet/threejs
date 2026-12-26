@@ -92,7 +92,7 @@ export function buildStreetProps(ctx: Ctx) {
 
   // voiture du joueur : garée sur l'îlot sud-ouest du rond-point
   const car = new PlayerCar(ctx, -17.5, 9.5, -Math.PI / 2);
-  const collider = ctx.colliders.addBox(0, 0, 0, 0, 2);
+  const collider = ctx.colliders.addDynamicBox(0, 0, 0, 0, 2);
   ctx.updaters.push(() => {
     collider.enabled = !car.occupied;
     const s = Math.abs(Math.sin(car.heading)), c = Math.abs(Math.cos(car.heading));

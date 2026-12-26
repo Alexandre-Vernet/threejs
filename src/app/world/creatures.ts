@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { mergeRigid } from './batch';
 import { angleDiff, clamp, headingY, rand } from '../core/rng';
 import { Ctx } from './context';
 import { Rect } from './layout';
@@ -123,6 +124,8 @@ interface Animal {
 /** Animaux de la ferme, du parc et de l'étang : errent dans leur enclos, fuient / se laissent caresser. */
 export class Creatures {
   animals: Animal[] = [];
+  /** au-delà, les animaux ne sont plus dessinés */
+  viewDist = 170;
 
   constructor(private ctx: Ctx) {
     ctx.updaters.push((dt, t) => this.update(dt, t));
@@ -133,6 +136,9 @@ export class Creatures {
     b.group.traverse((o) => {
       if ((o as T.Mesh).isMesh) o.castShadow = true;
     });
+    // corps et tête : un seul maillage chacun (les pattes restent articulées)
+    mergeRigid(b.group);
+    mergeRigid(b.head);
     const a: Animal = {
       build: b, kind, state: 'graze', timer: rand.range(0, 4), target: new T.Vector3(), phase: rand.range(0, 6),
       yaw: rand.range(0, 6.28), floating: !!opts.floating, baseY: opts.baseY ?? 0,
@@ -141,6 +147,7 @@ export class Creatures {
     (a as unknown as { zone: typeof zone }).zone = zone;
     this.pickPoint(a);
     b.group.position.copy(a.target);
+    b.group.userData['dynamic'] = true;
     this.ctx.scene.add(b.group);
     this.animals.push(a);
     this.ctx.interactables.push({
@@ -178,6 +185,11 @@ export class Creatures {
       const g = a.build.group;
       const dxp = g.position.x - player.x, dzp = g.position.z - player.z;
       const near = dxp * dxp + dzp * dzp;
+      const vis = near < this.viewDist * this.viewDist;
+      if (g.visible !== vis) {
+        g.visible = vis;
+        g.matrixWorldAutoUpdate = vis;
+      }
       if (near > 140 * 140) continue;
       a.timer -= dt;
       let speed = 0;
@@ -284,12 +296,14 @@ export class Birds {
       const home = new T.Vector3(plazaCenter.x + rand.range(-18, 18), 0.18, plazaCenter.z + rand.range(-12, 12));
       g.position.copy(home);
       g.rotation.y = rand.range(0, 6.28);
+      g.userData['dynamic'] = true;
       ctx.scene.add(g);
       this.pigeons.push({ g, wl, wr, home, mode: 'ground', t: 0, vel: new T.Vector3(), center: new T.Vector2(home.x, home.z), radius: rand.range(14, 30), ang: rand.range(0, 6.28), alt: rand.range(10, 20), peck: rand.range(0, 6) });
     }
     for (let i = 0; i < 16; i++) {
       const { g, wl, wr } = makeBirdMesh(0x2a2d33);
       g.scale.setScalar(3.2);
+      g.userData['dynamic'] = true;
       ctx.scene.add(g);
       this.flock.push({ g, wl, wr, home: new T.Vector3(), mode: 'fly', t: rand.range(0, 10), vel: new T.Vector3(), center: new T.Vector2(rand.range(-60, 60), rand.range(-60, 60)), radius: rand.range(70, 160), ang: rand.range(0, 6.28), alt: rand.range(45, 85), peck: 0 });
     }

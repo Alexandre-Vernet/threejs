@@ -2,7 +2,6 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Ctx } from './context';
 
-const POOL = 7;
 
 /**
  * Lampadaires : un seul draw call pour tous les poteaux, une ampoule émissive instanciée, un halo additif
@@ -14,6 +13,8 @@ export class LampField {
   private bulbMat?: T.MeshStandardMaterial;
   private halo?: T.Points;
   private positions: T.Vector3[] = [];
+  /** nombre de vraies lumières (coûteuses : chaque lumière alourdit tous les shaders) */
+  pool = 7;
 
   /** `rot` : rotation Y du bras (le bras pointe vers +x local avant rotation). */
   add(x: number, z: number, rot: number, height = 5.4) {
@@ -77,7 +78,7 @@ export class LampField {
     this.halo.frustumCulled = false;
     ctx.scene.add(this.halo);
 
-    for (let i = 0; i < POOL; i++) {
+    for (let i = 0; i < this.pool; i++) {
       const l = new T.PointLight(0xffd29a, 0, 26, 1.6);
       ctx.scene.add(l);
       this.lights.push(l);

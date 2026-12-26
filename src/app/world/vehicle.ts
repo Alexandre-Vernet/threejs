@@ -37,6 +37,7 @@ export function makeCar(ctx: Ctx, rng: Rng, modelPath = rng.pick(CAR_MODELS)): C
   const raw = ctx.assets.clone(modelPath);
   const isTruck = modelPath.includes('truck');
   const holder = normalizeLength(raw, isTruck ? 6.6 : 4.4);
+  holder.userData['dynamic'] = true; // jamais fusionné dans la géométrie statique
 
   // Teinte aléatoire : on clone le matériau pour ne pas colorer toutes les voitures
   const tint = new T.Color(rng.pick(TINTS));

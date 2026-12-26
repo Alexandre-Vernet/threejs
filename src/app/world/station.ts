@@ -56,6 +56,7 @@ function buildTrain(ctx: Ctx) {
     }
   }
   train.position.set(X_MIN - 100, 0.3, RAIL_Z);
+  train.userData['dynamic'] = true;
   ctx.scene.add(train);
   return train;
 }
@@ -106,6 +107,7 @@ export function buildStation(ctx: Ctx) {
     bar.position.x = c.dir * 2.7;
     pivot.add(bar);
     for (let k = 0; k < 4; k++) pivot.add(box(0.6, 0.18, 0.18, mat(0xd62828), c.dir * (0.9 + k * 1.3), 0, 0, false));
+    pivot.userData['dynamic'] = true;
     scene.add(pivot);
     const bx = c.dir > 0 ? ctx.colliders.addBox(c.x, c.x + 5.4, c.z - 0.2, c.z + 0.2, 1.4) : ctx.colliders.addBox(c.x - 5.4, c.x, c.z - 0.2, c.z + 0.2, 1.4);
     bx.enabled = false;

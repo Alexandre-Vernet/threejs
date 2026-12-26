@@ -101,6 +101,9 @@ class Npc implements DynamicObstacle {
   readonly pos = this.root.position;
   yaw = 0;
   private mixer?: T.AnimationMixer;
+  /** temps d'animation accumulé (PNJ animés une frame sur trois quand ils sont loin) */
+  animAcc = 0;
+  lodSlot = Math.floor(Math.random() * 3);
   private actions = new Map<string, T.AnimationAction>();
   private current = '';
   state: 'move' | 'wait' | 'talk' | 'scared' | 'hit' | 'pause' = 'pause';
@@ -130,6 +133,7 @@ class Npc implements DynamicObstacle {
     public givesCoin = false,
   ) {
     this.root.add(model);
+    this.root.userData['dynamic'] = true;
     this.mixer = new T.AnimationMixer(model);
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
   }
@@ -161,6 +165,9 @@ class Npc implements DynamicObstacle {
 
 /** Gestion des habitants : promeneurs sur les trottoirs, flâneurs dans les parcs, commerçants, dialogues. */
 export class Npcs {
+  /** distance d'affichage / d'animation complète (réduites sur mobile) */
+  viewDist = 200;
+  animDist = 45;
   list: Npc[] = [];
   private graph = buildSidewalkGraph();
   private heightScale = 1;
@@ -377,8 +384,11 @@ export class Npcs {
     return false;
   }
 
+  private frame = 0;
+
   private update(dt: number) {
     dt = Math.min(dt, 0.05);
+    this.frame++;
     const ctx = this.ctx;
     const player = ctx.player;
     const camPos = ctx.camera.position;
@@ -475,9 +485,19 @@ export class Npcs {
       npc.sync();
       npc.root.rotation.y = npc.yaw;
 
-      // animation uniquement pour les PNJ proches de la caméra
+      // niveau de détail : animation complète de près, une frame sur trois plus loin, masqué au-delà de 200 m
       const dd = (npc.x - camPos.x) ** 2 + (npc.z - camPos.z) ** 2;
-      if (dd < 130 * 130) npc.tickAnimation(dt);
+      const visible = dd < this.viewDist * this.viewDist;
+      if (npc.root.visible !== visible) {
+        npc.root.visible = visible;
+        // hors de vue : on ne recalcule plus les matrices du squelette (des milliers d'os sinon)
+        npc.root.matrixWorldAutoUpdate = visible;
+      }
+      npc.animAcc += dt;
+      if (dd < this.animDist * this.animDist || (visible && dd < this.viewDist * this.viewDist * 0.42 && (this.frame + npc.lodSlot) % 3 === 0)) {
+        npc.tickAnimation(npc.animAcc);
+        npc.animAcc = 0;
+      } else if (!visible) npc.animAcc = Math.min(npc.animAcc, 0.5);
     }
 
     this.separate();

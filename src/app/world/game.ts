@@ -19,6 +19,7 @@ export function buildGame(ctx: Ctx) {
     const mesh = new T.Mesh(coinGeo, coinMat);
     mesh.castShadow = true;
     mesh.position.set(p.x, spot.y, p.z);
+    mesh.userData['dynamic'] = true;
     ctx.scene.add(mesh);
     coins.push({ mesh, base: mesh.position.clone(), taken: false });
   }
