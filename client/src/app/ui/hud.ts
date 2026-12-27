@@ -285,7 +285,15 @@ export class Hud {
 
   /** Masque / affiche toute l'interface (mode photo). */
   setVisible(v: boolean) {
+    this.hidden = !v;
     (document.querySelector('.hud') as HTMLElement).style.visibility = v ? 'visible' : 'hidden';
+  }
+
+  private hidden = false;
+
+  /** vrai quand l'interface est masquée (mode photo) : les pseudos 3D le sont aussi */
+  get uiHidden() {
+    return this.hidden;
   }
 
   toggleHelp() {

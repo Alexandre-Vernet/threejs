@@ -1,0 +1,380 @@
+import * as T from 'three';
+import type { PlayerInfo, PlayerSnap, PlayerState } from '@rivecourt/shared';
+import { CHARACTER_MODELS } from '../core/assets';
+import { angleDiff } from '../core/rng';
+import type { Ctx, DynamicObstacle } from './context';
+import { CarModel, makeCar } from './vehicle';
+
+/** Les positions sont affichées avec ce retard (ms) pour pouvoir les interpoler sans à-coups. */
+const INTERP_DELAY_MS = 120;
+/** Sans nouvelle position depuis ce délai (ms), le joueur est considéré hors de portée et son avatar disparaît. */
+const STALE_MS = 1500;
+/** Un saut de position plus grand (m) entre deux échantillons est une téléportation (entrée d'un bâtiment…). */
+const TELEPORT_DIST = 25;
+/** hauteur de l'assise d'un banc, appliquée à l'avatar assis */
+const SIT_LIFT = 0.42;
+const BUBBLE_MS = 6500;
+
+const ANIM_FOR: Record<PlayerState, string> = {
+  idle: 'idle',
+  walk: 'walk',
+  run: 'sprint',
+  sit: 'sit',
+  crouch: 'crouch',
+  jump: 'jump',
+  fly: 'jump',
+  car: 'drive',
+};
+
+interface Sample {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  st: PlayerState;
+}
+
+/** Couleur stable d'un pseudo (pour distinguer les joueurs dans le chat). */
+export function nameColor(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return `hsl(${h % 360} 70% 72%)`;
+}
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function makeSprite(canvas: HTMLCanvasElement, worldHeight: number): T.Sprite {
+  const tex = new T.CanvasTexture(canvas);
+  tex.colorSpace = T.SRGBColorSpace;
+  const mat = new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
+  const sprite = new T.Sprite(mat);
+  sprite.scale.set((canvas.width / canvas.height) * worldHeight, worldHeight, 1);
+  sprite.renderOrder = 20;
+  sprite.userData['dynamic'] = true;
+  return sprite;
+}
+
+function nameTag(name: string): T.Sprite {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d')!;
+  const font = '600 30px "Segoe UI", system-ui, sans-serif';
+  g.font = font;
+  const w = Math.ceil(g.measureText(name).width) + 36;
+  c.width = w;
+  c.height = 52;
+  g.font = font;
+  g.fillStyle = 'rgba(20, 28, 44, 0.62)';
+  roundRect(g, 0, 0, w, 52, 22);
+  g.fill();
+  g.fillStyle = nameColor(name);
+  g.textBaseline = 'middle';
+  g.fillText(name, 18, 28);
+  return makeSprite(c, 0.26);
+}
+
+/** Découpe un texte en lignes de largeur maximale `maxW` (px) pour la police courante du contexte. */
+function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && g.measureText(next).width > maxW) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 5);
+}
+
+function chatBubble(text: string): { sprite: T.Sprite; height: number } {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d')!;
+  const font = '500 28px "Segoe UI", system-ui, sans-serif';
+  g.font = font;
+  const lines = wrap(g, text, 380);
+  const w = Math.min(420, Math.ceil(Math.max(...lines.map((l) => g.measureText(l).width))) + 36);
+  const lineH = 36;
+  const h = lines.length * lineH + 26;
+  c.width = w;
+  c.height = h + 12; // pointe sous la bulle
+  g.font = font;
+  g.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  roundRect(g, 0, 0, w, h, 18);
+  g.fill();
+  g.beginPath();
+  g.moveTo(w / 2 - 9, h - 1);
+  g.lineTo(w / 2, h + 11);
+  g.lineTo(w / 2 + 9, h - 1);
+  g.fill();
+  g.fillStyle = '#1d2433';
+  g.textBaseline = 'middle';
+  lines.forEach((l, i) => g.fillText(l, 18, 13 + lineH * (i + 0.5)));
+  const worldH = 0.0068 * c.height; // ≈ 7 mm par pixel : plus lisible que le pseudo
+  return { sprite: makeSprite(c, worldH), height: worldH };
+}
+
+class RemotePlayer {
+  readonly root = new T.Group();
+  readonly obstacle: DynamicObstacle = { x: 1e6, z: 1e6, radius: 0.5 };
+  private mixer: T.AnimationMixer;
+  private actions = new Map<string, T.AnimationAction>();
+  private current = '';
+  private samples: Sample[] = [];
+  private readonly tag: T.Sprite;
+  private readonly model: T.Object3D;
+  private car?: CarModel;
+  private bubble?: { sprite: T.Sprite; until: number; height: number };
+  /** dernier état affiché (animation, voiture) */
+  private shownState: PlayerState = 'idle';
+  private lastSampleAt = 0;
+  hidden = true;
+  x = 0;
+  z = 0;
+  yaw = 0;
+  state: PlayerState = 'idle';
+
+  constructor(
+    private ctx: Ctx,
+    readonly info: PlayerInfo,
+    heightScale: number,
+  ) {
+    const path = CHARACTER_MODELS[info.avatar % CHARACTER_MODELS.length]!;
+    this.model = ctx.assets.clone(path);
+    this.model.scale.setScalar(heightScale);
+    this.model.userData['dynamic'] = true;
+    this.root.userData['dynamic'] = true;
+    this.model.traverse((o) => {
+      const m = o as T.Mesh;
+      if (m.isMesh) m.castShadow = true;
+    });
+    this.root.add(this.model);
+    this.mixer = new T.AnimationMixer(this.model);
+    for (const clip of ctx.assets.animations(path)) this.actions.set(clip.name, this.mixer.clipAction(clip));
+    this.play('idle', 0);
+
+    this.tag = nameTag(info.name);
+    this.tag.position.y = 2.15;
+    this.root.add(this.tag);
+
+    this.root.visible = false;
+    ctx.scene.add(this.root);
+  }
+
+  private play(name: string, fade = 0.2) {
+    const next = this.actions.get(name) ?? this.actions.get('idle');
+    if (!next || this.current === name) return;
+    const prev = this.actions.get(this.current);
+    next.reset().setEffectiveWeight(1).fadeIn(fade).play();
+    prev?.fadeOut(fade);
+    this.current = name;
+  }
+
+  pushSample(s: PlayerSnap, now: number) {
+    this.lastSampleAt = now;
+    const last = this.samples[this.samples.length - 1];
+    // une réception en retard (ou le même instant) ne doit pas désordonner la file
+    const t = last && now <= last.t ? last.t + 1 : now;
+    this.samples.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, st: s.st });
+    if (this.samples.length > 12) this.samples.shift();
+  }
+
+  /** Place l'avatar à la position interpolée pour l'instant `now - INTERP_DELAY_MS`. */
+  update(dt: number, now: number, cam: T.Vector3) {
+    const stale = now - this.lastSampleAt > STALE_MS || this.samples.length === 0;
+    if (stale !== this.hidden) {
+      this.hidden = stale;
+      this.root.visible = !stale;
+      this.obstacle.x = this.obstacle.z = 1e6;
+    }
+    if (stale) return;
+
+    const rt = now - INTERP_DELAY_MS;
+    const s = this.samples;
+    // on garde un échantillon avant l'instant affiché
+    while (s.length > 2 && s[1]!.t <= rt) s.shift();
+    let x: number, y: number, z: number, yaw: number, st: PlayerState;
+    const a = s[0]!;
+    const b = s[1];
+    if (!b || rt >= b.t) {
+      const e = b ?? a;
+      ({ x, y, z, yaw, st } = e);
+    } else if (rt <= a.t) {
+      ({ x, y, z, yaw, st } = a);
+    } else if (Math.hypot(b.x - a.x, b.z - a.z) > TELEPORT_DIST) {
+      ({ x, y, z, yaw, st } = a); // téléportation : on reste sur l'ancienne position jusqu'à l'instant du saut
+    } else {
+      const k = (rt - a.t) / (b.t - a.t);
+      x = a.x + (b.x - a.x) * k;
+      y = a.y + (b.y - a.y) * k;
+      z = a.z + (b.z - a.z) * k;
+      yaw = a.yaw + angleDiff(b.yaw, a.yaw) * k;
+      st = b.st;
+    }
+
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
+    this.state = st;
+    this.root.position.set(x, y, z);
+    this.obstacle.x = x;
+    this.obstacle.z = z;
+    this.obstacle.radius = st === 'car' ? 2.2 : 0.5;
+    this.applyState(st, yaw);
+    this.mixer.update(dt);
+
+    // pseudo et bulle : s'estompent avec la distance
+    const d = Math.hypot(x - cam.x, y + 1.7 - cam.y, z - cam.z);
+    const fade = Math.min(1, Math.max(0, (70 - d) / 25));
+    (this.tag.material as T.SpriteMaterial).opacity = fade;
+    this.tag.visible = fade > 0.02 && !this.ctx.hud.uiHidden;
+    if (this.bubble) {
+      if (now > this.bubble.until) this.clearBubble();
+      else {
+        (this.bubble.sprite.material as T.SpriteMaterial).opacity = Math.min(1, Math.max(0, (45 - d) / 15)) * Math.min(1, (this.bubble.until - now) / 400);
+        this.bubble.sprite.visible = !this.ctx.hud.uiHidden;
+      }
+    }
+  }
+
+  private applyState(st: PlayerState, yaw: number) {
+    const inCar = st === 'car';
+    if (inCar) {
+      if (!this.car) {
+        this.car = makeCar(this.ctx, this.ctx.rng, 'models/car/vehicle-speedster.glb');
+        this.car.holder.position.set(0, 0, 0);
+        this.root.add(this.car.holder);
+      }
+      // la voiture est un enfant : sa rotation locale suit le cap (modèle orienté vers -Z)
+      this.car.holder.rotation.y = yaw + Math.PI;
+      this.car.holder.visible = true;
+      this.tag.position.y = 2.6;
+      this.model.visible = false;
+      this.root.rotation.y = 0;
+    } else {
+      if (this.car) this.car.holder.visible = false;
+      this.model.visible = true;
+      this.tag.position.y = st === 'crouch' ? 1.6 : st === 'sit' ? 1.85 : 2.15;
+      // l'avant du modèle est +Z ; la direction du regard est (-sin yaw, -cos yaw)
+      this.root.rotation.y = yaw + Math.PI;
+      this.model.position.y = st === 'sit' ? SIT_LIFT : 0;
+    }
+    if (st !== this.shownState) {
+      this.shownState = st;
+      if (!inCar) this.play(ANIM_FOR[st]);
+    }
+    this.bubbleFollow();
+  }
+
+  private bubbleFollow() {
+    if (!this.bubble) return;
+    // le texte ne doit pas tourner avec le corps : la bulle est un sprite, on la maintient au-dessus du pseudo
+    this.bubble.sprite.position.set(0, this.tag.position.y + 0.18 + this.bubble.height / 2, 0);
+  }
+
+  say(text: string, now: number) {
+    this.clearBubble();
+    const { sprite, height } = chatBubble(text);
+    this.root.add(sprite);
+    this.bubble = { sprite, until: now + BUBBLE_MS, height };
+    this.bubbleFollow();
+  }
+
+  private clearBubble() {
+    if (!this.bubble) return;
+    this.root.remove(this.bubble.sprite);
+    (this.bubble.sprite.material as T.SpriteMaterial).map?.dispose();
+    this.bubble.sprite.material.dispose();
+    this.bubble = undefined;
+  }
+
+  dispose() {
+    this.clearBubble();
+    this.ctx.scene.remove(this.root);
+    (this.tag.material as T.SpriteMaterial).map?.dispose();
+    this.tag.material.dispose();
+    this.mixer.stopAllAction();
+  }
+}
+
+/** Joueurs connectés au village : avatars animés, pseudos, bulles de chat, obstacles pour la circulation, minimap. */
+export class RemotePlayers {
+  private players = new Map<number, RemotePlayer>();
+  private heightScale = 1;
+  /** joueurs masqués par l'utilisateur : leurs bulles ne s'affichent pas */
+  muted = (_name: string) => false;
+
+  constructor(private ctx: Ctx) {
+    const sample = ctx.assets.clone(CHARACTER_MODELS[0]!, false);
+    const h = new T.Box3().setFromObject(sample).getSize(new T.Vector3()).y;
+    this.heightScale = 1.75 / h;
+    ctx.updaters.push((dt) => this.update(dt));
+    ctx.minimapSources.push(() =>
+      [...this.players.values()].filter((p) => !p.hidden).map((p) => ({ x: p.x, z: p.z, color: '#7ce0ff', size: 2.6 })),
+    );
+  }
+
+  get count() {
+    return this.players.size;
+  }
+
+  has(id: number) {
+    return this.players.has(id);
+  }
+
+  /** Remplace l'ensemble des joueurs présents (à la connexion, ou après une reconnexion). */
+  setRoster(list: PlayerInfo[], selfId: number) {
+    const wanted = new Set(list.filter((p) => p.id !== selfId).map((p) => p.id));
+    for (const id of [...this.players.keys()]) if (!wanted.has(id)) this.remove(id);
+    for (const p of list) if (p.id !== selfId) this.add(p);
+  }
+
+  add(info: PlayerInfo) {
+    if (this.players.has(info.id)) return;
+    const p = new RemotePlayer(this.ctx, info, this.heightScale);
+    this.players.set(info.id, p);
+    this.ctx.obstacles.push(p.obstacle);
+  }
+
+  remove(id: number) {
+    const p = this.players.get(id);
+    if (!p) return;
+    const i = this.ctx.obstacles.indexOf(p.obstacle);
+    if (i >= 0) this.ctx.obstacles.splice(i, 1);
+    p.dispose();
+    this.players.delete(id);
+  }
+
+  clear() {
+    for (const id of [...this.players.keys()]) this.remove(id);
+  }
+
+  snapshot(list: PlayerSnap[]) {
+    const now = performance.now();
+    for (const s of list) this.players.get(s.id)?.pushSample(s, now);
+  }
+
+  say(id: number, text: string) {
+    const p = this.players.get(id);
+    if (p && !this.muted(p.info.name)) p.say(text, performance.now());
+  }
+
+  nameOf(id: number) {
+    return this.players.get(id)?.info.name;
+  }
+
+  private update(dt: number) {
+    const now = performance.now();
+    const cam = this.ctx.camera.position;
+    for (const p of this.players.values()) p.update(dt, now, cam);
+  }
+}

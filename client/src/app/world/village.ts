@@ -33,6 +33,7 @@ import { LampField } from './lamps';
 import { bakeStatic, freezeStatic, snapshotStatic } from './batch';
 import { Npcs } from './npcs';
 import { Interiors } from './interiors';
+import { Multiplayer } from './multiplayer';
 import { Quests } from './quests';
 import { RandomEvents } from './events';
 import { Effects } from './effects';
@@ -56,6 +57,7 @@ export class Village {
   npcs?: Npcs;
   traffic?: Traffic;
   race?: Race;
+  multiplayer?: Multiplayer;
   touch?: TouchControls;
   circuit?: ReturnType<typeof buildCircuit>;
   private raf = 0;
@@ -238,6 +240,9 @@ export class Village {
       if (!helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
     });
     this.touch.listen();
+    // mode en ligne : écran de connexion (?offline dans l'URL pour s'en passer)
+    this.multiplayer = new Multiplayer(ctx, this.player, this.canvas);
+    if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
       hud.setStartVisible(!locked);
@@ -360,17 +365,22 @@ export class Village {
     // touches globales
     if (input.pressed('help')) hud.toggleHelp();
     if (input.pressed('map')) hud.toggleMap();
-    if (input.pressed('time')) {
+    const online = !!this.multiplayer?.active;
+    const commonTime = () => hud.toast('🌍 Le temps et la météo sont communs à tous les joueurs');
+    if (input.pressed('time') && online) commonTime();
+    else if (input.pressed('time')) {
       this.timeSpeedIndex = (this.timeSpeedIndex + 1) % this.timeSpeeds.length;
       const f = this.timeSpeeds[this.timeSpeedIndex];
       ctx.env.hoursPerSecond = f / 25;
       hud.toast(f === 0 ? '⏸️ Temps arrêté' : f === 1 ? '⏱️ Temps normal' : `⏩ Temps x${f}`);
     }
-    if (input.pressed('skipTime')) {
+    if (input.pressed('skipTime') && online) commonTime();
+    else if (input.pressed('skipTime')) {
       ctx.env.hour = (ctx.env.hour + 3) % 24;
       hud.toast(`🕒 ${ctx.env.clockText}`);
     }
-    if (input.pressed('weather')) {
+    if (input.pressed('weather') && online) commonTime();
+    else if (input.pressed('weather')) {
       const w = ctx.env.cycleWeather();
       hud.toast(`Météo : ${w === 'clear' ? 'dégagé' : w === 'rain' ? 'pluie' : 'neige'} ${WEATHER_ICON[w]}`);
     }
@@ -393,6 +403,7 @@ export class Village {
     }
     if (input.pressed('journal')) ctx.quests?.toggleJournal();
     player.update(dt);
+    this.multiplayer?.update(dt);
     ctx.sfx.listener.copy(this.camera.position);
     player.updateInteractions();
     this.touch?.sync({ inCar: player.inCar, flying: player.flying, prompt: hud.promptVisible ? 'oui' : null });
@@ -415,6 +426,7 @@ export class Village {
     window.removeEventListener('resize', this.resizeHandler);
     this.input.dispose();
     this.touch?.dispose();
+    this.multiplayer?.dispose();
     this.renderer.dispose();
   }
 

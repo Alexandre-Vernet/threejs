@@ -27,6 +27,7 @@ export class Player implements PlayerLike {
   private eye = EYE;
   private bob = 0;
   private sitting: { pos: T.Vector3; yaw: number } | null = null;
+  private crouched = false;
   private wasInWater = false;
   private stepTimer = 0;
 
@@ -104,6 +105,16 @@ export class Player implements PlayerLike {
     return !!this.sitting;
   }
 
+  /** accroupi (diffusé aux autres joueurs) */
+  get crouching() {
+    return this.crouched && !this.sitting && !this.inCar;
+  }
+
+  /** en l'air (saut ou chute) */
+  get airborne() {
+    return !this.onGround && !this.flying && !this.inCar;
+  }
+
   /** Direction horizontale du regard. */
   forward(out = new T.Vector3()) {
     return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -175,6 +186,7 @@ export class Player implements PlayerLike {
       if (moving) this.sitting = null;
     }
     const crouch = input.down('crouch') && !this.flying;
+    this.crouched = crouch;
     const targetEye = this.sitting ? EYE_SIT : crouch ? EYE_CROUCH : EYE;
     this.eye = lerp(this.eye, targetEye, 1 - Math.exp(-dt * 12));
 

@@ -33,6 +33,12 @@ const BINDINGS: Record<string, Action> = {
   KeyB: 'radio',
 };
 
+/** Vrai si la cible de l'événement est un champ de saisie. */
+export function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+}
+
 export class Input {
   private held = new Set<Action>();
   private pressedThisFrame = new Set<Action>();
@@ -53,6 +59,7 @@ export class Input {
   constructor(private canvas: HTMLElement) {
     this.on(window, 'keydown', (e) => {
       const ev = e as KeyboardEvent;
+      if (isTyping(ev.target)) return; // saisie dans un champ de texte (pseudo, chat) : on ne vole pas les touches
       const action = BINDINGS[ev.code];
       if (!action) return;
       if (ev.ctrlKey && ev.code === 'KeyR') return; // laisse Ctrl+R recharger la page
