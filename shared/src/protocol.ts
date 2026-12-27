@@ -1,4 +1,5 @@
 import { AVATAR_COUNT, CHAT_MAX_LENGTH, COIN_IDS, MAX_COORD } from './constants';
+import type { CarInfo, CarPose } from './cars';
 import { HOME_D, HOME_PERMS, HOME_W, MAIL_MAX_LENGTH, MAX_ALLOWED, PLOT_COUNT } from './housing';
 import type { HomeError, HomePerm, HomeSummary, HomeView, MailInfo } from './housing';
 import type { ItemStack } from './items';
@@ -222,6 +223,14 @@ export interface MailDeleteMessage {
   id: number;
 }
 
+/** Le joueur gare sa voiture : elle reste là pour tout le monde, et sera retrouvée à sa prochaine visite. */
+export interface ParkMessage {
+  t: 'park';
+  x: number;
+  z: number;
+  h: number;
+}
+
 export type ClientMessage =
   | HelloMessage
   | MoveMessage
@@ -247,7 +256,8 @@ export type ClientMessage =
   | CraftMessage
   | MailSendMessage
   | MailTakeMessage
-  | MailDeleteMessage;
+  | MailDeleteMessage
+  | ParkMessage;
 
 // ---------- serveur → client ----------
 
@@ -283,6 +293,10 @@ export interface WelcomeMessage {
   myHome: number | null;
   /** lettres reçues */
   mailbox: MailInfo[];
+  /** voiture du joueur (rendue à sa dernière place, ou à une place libre du parking) */
+  car: CarPose;
+  /** voitures des autres joueurs présents */
+  cars: CarInfo[];
   /** quêtes déjà terminées (leur récompense est versée une seule fois par profil) */
   questsDone: string[];
 }
@@ -414,6 +428,12 @@ export interface MailboxMessage {
   mails: MailInfo[];
 }
 
+/** La voiture d'un joueur a changé de place (il vient de la garer). */
+export interface CarMessage {
+  t: 'car';
+  car: CarInfo;
+}
+
 export interface NoticeMessage {
   t: 'notice';
   text: string;
@@ -441,6 +461,7 @@ export type ServerMessage =
   | HomeMessage
   | HomeResultMessage
   | MailboxMessage
+  | CarMessage
   | NoticeMessage
   | PongMessage;
 
@@ -598,6 +619,18 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       const { id } = data;
       if (!isInt(id, 0, 2 ** 31)) return null;
       return { t: data['t'] as 'mailTake' | 'mailDelete', id };
+    }
+    case 'park': {
+      const { x, z, h } = data;
+      if (
+        !isCoord(x) ||
+        !isCoord(z) ||
+        typeof h !== 'number' ||
+        !Number.isFinite(h) ||
+        Math.abs(h) > 1000
+      )
+        return null;
+      return { t: 'park', x, z, h };
     }
     case 'ping': {
       const { n } = data;

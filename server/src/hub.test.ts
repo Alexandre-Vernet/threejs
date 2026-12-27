@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import {
+  CAR_SLOTS,
   POND,
   PROTOCOL_VERSION,
   SPOTS,
@@ -816,5 +817,72 @@ describe('maisons', () => {
     a.send({ t: 'claim', plot: 3 });
     a.send({ t: 'craft', recipe: 'lampe_lucioles', rid: 2 });
     assert.equal(a.conn.last('homeResult')?.error, 'missing');
+  });
+});
+
+describe('voitures', () => {
+  const village = () => {
+    const store = new MemoryStore();
+    const h = new Hub({ now: () => now, store, starterKit: [] });
+    const open = (name: string, token: string) => {
+      const conn = new FakeConn();
+      const handle = h.connect(conn);
+      const send = (m: ClientMessage) => handle.receive(encode(m));
+      send(hello(name, token));
+      return { conn, send, handle };
+    };
+    return { h, open };
+  };
+
+  it('chaque joueur reçoit sa propre place de parking', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    const ca = a.conn.last('welcome')!.car;
+    const cb = b.conn.last('welcome')!.car;
+    assert.notDeepEqual(ca, cb);
+    assert.deepEqual(ca, CAR_SLOTS[0]);
+    assert.deepEqual(cb, CAR_SLOTS[1]);
+  });
+
+  it('les voitures des autres joueurs sont annoncées à l’arrivée et en direct', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    assert.deepEqual(b.conn.last('welcome')?.cars, [{ id: 1, ...CAR_SLOTS[0]! }]);
+    assert.deepEqual(a.conn.last('car')?.car, { id: 2, ...CAR_SLOTS[1]! });
+  });
+
+  it('une voiture garée reste visible de tous, à la place choisie', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'park', x: 12.5, z: -4, h: 1.5 });
+    assert.deepEqual(b.conn.last('car')?.car, { id: 1, x: 12.5, z: -4, h: 1.5 });
+    assert.deepEqual(
+      open('Claire', 'token-claire-0003')
+        .conn.last('welcome')
+        ?.cars.find((c) => c.id === 1),
+      { id: 1, x: 12.5, z: -4, h: 1.5 },
+    );
+  });
+
+  it('au volant, la voiture suit le joueur ; elle est retrouvée à la prochaine visite', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'move', x: 30, y: 0, z: 40, yaw: 2, st: 'car' });
+    a.send({ t: 'move', x: 31, y: 0, z: 41, yaw: 2.1, st: 'car' });
+    a.send({ t: 'park', x: 31, z: 41, h: 2.1 });
+    a.handle.close();
+    const again = open('Alice', 'token-alice-0001');
+    assert.deepEqual(again.conn.last('welcome')?.car, { x: 31, z: 41, h: 2.1 });
+  });
+
+  it('à pied, la position du joueur ne déplace pas sa voiture', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'move', x: 99, y: 0, z: 99, yaw: 0, st: 'walk' });
+    a.handle.close();
+    assert.deepEqual(open('Alice', 'token-alice-0001').conn.last('welcome')?.car, CAR_SLOTS[0]);
   });
 });

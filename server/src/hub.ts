@@ -5,13 +5,16 @@ import {
   MAX_PLAYERS,
   MAX_QUEUE,
   MUSEUM_ITEMS,
+  CAR_SLOTS,
   PROTOCOL_VERSION,
+  freeCarSlot,
   ROD_DURABILITY,
   dayIndex,
   nicknameKey,
   normalizeNickname,
   parseClientMessage,
   validateNickname,
+  type CarPose,
   type ChatEntry,
   type ClientMessage,
   type HelloMessage,
@@ -93,6 +96,9 @@ interface Session {
   gatherBucket: TokenBucket;
   /** courrier : une lettre toutes les 30 s (2 en rafale) */
   mailBucket: TokenBucket;
+  /** voiture du joueur : où elle est garée (ou roule), et la place de parking qui lui a été attribuée */
+  car?: CarPose;
+  carSlot?: number;
   /** maison dans laquelle le joueur se trouve (il en est le visiteur ou le propriétaire) */
   viewing?: number;
   fishing?: activities.FishState;
@@ -206,7 +212,15 @@ export class Hub {
       case 'move':
         if (!s.moveBucket.take()) return;
         s.pos = { id: s.id, x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, st: msg.st as PlayerState };
+        // en voiture, c'est la voiture qui roule : sa position est celle du joueur
+        if (msg.st === 'car') s.car = { x: msg.x, z: msg.z, h: msg.yaw };
         return;
+      case 'park': {
+        if (!s.moveBucket.take()) return;
+        s.car = { x: msg.x, z: msg.z, h: msg.h };
+        this.broadcast({ t: 'car', car: { id: s.id, ...s.car } });
+        return;
+      }
       case 'spend':
         return this.wallet(s, economy.spend(s.profile!, msg.amount));
       case 'earn':
@@ -370,6 +384,17 @@ export class Hub {
     s.phase = 'playing';
     s.id = this.nextId++;
     this.players.set(s.id, s);
+    // voiture : dernière place connue, sinon la première place libre du parking
+    if (s.profile!.car) s.car = { ...s.profile!.car };
+    else {
+      const taken = new Set(
+        [...this.players.values()]
+          .map((p) => p.carSlot)
+          .filter((n): n is number => n !== undefined),
+      );
+      s.carSlot = freeCarSlot(taken);
+      s.car = { ...CAR_SLOTS[s.carSlot]! };
+    }
     const info = this.info(s);
     s.conn.send({
       t: 'welcome',
@@ -392,8 +417,13 @@ export class Hub {
       homes: this.housing.summaries(),
       myHome: this.housing.byOwner(s.profile!.tokenHash)?.plot ?? null,
       mailbox: this.housing.mailbox(s.profile!.tokenHash),
+      car: s.car,
+      cars: [...this.players.values()]
+        .filter((p) => p !== s && p.car)
+        .map((p) => ({ id: p.id, ...p.car! })),
     });
     this.broadcast({ t: 'join', player: info }, s);
+    this.broadcast({ t: 'car', car: { id: s.id, ...s.car } }, s);
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
   }
 
@@ -652,6 +682,7 @@ export class Hub {
     // les intérieurs sont loin de la carte : on ne reprend pas la partie à l'intérieur d'une boutique
     if (pos && Math.abs(pos.x) < 1000 && Math.abs(pos.z) < 1000)
       p.pos = { x: pos.x, y: pos.y, z: pos.z, yaw: pos.yaw };
+    if (s.car) p.car = { ...s.car };
     p.lastSeen = this.now();
     this.store.save(p);
   }

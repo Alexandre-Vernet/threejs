@@ -1,9 +1,10 @@
 import * as T from 'three';
-import type { PlayerInfo, PlayerSnap, PlayerState } from '@rivecourt/shared';
+import { carColor, type CarInfo, type CarPose, type PlayerInfo, type PlayerSnap, type PlayerState } from '@rivecourt/shared';
+import type { BoxCollider } from '../core/colliders';
 import { CHARACTER_MODELS } from '../core/assets';
 import { angleDiff } from '../core/rng';
 import type { Ctx, DynamicObstacle } from './context';
-import { CarModel, makeCar } from './vehicle';
+import { CarModel, makeCar, tintCar } from './vehicle';
 
 /** Les positions sont affichées avec ce retard (ms) pour pouvoir les interpoler sans à-coups. */
 const INTERP_DELAY_MS = 120;
@@ -133,6 +134,10 @@ class RemotePlayer {
   private readonly tag: T.Sprite;
   private readonly model: T.Object3D;
   private car?: CarModel;
+  private carBox?: BoxCollider;
+  /** obstacle pour la circulation : la voiture du joueur, garée ou en mouvement */
+  readonly carObstacle: DynamicObstacle = { x: 1e6, z: 1e6, radius: 2.2 };
+  private parked?: CarPose;
   private bubble?: { sprite: T.Sprite; until: number; height: number };
   /** dernier état affiché (animation, voiture) */
   private shownState: PlayerState = 'idle';
@@ -179,6 +184,44 @@ class RemotePlayer {
     this.current = name;
   }
 
+  setParked(pose: CarPose | undefined) {
+    this.parked = pose;
+  }
+
+  /** Place la voiture du joueur : à son volant, elle suit l'avatar ; sinon elle est garée là où il l'a laissée. */
+  private placeCar(driving?: CarPose) {
+    const pose = driving ?? this.parked;
+    if (!pose) {
+      if (this.car) this.car.holder.visible = false;
+      if (this.carBox) this.carBox.enabled = false;
+      this.carObstacle.x = this.carObstacle.z = 1e6;
+      return;
+    }
+    if (!this.car) {
+      this.car = makeCar(this.ctx, this.ctx.rng, 'models/car/vehicle-speedster.glb');
+      tintCar(this.car, carColor(this.info.name));
+      this.ctx.scene.add(this.car.holder);
+      this.carBox = this.ctx.colliders.addDynamicBox();
+      this.ctx.obstacles.push(this.carObstacle);
+    }
+    const holder = this.car.holder;
+    holder.position.set(pose.x, 0, pose.z);
+    holder.rotation.y = pose.h + Math.PI; // le modèle est orienté vers -Z
+    holder.visible = true;
+    this.car.setLights(this.ctx.env.night * (driving ? 1 : 0.1), false);
+    // solide pour les autres joueurs et la circulation (boîte alignée sur les axes, selon le cap)
+    const s = Math.abs(Math.sin(pose.h)), c = Math.abs(Math.cos(pose.h));
+    const hx = 1.0 * c + 2.2 * s, hz = 1.0 * s + 2.2 * c;
+    const box = this.carBox!;
+    box.minX = pose.x - hx;
+    box.maxX = pose.x + hx;
+    box.minZ = pose.z - hz;
+    box.maxZ = pose.z + hz;
+    box.enabled = true;
+    this.carObstacle.x = pose.x;
+    this.carObstacle.z = pose.z;
+  }
+
   pushSample(s: PlayerSnap, now: number) {
     this.lastSampleAt = now;
     const last = this.samples[this.samples.length - 1];
@@ -196,7 +239,10 @@ class RemotePlayer {
       this.root.visible = !stale;
       this.obstacle.x = this.obstacle.z = 1e6;
     }
-    if (stale) return;
+    if (stale) {
+      this.placeCar();
+      return;
+    }
 
     const rt = now - INTERP_DELAY_MS;
     const s = this.samples;
@@ -226,9 +272,10 @@ class RemotePlayer {
     this.yaw = yaw;
     this.state = st;
     this.root.position.set(x, y, z);
-    this.obstacle.x = x;
-    this.obstacle.z = z;
-    this.obstacle.radius = st === 'car' ? 2.2 : 0.5;
+    // au volant, c'est la voiture qui fait obstacle (voir placeCar), pas le piéton
+    this.obstacle.x = st === 'car' ? 1e6 : x;
+    this.obstacle.z = st === 'car' ? 1e6 : z;
+    this.placeCar(st === 'car' ? { x, z, h: yaw } : undefined);
     this.applyState(st, yaw);
     this.mixer.update(dt);
 
@@ -249,19 +296,11 @@ class RemotePlayer {
   private applyState(st: PlayerState, yaw: number) {
     const inCar = st === 'car';
     if (inCar) {
-      if (!this.car) {
-        this.car = makeCar(this.ctx, this.ctx.rng, 'models/car/vehicle-speedster.glb');
-        this.car.holder.position.set(0, 0, 0);
-        this.root.add(this.car.holder);
-      }
-      // la voiture est un enfant : sa rotation locale suit le cap (modèle orienté vers -Z)
-      this.car.holder.rotation.y = yaw + Math.PI;
-      this.car.holder.visible = true;
+      // l'avatar disparaît dans la voiture (dessinée à part par placeCar)
       this.tag.position.y = 2.6;
       this.model.visible = false;
       this.root.rotation.y = 0;
     } else {
-      if (this.car) this.car.holder.visible = false;
       this.model.visible = true;
       this.tag.position.y = st === 'crouch' ? 1.6 : st === 'sit' ? 1.85 : 2.15;
       // l'avant du modèle est +Z ; la direction du regard est (-sin yaw, -cos yaw)
@@ -300,6 +339,12 @@ class RemotePlayer {
   dispose() {
     this.clearBubble();
     this.ctx.scene.remove(this.root);
+    if (this.car) {
+      this.ctx.scene.remove(this.car.holder);
+      const i = this.ctx.obstacles.indexOf(this.carObstacle);
+      if (i >= 0) this.ctx.obstacles.splice(i, 1);
+    }
+    if (this.carBox) this.carBox.enabled = false;
     (this.tag.material as T.SpriteMaterial).map?.dispose();
     this.tag.material.dispose();
     this.mixer.stopAllAction();
@@ -309,6 +354,8 @@ class RemotePlayer {
 /** Joueurs connectés au village : avatars animés, pseudos, bulles de chat, obstacles pour la circulation, minimap. */
 export class RemotePlayers {
   private players = new Map<number, RemotePlayer>();
+  /** voitures garées connues (par propriétaire), même avant l'arrivée du joueur dans la liste */
+  private poses = new Map<number, CarPose>();
   private heightScale = 1;
   /** joueurs masqués par l'utilisateur : leurs bulles ne s'affichent pas */
   muted = (_name: string) => false;
@@ -341,6 +388,7 @@ export class RemotePlayers {
   add(info: PlayerInfo) {
     if (this.players.has(info.id)) return;
     const p = new RemotePlayer(this.ctx, info, this.heightScale);
+    p.setParked(this.poses.get(info.id));
     this.players.set(info.id, p);
     this.ctx.obstacles.push(p.obstacle);
   }
@@ -352,10 +400,25 @@ export class RemotePlayers {
     if (i >= 0) this.ctx.obstacles.splice(i, 1);
     p.dispose();
     this.players.delete(id);
+    this.poses.delete(id);
   }
 
   clear() {
     for (const id of [...this.players.keys()]) this.remove(id);
+    this.poses.clear();
+  }
+
+  /** Voitures des joueurs présents (à la connexion). */
+  setCars(list: CarInfo[]) {
+    this.poses.clear();
+    for (const c of list) this.setCar(c);
+  }
+
+  /** Un joueur vient de garer sa voiture. */
+  setCar(c: CarInfo) {
+    const pose = { x: c.x, z: c.z, h: c.h };
+    this.poses.set(c.id, pose);
+    this.players.get(c.id)?.setParked(pose);
   }
 
   snapshot(list: PlayerSnap[]) {

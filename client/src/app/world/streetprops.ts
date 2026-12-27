@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { CAR_MODELS } from '../core/assets';
 import { headingY } from '../core/rng';
 import { Ctx } from './context';
 import { box, cyl, mat, signTexture } from './kit';
@@ -73,19 +72,7 @@ export function buildStreetProps(ctx: Ctx) {
       scene.add(l);
     }
   }
-  const taken = [0, 2, 3, 5, 6, 8, 1, 4];
-  taken.forEach((slot, i) => {
-    if (i > 6) return;
-    const row = i % 2 ? 1 : -1;
-    const car = makeCar(ctx, rng, CAR_MODELS[i % CAR_MODELS.length]);
-    const x = lot.cx - lot.w / 2 + 3.7 + slot * 3.4;
-    const z = lot.cz + row * 6.6;
-    car.holder.position.set(x, 0, z);
-    car.holder.rotation.y = row > 0 ? 0 : Math.PI; // l'avant (−Z) pointe vers le centre du parking
-    scene.add(car.holder);
-    ctx.colliders.addBox(x - 1.2, x + 1.2, z - 2.4, z + 2.4, 2);
-    ctx.updaters.push(() => car.setLights(ctx.env.night * 0.15, false));
-  });
+  // les places sont celles des voitures des joueurs (voir CAR_SLOTS dans shared/src/cars.ts)
   // allée d'accès : le parking rejoint l'avenue sud entre les deux premières boutiques (voir FENCE_GAPS, clôture ouverte)
   const driveZ = 45, driveW = 5;
   const driveMat = (offset: number) => new T.MeshStandardMaterial({ color: 0x4b4e55, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
@@ -147,7 +134,7 @@ export function buildStreetProps(ctx: Ctx) {
   ctx.interactables.push({
     pos: car.pos,
     radius: 5,
-    label: () => (car.occupied ? null : 'Conduire la voiture'),
+    label: () => (car.occupied ? null : 'Conduire ma voiture'),
     action: () => ctx.player.enterCar(),
   });
   return car;

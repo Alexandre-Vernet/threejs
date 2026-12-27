@@ -1,5 +1,6 @@
 import {
   GOODS_PRICE,
+  carColor,
   ITEMS,
   MUSEUM_ITEMS,
   RECIPES,
@@ -21,6 +22,7 @@ import {
 } from '@rivecourt/shared';
 import type { Input } from '../core/input';
 import { Activities } from './activities';
+import { tintCar } from './vehicle';
 import { HomeSystem } from './homes';
 import { NetClient, REJECT_TEXT, defaultUrl, type NetStatus } from '../net/connection';
 import { loadMuted, loadProfile, muteKey, saveMuted, saveProfile, type Profile } from '../net/profile';
@@ -77,6 +79,8 @@ export class Multiplayer {
   ) {
     this.remote = new RemotePlayers(ctx);
     ctx.game.museum.owned = (item) => countItem(this.inventory, item);
+    // ma voiture sur la minimap
+    ctx.minimapSources.push(() => (this.net.online && this.player.car ? [{ x: this.player.car.pos.x, z: this.player.car.pos.z, color: '#4cc9f0', size: 3.4 }] : []));
     this.homes = new HomeSystem(
       ctx,
       {
@@ -150,6 +154,16 @@ export class Multiplayer {
 
   // ---------- événements réseau ----------
 
+  private wasDriving = false;
+
+  /** Ma voiture : peinte de ma couleur, garée là où je l'avais laissée (ou à ma place de parking). */
+  private placeOwnCar(name: string, pose: { x: number; z: number; h: number }) {
+    const car = this.player.car;
+    if (!car) return;
+    tintCar(car.model, carColor(name));
+    if (!this.player.inCar) car.place(pose.x, pose.z, pose.h);
+  }
+
   private onStatus(status: NetStatus, detail?: string) {
     const hud = this.ctx.hud;
     if (!this.joined) {
@@ -195,6 +209,8 @@ export class Multiplayer {
         this.max = msg.max;
         this.roster = msg.players;
         this.remote.setRoster(msg.players, msg.id);
+        this.remote.setCars(msg.cars);
+        this.placeOwnCar(msg.name, msg.car);
         this.profile = { ...this.profile, name: msg.name };
         this.syncTime(msg.hour, msg.hps, msg.weather, true);
         this.installEconomy();
@@ -264,6 +280,9 @@ export class Multiplayer {
         break;
       case 'museum':
         this.onMuseum(msg.exhibits);
+        break;
+      case 'car':
+        if (msg.car.id !== this.selfId) this.remote.setCar(msg.car);
         break;
       case 'homes':
         this.homes.setSummaries(msg.homes, this.homes.myPlot !== null && msg.homes.some((h) => h.plot === this.homes.myPlot) ? this.homes.myPlot : null);
@@ -574,6 +593,13 @@ export class Multiplayer {
 
   update(dt: number) {
     if (!this.net.online) return;
+    // je descends de voiture : elle reste garée là, pour tout le monde
+    const driving = this.player.inCar;
+    if (this.wasDriving && !driving && this.player.car) {
+      const c = this.player.car;
+      this.net.send({ t: 'park', x: round2(c.pos.x), z: round2(c.pos.z), h: round2(c.heading) });
+    }
+    this.wasDriving = driving;
     this.acc += dt;
     if (this.acc < SEND_INTERVAL) return;
     this.acc = 0;

@@ -1,4 +1,5 @@
 export * from './activities';
+export * from './cars';
 export * from './constants';
 export * from './housing';
 export * from './items';

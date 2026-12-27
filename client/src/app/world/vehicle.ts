@@ -32,6 +32,15 @@ export interface CarModel {
   setLights(night: number, braking: boolean): void;
 }
 
+/** Repeint une voiture (couleur du joueur) : la teinte se mélange à la texture d'origine pour garder les détails. */
+export function tintCar(model: CarModel, color: number) {
+  const tint = new T.Color(0xffffff).lerp(new T.Color(color), 0.7);
+  model.holder.traverse((o) => {
+    const m = o as T.Mesh;
+    if (m.isMesh) (m.material as T.MeshStandardMaterial).color.copy(tint);
+  });
+}
+
 /** Construit une voiture à l'échelle réelle (~4,4 m), avec phares et feux arrière pour la nuit. */
 export function makeCar(ctx: Ctx, rng: Rng, modelPath = rng.pick(CAR_MODELS)): CarModel {
   const raw = ctx.assets.clone(modelPath);
