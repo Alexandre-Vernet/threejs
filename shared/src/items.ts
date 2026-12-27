@@ -1,73 +1,249 @@
-import { STACK_MAX } from './constants';
+import { INVENTORY_SLOTS, STACK_MAX } from './constants';
+
+/** Familles d'objets : les commerces n'achètent que certaines familles, et le cours du marché varie par famille. */
+export type ItemCategory =
+  'good' | 'fish' | 'mushroom' | 'fruit' | 'flower' | 'dish' | 'tool' | 'junk';
 
 /** Un objet du jeu. Le catalogue vit dans `shared/` : le serveur s'y réfère pour valider prix et contenu des poches. */
 export interface ItemDef {
   id: string;
   name: string;
   icon: string;
+  category: ItemCategory;
+  /** prix d'achat en boutique (pièces) ; absent : non vendu en boutique */
+  price?: number;
+  /** valeur de revente de base (pièces) ; 0 ou absent : ne se revend pas */
+  sell?: number;
+  /** points de durabilité (outils) : l'objet n'est jamais empilé */
+  durability?: number;
+  /** objet à collectionner (poisson, champignon…) : enregistré dans la collection à la première prise */
+  collectible?: boolean;
 }
 
-/** Une pile d'objets dans les poches. */
+/** Une pile d'objets dans les poches (`dur` : durabilité restante d'un outil). */
 export interface ItemStack {
   id: string;
   qty: number;
+  dur?: number;
 }
 
-/** Prix (en pièces) d'un article de commerce. */
+/** Prix par défaut (en pièces) d'un article de commerce. */
 export const GOODS_PRICE = 1;
+export const ROD_DURABILITY = 20;
 
-/** Articles vendus par les commerces d'alimentation et de loisirs : identifiant du commerce → objet. */
-export const SHOP_GOODS: Readonly<Record<string, ItemDef>> = {
-  bakery: { id: 'baguette', name: 'Baguette', icon: '🥖' },
-  cafe: { id: 'cafe', name: 'Café', icon: '☕' },
-  florist: { id: 'bouquet', name: 'Bouquet de fleurs', icon: '💐' },
-  grocery: { id: 'clementines', name: 'Clémentines', icon: '🍊' },
-  pharmacy: { id: 'vitamines', name: 'Vitamines', icon: '💊' },
-  books: { id: 'roman', name: 'Roman', icon: '📖' },
-  post: { id: 'timbre', name: 'Timbre de Noël', icon: '✉️' },
-  pizza: { id: 'pizza', name: 'Pizza margherita', icon: '🍕' },
-  toys: { id: 'toupie', name: 'Toupie arc-en-ciel', icon: '🪀' },
-  butcher: { id: 'terrine', name: 'Terrine', icon: '🥫' },
-  cheese: { id: 'comte', name: 'Comté', icon: '🧀' },
-  chocolate: { id: 'chocolat', name: 'Chocolat chaud', icon: '🍫' },
-  icecream: { id: 'glace', name: 'Glace trois boules', icon: '🍨' },
-  hardware: { id: 'scotch', name: 'Rouleau de scotch', icon: '📎' },
-  fish: { id: 'truite', name: 'Truite', icon: '🐟' },
-  sushi: { id: 'makis', name: 'Plateau de makis', icon: '🍣' },
-  crepes: { id: 'crepe', name: 'Crêpe au sucre', icon: '🥞' },
-  tea: { id: 'the', name: 'Thé et scone', icon: '🫖' },
-  burger: { id: 'burger', name: 'Menu burger', icon: '🍔' },
+const def = (d: ItemDef): ItemDef => d;
+
+/** Articles de commerce : tous coûtent `GOODS_PRICE` et ne se revendent pas (sauf mention contraire). */
+const good = (id: string, name: string, icon: string): ItemDef =>
+  def({ id, name, icon, category: 'good', price: GOODS_PRICE });
+
+export const ITEMS: Readonly<Record<string, ItemDef>> = Object.fromEntries(
+  [
+    // outils
+    def({
+      id: 'rod',
+      name: 'Canne à pêche',
+      icon: '🎣',
+      category: 'tool',
+      price: 4,
+      durability: ROD_DURABILITY,
+    }),
+    // poissons de l'étang
+    def({ id: 'gardon', name: 'Gardon', icon: '🐟', category: 'fish', sell: 1, collectible: true }),
+    def({ id: 'carpe', name: 'Carpe', icon: '🐠', category: 'fish', sell: 3, collectible: true }),
+    def({ id: 'perche', name: 'Perche', icon: '🐟', category: 'fish', sell: 2, collectible: true }),
+    def({
+      id: 'brochet',
+      name: 'Brochet',
+      icon: '🦈',
+      category: 'fish',
+      sell: 5,
+      collectible: true,
+    }),
+    def({
+      id: 'anguille',
+      name: 'Anguille',
+      icon: '🐍',
+      category: 'fish',
+      sell: 6,
+      collectible: true,
+    }),
+    def({
+      id: 'poisson_dore',
+      name: 'Poisson doré',
+      icon: '✨',
+      category: 'fish',
+      sell: 20,
+      collectible: true,
+    }),
+    def({ id: 'botte', name: 'Vieille botte', icon: '🥾', category: 'junk' }),
+    // cueillette
+    def({ id: 'cepe', name: 'Cèpe', icon: '🍄', category: 'mushroom', sell: 3, collectible: true }),
+    def({
+      id: 'girolle',
+      name: 'Girolle',
+      icon: '🍄',
+      category: 'mushroom',
+      sell: 4,
+      collectible: true,
+    }),
+    def({ id: 'pomme', name: 'Pomme', icon: '🍎', category: 'fruit', sell: 2, collectible: true }),
+    def({
+      id: 'cerise',
+      name: 'Cerise',
+      icon: '🍒',
+      category: 'fruit',
+      sell: 2,
+      collectible: true,
+    }),
+    def({ id: 'mure', name: 'Mûre', icon: '🫐', category: 'fruit', sell: 1, collectible: true }),
+    def({
+      id: 'tulipe',
+      name: 'Tulipe',
+      icon: '🌷',
+      category: 'flower',
+      sell: 1,
+      collectible: true,
+    }),
+    def({
+      id: 'marguerite',
+      name: 'Marguerite',
+      icon: '🌼',
+      category: 'flower',
+      sell: 1,
+      collectible: true,
+    }),
+    def({ id: 'rose', name: 'Rose', icon: '🌹', category: 'flower', sell: 2, collectible: true }),
+    // plats cuisinés au feu de camp
+    def({
+      id: 'brochette',
+      name: 'Brochette de champignons',
+      icon: '🍢',
+      category: 'dish',
+      sell: 9,
+      collectible: true,
+    }),
+    def({
+      id: 'compote',
+      name: 'Compote de pommes',
+      icon: '🥣',
+      category: 'dish',
+      sell: 8,
+      collectible: true,
+    }),
+    def({
+      id: 'friture',
+      name: 'Friture de gardons',
+      icon: '🍤',
+      category: 'dish',
+      sell: 6,
+      collectible: true,
+    }),
+    def({
+      id: 'bouquet_sauvage',
+      name: 'Bouquet sauvage',
+      icon: '💐',
+      category: 'dish',
+      sell: 8,
+      collectible: true,
+    }),
+    // articles de commerce
+    good('baguette', 'Baguette', '🥖'),
+    good('cafe', 'Café', '☕'),
+    good('bouquet', 'Bouquet de fleurs', '💐'),
+    good('clementines', 'Clémentines', '🍊'),
+    good('vitamines', 'Vitamines', '💊'),
+    good('roman', 'Roman', '📖'),
+    good('timbre', 'Timbre de Noël', '✉️'),
+    good('pizza', 'Pizza margherita', '🍕'),
+    good('toupie', 'Toupie arc-en-ciel', '🪀'),
+    good('terrine', 'Terrine', '🥫'),
+    good('comte', 'Comté', '🧀'),
+    good('chocolat', 'Chocolat chaud', '🍫'),
+    good('glace', 'Glace trois boules', '🍨'),
+    good('truite', 'Truite', '🐟'),
+    good('makis', 'Plateau de makis', '🍣'),
+    good('crepe', 'Crêpe au sucre', '🥞'),
+    good('the', 'Thé et scone', '🫖'),
+    good('burger', 'Menu burger', '🍔'),
+  ].map((d) => [d.id, d]),
+);
+
+/** Article vendu par chaque commerce : identifiant du commerce → identifiant d'objet. */
+export const SHOP_GOODS: Readonly<Record<string, string>> = {
+  bakery: 'baguette',
+  cafe: 'cafe',
+  florist: 'bouquet',
+  grocery: 'clementines',
+  pharmacy: 'vitamines',
+  books: 'roman',
+  post: 'timbre',
+  pizza: 'pizza',
+  toys: 'toupie',
+  butcher: 'terrine',
+  cheese: 'comte',
+  chocolate: 'chocolat',
+  icecream: 'glace',
+  hardware: 'rod',
+  fish: 'truite',
+  sushi: 'makis',
+  crepes: 'crepe',
+  tea: 'the',
+  burger: 'burger',
 };
 
-const BY_ID = new Map<string, ItemDef>(Object.values(SHOP_GOODS).map((d) => [d.id, d]));
+/** Familles d'objets rachetées par chaque commerce (en plus de ce qu'il vend). */
+export const SHOP_BUYS: Readonly<Record<string, readonly ItemCategory[]>> = {
+  fish: ['fish'],
+  sushi: ['fish'],
+  grocery: ['fruit', 'mushroom'],
+  florist: ['flower'],
+  tea: ['dish'],
+  crepes: ['dish'],
+};
 
 export function itemDef(id: string): ItemDef | undefined {
-  return BY_ID.get(id);
+  return ITEMS[id];
+}
+
+/** Article vendu par un commerce, avec son prix. */
+export function shopGood(shop: string): { item: ItemDef; price: number } | undefined {
+  const id = SHOP_GOODS[shop];
+  const item = id ? ITEMS[id] : undefined;
+  return item ? { item, price: item.price ?? GOODS_PRICE } : undefined;
 }
 
 /**
- * Ajoute `qty` objets dans des poches de `slots` emplacements (piles de `STACK_MAX` au plus).
+ * Ajoute `qty` objets dans des poches de `slots` emplacements (piles de `STACK_MAX` au plus ; un outil n'est jamais empilé).
  * Renvoie les nouvelles poches, ou `null` s'il n'y a pas assez de place (les poches d'origine ne changent pas).
  */
 export function addToInventory(
   inventory: readonly ItemStack[],
   id: string,
   qty: number,
-  slots: number,
+  slots: number = INVENTORY_SLOTS,
 ): ItemStack[] | null {
   const next = inventory.map((s) => ({ ...s }));
+  const durability = ITEMS[id]?.durability;
   let left = qty;
-  for (const stack of next) {
-    if (stack.id !== id || left === 0) continue;
-    const add = Math.min(left, STACK_MAX - stack.qty);
-    stack.qty += add;
-    left -= add;
+  if (durability === undefined) {
+    for (const stack of next) {
+      if (stack.id !== id || left === 0 || stack.dur !== undefined) continue;
+      const add = Math.min(left, STACK_MAX - stack.qty);
+      stack.qty += add;
+      left -= add;
+    }
   }
   while (left > 0) {
     if (next.length >= slots) return null;
-    const add = Math.min(left, STACK_MAX);
-    next.push({ id, qty: add });
-    left -= add;
+    if (durability !== undefined) {
+      next.push({ id, qty: 1, dur: durability });
+      left -= 1;
+    } else {
+      const add = Math.min(left, STACK_MAX);
+      next.push({ id, qty: add });
+      left -= add;
+    }
   }
   return next;
 }
@@ -76,6 +252,76 @@ export function addToInventory(
 export function countItem(inventory: readonly ItemStack[], id: string): number {
   return inventory.reduce((n, s) => (s.id === id ? n + s.qty : n), 0);
 }
+
+/** Retire `qty` objets des poches (en vidant les piles les plus petites d'abord) ; `null` s'il n'y en a pas assez. */
+export function removeFromInventory(
+  inventory: readonly ItemStack[],
+  id: string,
+  qty: number,
+): ItemStack[] | null {
+  if (countItem(inventory, id) < qty) return null;
+  const next = inventory.map((s) => ({ ...s }));
+  let left = qty;
+  const stacks = next.filter((s) => s.id === id).sort((a, b) => a.qty - b.qty);
+  for (const s of stacks) {
+    const take = Math.min(left, s.qty);
+    s.qty -= take;
+    left -= take;
+    if (left === 0) break;
+  }
+  return next.filter((s) => s.qty > 0);
+}
+
+// ---------- marché ----------
+
+/** Jour (UTC) : le cours des objets change chaque jour. */
+export const dayIndex = (ms: number): number => Math.floor(ms / 86_400_000);
+
+const hash = (s: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  h ^= h >>> 13;
+  h = Math.imul(h, 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+};
+
+const FACTORS = [0.7, 0.85, 1, 1, 1.15, 1.3, 1.5];
+
+/** Cours du jour d'une famille d'objets (0,7 → 1,5 fois le prix de base) : identique pour tous les joueurs. */
+export function marketFactor(category: ItemCategory, day: number): number {
+  return FACTORS[hash(`${category}:${day}`) % FACTORS.length]!;
+}
+
+/** Prix de revente d'un objet un jour donné (au moins 1 pièce pour un objet qui se revend). */
+export function sellPrice(id: string, day: number): number {
+  const d = ITEMS[id];
+  if (!d?.sell) return 0;
+  return Math.max(1, Math.round(d.sell * marketFactor(d.category, day)));
+}
+
+/** Total obtenu en vendant tout ce qu'accepte un commerce, et les piles concernées. */
+export function sellable(
+  inventory: readonly ItemStack[],
+  shop: string,
+): { stacks: ItemStack[]; total: number } {
+  const accepted = SHOP_BUYS[shop];
+  if (!accepted) return { stacks: [], total: 0 };
+  return sellableIn(inventory, accepted, dayIndex(Date.now()));
+}
+
+export function sellableIn(
+  inventory: readonly ItemStack[],
+  categories: readonly ItemCategory[],
+  day: number,
+): { stacks: ItemStack[]; total: number } {
+  const stacks = inventory.filter((s) => {
+    const d = ITEMS[s.id];
+    return d?.sell && categories.includes(d.category);
+  });
+  return { stacks, total: stacks.reduce((n, s) => n + sellPrice(s.id, day) * s.qty, 0) };
+}
+
+// ---------- récompenses réclamées par le client ----------
 
 /** Règles des récompenses réclamées par le client (anti-abus : pas de validation fine des quêtes avant la phase 3). */
 export interface EarnRule {

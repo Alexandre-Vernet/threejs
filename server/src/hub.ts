@@ -5,6 +5,8 @@ import {
   MAX_PLAYERS,
   MAX_QUEUE,
   PROTOCOL_VERSION,
+  ROD_DURABILITY,
+  dayIndex,
   nicknameKey,
   normalizeNickname,
   parseClientMessage,
@@ -12,6 +14,7 @@ import {
   type ChatEntry,
   type ClientMessage,
   type HelloMessage,
+  type ItemStack,
   type PlayerInfo,
   type PlayerSnap,
   type PlayerState,
@@ -19,6 +22,7 @@ import {
   type ServerMessage,
   type WalletMessage,
 } from '@rivecourt/shared';
+import * as activities from './activities';
 import { WorldClock } from './clock';
 import * as economy from './economy';
 import { containsBannedWord, maskBannedWords } from './profanity';
@@ -40,6 +44,10 @@ export interface HubOptions {
   store?: ProfileStore;
   /** nombre maximal de nouveaux profils créés par heure et par adresse IP */
   maxNewProfilesPerHour?: number;
+  /** tirages aléatoires (pêche, cueillette) : injectable pour les tests */
+  rng?: () => number;
+  /** objets donnés à un nouveau joueur (une canne à pêche par défaut) */
+  starterKit?: ItemStack[];
 }
 
 /** Informations sur la connexion fournies par le transport. */
@@ -71,6 +79,9 @@ interface Session {
   sentPlayers: boolean;
   moveBucket: TokenBucket;
   chatBucket: TokenBucket;
+  /** cueillettes : rafale limitée pour qu'un client ne puisse pas inonder le serveur */
+  gatherBucket: TokenBucket;
+  fishing?: activities.FishState;
   lastChat: { text: string; at: number } | null;
   mutedUntil: number;
 }
@@ -102,6 +113,10 @@ export class Hub {
   private reports = new Map<number, Map<number, number>>();
   private readonly store: ProfileStore;
   private readonly maxNewProfiles: number;
+  private readonly rng: () => number;
+  private readonly starterKit: ItemStack[];
+  /** emplacements de cueillette, communs à tous les joueurs */
+  private spots: activities.Spots;
   /** créations de profils récentes par adresse IP (anti-abus) */
   private creations = new Map<string, number[]>();
 
@@ -113,6 +128,9 @@ export class Hub {
     this.clock = clock ?? new WorldClock({ now: this.now });
     this.store = opts.store ?? new MemoryStore();
     this.maxNewProfiles = opts.maxNewProfilesPerHour ?? 10;
+    this.rng = opts.rng ?? Math.random;
+    this.starterKit = opts.starterKit ?? [{ id: 'rod', qty: 1, dur: ROD_DURABILITY }];
+    this.spots = new activities.Spots(this.now);
   }
 
   get online(): number {
@@ -137,6 +155,7 @@ export class Hub {
       sentPlayers: false,
       moveBucket: new TokenBucket(30, 20, this.now),
       chatBucket: new TokenBucket(3, 1 / 1.5, this.now),
+      gatherBucket: new TokenBucket(4, 1.5, this.now),
       lastChat: null,
       mutedUntil: 0,
     };
@@ -176,6 +195,18 @@ export class Hub {
         return this.wallet(s, economy.collect(s.profile!, msg.coin));
       case 'buy':
         return this.wallet(s, economy.buy(s.profile!, msg.shop), msg.rid);
+      case 'sell':
+        return this.wallet(s, economy.sell(s.profile!, msg.shop, dayIndex(this.now())), msg.rid);
+      case 'gather':
+        if (!s.gatherBucket.take()) return;
+        return this.wallet(s, activities.gather(this.actor(s), this.spots, msg.spot, this.rng()));
+      case 'cook': {
+        if (!activities.nearCampfire(this.actor(s)))
+          return this.wallet(s, { ok: false, error: 'far' }, msg.rid);
+        return this.wallet(s, economy.cook(s.profile!, msg.recipe), msg.rid);
+      }
+      case 'fish':
+        return this.onFish(s, msg.op);
       case 'chat':
         return this.onChat(s, msg.text);
       case 'report':
@@ -253,6 +284,7 @@ export class Hub {
     if (recent.length >= this.maxNewProfiles)
       return void this.reject(s, 'full', 'trop de nouveaux profils depuis cette adresse');
     const profile = newProfile(hash, name, key, avatar, now);
+    profile.inventory = structuredClone(this.starterKit);
     if (!this.store.create(profile)) return void this.reject(s, 'nickname-taken');
     recent.push(now);
     this.creations.set(s.ip, recent);
@@ -279,6 +311,8 @@ export class Hub {
       inventory: s.profile!.inventory,
       collected: s.profile!.collected,
       spawn: s.profile!.pos,
+      depleted: this.spots.depleted(),
+      collection: s.profile!.collection,
     });
     this.broadcast({ t: 'join', player: info }, s);
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
@@ -391,8 +425,25 @@ export class Hub {
     };
     if (rid !== undefined) msg.rid = rid;
     if (result.ok && result.item) msg.item = result.item;
+    if (result.ok && result.gained !== undefined) msg.gained = result.gained;
+    if (result.ok && result.isNew) msg.isNew = true;
+    if (result.ok && result.broken) msg.broken = true;
     if (!result.ok) msg.error = result.error;
     s.conn.send(msg);
+  }
+
+  /** Une session en cours de partie, vue des activités (position, profil, pêche). */
+  private actor(s: Session): activities.Actor {
+    return s as unknown as activities.Actor;
+  }
+
+  private onFish(s: Session, op: 'cast' | 'reel' | 'cancel') {
+    const a = this.actor(s);
+    if (op === 'cast') return s.conn.send(activities.cast(a, this.now(), this.rng));
+    if (op === 'cancel') return s.conn.send(activities.cancel(a));
+    const out = activities.reel(a, this.clock.hour(), this.clock.weather, this.rng);
+    s.conn.send(out.message);
+    if (out.result) this.wallet(s, out.result);
   }
 
   /** Enregistre le profil (argent, poches, dernière position en extérieur). */
@@ -420,6 +471,15 @@ export class Hub {
 
   /** À appeler à la fréquence des positions : envoie à chacun les joueurs de son voisinage. */
   tick() {
+    // pêche : ça mord / le poisson s'échappe ; cueillette : les emplacements repoussent
+    const now = this.now();
+    for (const s of this.players.values()) {
+      const msg = activities.fishTick(this.actor(s), now);
+      if (msg) s.conn.send(msg);
+    }
+    const depleted = this.spots.changes();
+    if (depleted) this.broadcast({ t: 'spots', depleted });
+
     const playing = [...this.players.values()].filter((p) => p.pos);
     for (const me of this.players.values()) {
       const near: PlayerSnap[] = [];

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import {
+  POND,
   PROTOCOL_VERSION,
+  SPOTS,
   encode,
   type ClientMessage,
   type ServerMessage,
@@ -68,7 +70,7 @@ const move = (x: number, z: number): ClientMessage => ({
 beforeEach(() => {
   now = 1_000_000;
   hub = new Hub(
-    { maxPlayers: 3, maxQueue: 2, now: () => now },
+    { maxPlayers: 3, maxQueue: 2, now: () => now, starterKit: [], rng: () => 0 },
     new WorldClock({ now: () => now, startHour: 12 }),
   );
 });
@@ -337,7 +339,7 @@ describe('profils persistants', () => {
 
   it('retrouve l’argent, les poches, les pièces et la position après une déconnexion', () => {
     const store = new MemoryStore();
-    const h1 = new Hub({ now: () => now, store });
+    const h1 = new Hub({ now: () => now, store, starterKit: [] });
     const a = connectTo(h1, 'Alice', 'token-alice-0001');
     assert.equal(a.conn.last('welcome')?.money, 0);
     a.send({ t: 'collect', coin: 3 });
@@ -346,7 +348,7 @@ describe('profils persistants', () => {
     a.send(move(12.5, -8));
     a.handle.close();
 
-    const h2 = new Hub({ now: () => now, store }); // « redémarrage » du serveur
+    const h2 = new Hub({ now: () => now, store, starterKit: [] }); // « redémarrage » du serveur
     const b = connectTo(h2, 'Alice', 'token-alice-0001');
     const w = b.conn.last('welcome')!;
     assert.equal(w.money, 1);
@@ -357,18 +359,22 @@ describe('profils persistants', () => {
 
   it('ne reprend pas la partie à l’intérieur d’un bâtiment', () => {
     const store = new MemoryStore();
-    const h1 = new Hub({ now: () => now, store });
+    const h1 = new Hub({ now: () => now, store, starterKit: [] });
     const a = connectTo(h1, 'Alice', 'token-alice-0001');
     a.send(move(5, 5));
     a.send(move(3000, 70)); // intérieur
     a.handle.close();
-    const b = connectTo(new Hub({ now: () => now, store }), 'Alice', 'token-alice-0001');
+    const b = connectTo(
+      new Hub({ now: () => now, store, starterKit: [] }),
+      'Alice',
+      'token-alice-0001',
+    );
     assert.equal(b.conn.last('welcome')?.spawn, null);
   });
 
   it('réserve le pseudo d’un profil absent', () => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store });
+    const h = new Hub({ now: () => now, store, starterKit: [] });
     connectTo(h, 'Alice', 'token-alice-0001').handle.close();
     const thief = connectTo(h, 'alice', 'token-autre-9999');
     assert.equal(thief.conn.last('rejected')?.reason, 'nickname-taken');
@@ -376,7 +382,7 @@ describe('profils persistants', () => {
 
   it('permet de changer de pseudo si le nouveau est libre', () => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store });
+    const h = new Hub({ now: () => now, store, starterKit: [] });
     connectTo(h, 'Alice', 'token-alice-0001').handle.close();
     connectTo(h, 'Bobby', 'token-bobby-0002').handle.close();
     const taken = connectTo(h, 'Bobby', 'token-alice-0001');
@@ -402,7 +408,7 @@ describe('profils persistants', () => {
 
   it('sauvegarde de temps en temps pendant la partie', () => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store });
+    const h = new Hub({ now: () => now, store, starterKit: [] });
     const a = connectTo(h, 'Alice', 'token-alice-0001');
     a.send(move(40, 41));
     h.autosave();
@@ -458,5 +464,98 @@ describe('économie', () => {
     const waiting = join('Ddd');
     waiting.send({ t: 'collect', coin: 1 });
     assert.equal(waiting.conn.of('wallet').length, 0);
+  });
+});
+
+describe('activités', () => {
+  const at = (c: Client, x: number, z: number) => c.send(move(x, z));
+  const pond = { x: POND.cx + POND.r + 2, z: POND.cz };
+
+  it('offre une canne à un nouveau joueur, une seule fois', () => {
+    const h = new Hub({ now: () => now });
+    const conn = new FakeConn();
+    const handle = h.connect(conn);
+    handle.receive(encode(hello('Alice', 'token-alice-0001')));
+    assert.deepEqual(conn.last('welcome')?.inventory, [{ id: 'rod', qty: 1, dur: 20 }]);
+    handle.close();
+    const again = new FakeConn();
+    h.connect(again).receive(encode(hello('Alice', 'token-alice-0001')));
+    assert.equal(again.last('welcome')?.inventory.length, 1);
+  });
+
+  it('mène une partie de pêche complète : lancer, touche, ferrage, prise et collection', () => {
+    const h = new Hub({
+      now: () => now,
+      rng: () => 0,
+      starterKit: [{ id: 'rod', qty: 1, dur: 20 }],
+    });
+    const conn = new FakeConn();
+    const handle = h.connect(conn);
+    const send = (m: ClientMessage) => handle.receive(encode(m));
+    send(hello('Alice', 'token-alice-0001'));
+    send(move(pond.x, pond.z));
+    send({ t: 'fish', op: 'cast' });
+    assert.equal(conn.last('fishing')?.state, 'waiting');
+    now += 2_000;
+    h.tick();
+    assert.equal(conn.last('fishing')?.state, 'waiting'); // pas encore
+    now += 1_500; // 3,5 s : délai minimal (3 s) dépassé
+    h.tick();
+    assert.equal(conn.last('fishing')?.state, 'bite');
+    send({ t: 'fish', op: 'reel' });
+    const w = conn.last('wallet')!;
+    assert.equal(w.ok, true);
+    assert.equal(w.item, 'gardon');
+    assert.equal(w.isNew, true);
+    assert.equal(w.inventory.find((i) => i.id === 'rod')?.dur, 19);
+    assert.equal(conn.last('fishing')?.state, 'idle');
+  });
+
+  it('refuse de pêcher loin de l’étang', () => {
+    const h = new Hub({ now: () => now });
+    const conn = new FakeConn();
+    const handle = h.connect(conn);
+    handle.receive(encode(hello('Alice', 'token-alice-0001')));
+    handle.receive(encode(move(0, 0)));
+    handle.receive(encode({ t: 'fish', op: 'cast' }));
+    assert.deepEqual(conn.last('fishing'), { t: 'fishing', state: 'idle', reason: 'far' });
+  });
+
+  it('partage les emplacements de cueillette : vidés pour tous, annoncés, puis de retour', () => {
+    const a = join('Alice');
+    const b = join('Bob');
+    const spot = SPOTS[0]!;
+    at(a, spot.x, spot.z);
+    at(b, spot.x, spot.z);
+    a.send({ t: 'gather', spot: spot.id });
+    assert.equal(a.conn.last('wallet')?.ok, true);
+    b.send({ t: 'gather', spot: spot.id });
+    assert.equal(b.conn.last('wallet')?.error, 'depleted');
+    hub.tick();
+    assert.deepEqual(b.conn.last('spots')?.depleted, [spot.id]);
+    assert.deepEqual(join('Claire').conn.last('welcome')?.depleted, [spot.id]);
+    now += 10 * 60_000;
+    hub.tick();
+    assert.deepEqual(a.conn.last('spots')?.depleted, []);
+  });
+
+  it('vend les poissons au poissonnier au cours du jour, et rien ailleurs', () => {
+    const a = join('Alice');
+    a.send({ t: 'cook', recipe: 'inexistante', rid: 1 });
+    assert.equal(a.conn.last('wallet')?.error, 'far');
+    a.send({ t: 'sell', shop: 'fish', rid: 2 });
+    assert.equal(a.conn.last('wallet')?.error, 'nothing');
+    a.send({ t: 'sell', shop: 'bank', rid: 3 });
+    assert.equal(a.conn.last('wallet')?.error, 'unknown');
+  });
+
+  it('refuse de cuisiner loin du feu de camp', () => {
+    const a = join('Alice');
+    at(a, 0, 0);
+    a.send({ t: 'cook', recipe: 'compote', rid: 5 });
+    assert.deepEqual(
+      [a.conn.last('wallet')?.ok, a.conn.last('wallet')?.error, a.conn.last('wallet')?.rid],
+      [false, 'far', 5],
+    );
   });
 });

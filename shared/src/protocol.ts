@@ -114,6 +114,32 @@ export interface BuyMessage {
   rid: number;
 }
 
+/** Cueillette d'un emplacement du village (champignons, fruits, fleurs) : partagé, il repousse avec le temps. */
+export interface GatherMessage {
+  t: 'gather';
+  spot: number;
+}
+
+/** Pêche à l'étang : lancer, ferrer (quand ça mord) ou ranger la canne. */
+export interface FishMessage {
+  t: 'fish';
+  op: 'cast' | 'reel' | 'cancel';
+}
+
+/** Vend, dans un commerce, tout ce qu'il achète (au cours du jour). */
+export interface SellMessage {
+  t: 'sell';
+  shop: string;
+  rid: number;
+}
+
+/** Cuisine une recette au feu de camp. */
+export interface CookMessage {
+  t: 'cook';
+  recipe: string;
+  rid: number;
+}
+
 export type ClientMessage =
   | HelloMessage
   | MoveMessage
@@ -123,7 +149,11 @@ export type ClientMessage =
   | SpendMessage
   | EarnMessage
   | CollectMessage
-  | BuyMessage;
+  | BuyMessage
+  | GatherMessage
+  | FishMessage
+  | SellMessage
+  | CookMessage;
 
 // ---------- serveur → client ----------
 
@@ -147,6 +177,10 @@ export interface WelcomeMessage {
   collected: number[];
   /** dernière position connue en extérieur (à la reprise de la partie) */
   spawn: { x: number; y: number; z: number; yaw: number } | null;
+  /** emplacements de cueillette vides en ce moment (ils repoussent avec le temps) */
+  depleted: number[];
+  /** objets déjà trouvés (collection) */
+  collection: string[];
 }
 
 export interface QueuedMessage {
@@ -190,7 +224,18 @@ export interface TimeMessage {
   weather: Weather;
 }
 
-export type WalletError = 'funds' | 'full' | 'unknown' | 'limit' | 'cooldown' | 'duplicate';
+export type WalletError =
+  | 'funds'
+  | 'full'
+  | 'unknown'
+  | 'limit'
+  | 'cooldown'
+  | 'duplicate'
+  | 'depleted' // emplacement déjà cueilli
+  | 'far' // trop loin
+  | 'tool' // outil manquant ou cassé
+  | 'busy' // déjà en train de pêcher
+  | 'nothing'; // rien à vendre / ingrédients manquants
 
 /** État du portefeuille et des poches : envoyé après chaque opération (`ok: false` : demande refusée, l'état est celui du serveur). */
 export interface WalletMessage {
@@ -200,8 +245,27 @@ export interface WalletMessage {
   rid?: number;
   ok: boolean;
   error?: WalletError;
-  /** objet obtenu (achat) */
+  /** objet obtenu (achat, prise, cueillette, plat) */
   item?: string;
+  /** pièces gagnées (vente) */
+  gained?: number;
+  /** première fois que l'objet est obtenu : il entre dans la collection */
+  isNew?: boolean;
+  /** la canne s'est cassée */
+  broken?: boolean;
+}
+
+/** Étape de la pêche : en attente d'une touche, ça mord (il faut ferrer vite), poisson perdu, ou terminé. */
+export interface FishingMessage {
+  t: 'fishing';
+  state: 'waiting' | 'bite' | 'lost' | 'idle';
+  reason?: 'early' | 'late' | 'far' | 'tool' | 'full';
+}
+
+/** Emplacements de cueillette vides (diffusé à tous quand l'un d'eux change). */
+export interface SpotsMessage {
+  t: 'spots';
+  depleted: number[];
 }
 
 export interface NoticeMessage {
@@ -224,6 +288,8 @@ export type ServerMessage =
   | ChatBroadcast
   | TimeMessage
   | WalletMessage
+  | FishingMessage
+  | SpotsMessage
   | NoticeMessage
   | PongMessage;
 
@@ -297,6 +363,26 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       const { shop, rid } = data;
       if (!isString(shop, 40) || shop.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
       return { t: 'buy', shop, rid };
+    }
+    case 'gather': {
+      const { spot } = data;
+      if (!isInt(spot, 0, 255)) return null;
+      return { t: 'gather', spot };
+    }
+    case 'fish': {
+      const { op } = data;
+      if (op !== 'cast' && op !== 'reel' && op !== 'cancel') return null;
+      return { t: 'fish', op };
+    }
+    case 'sell': {
+      const { shop, rid } = data;
+      if (!isString(shop, 40) || shop.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
+      return { t: 'sell', shop, rid };
+    }
+    case 'cook': {
+      const { recipe, rid } = data;
+      if (!isString(recipe, 40) || recipe.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
+      return { t: 'cook', recipe, rid };
     }
     case 'ping': {
       const { n } = data;

@@ -42,6 +42,7 @@ function suite(
       p.money = 7;
       p.inventory = [{ id: 'pizza', qty: 2 }];
       p.collected = [1, 5];
+      p.collection = ['carpe', 'cepe'];
       p.claims = { 'npc:Rita': 123 };
       p.earned = [[5, 2]];
       p.pos = { x: 1.5, y: 0, z: -3, yaw: 2 };
