@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import { PROTOCOL_VERSION } from '@village/shared';
+import { PROTOCOL_VERSION } from '@rivecourt/shared';
 import type { ServerConfig } from './config';
 
 /** Serveur HTTP : pour l'instant seulement une sonde de santé. Le WebSocket arrive en phase 1. */

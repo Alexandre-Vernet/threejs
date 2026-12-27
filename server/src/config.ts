@@ -1,4 +1,4 @@
-import { MAX_PLAYERS } from '@village/shared';
+import { MAX_PLAYERS } from '@rivecourt/shared';
 
 export interface ServerConfig {
   port: number;

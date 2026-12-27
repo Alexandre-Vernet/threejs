@@ -1,4 +1,4 @@
-# Village — Three.js + Angular
+# Rivecourt — village cosy en Three.js + Angular
 
 Un village low-poly explorable à la première personne : circulation qui respecte les priorités, habitants animés,
 commerces, place de Noël, parc, ferme, camping… le tout avec cycle jour/nuit et météo.
@@ -20,7 +20,7 @@ npm test           # tests du client (Karma / Jasmine)
 npm run test:server  # tests du serveur et de shared (node:test)
 npm run lint       # ESLint (server + shared)
 npm run typecheck  # vérification des types des trois workspaces
-npm run build      # build de production dans client/dist/threejs/browser
+npm run build      # build de production dans client/dist/rivecourt/browser
 ```
 
 ## Commandes

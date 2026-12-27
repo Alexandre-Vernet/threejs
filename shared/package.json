@@ -1,5 +1,5 @@
 {
-  "name": "@village/shared",
+  "name": "@rivecourt/shared",
   "version": "0.0.0",
   "private": true,
   "description": "Types et constantes partagés entre le client et le serveur",

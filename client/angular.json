@@ -3,7 +3,7 @@
   "version": 1,
   "newProjectRoot": "projects",
   "projects": {
-    "threejs": {
+    "rivecourt": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -61,10 +61,10 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "threejs:build:production"
+              "buildTarget": "rivecourt:build:production"
             },
             "development": {
-              "buildTarget": "threejs:build:development"
+              "buildTarget": "rivecourt:build:development"
             }
           },
           "defaultConfiguration": "development"

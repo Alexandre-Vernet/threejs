@@ -19,6 +19,6 @@ FROM nginx:alpine
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-COPY --from=build /app/client/dist/threejs/browser /usr/share/nginx/html
+COPY --from=build /app/client/dist/rivecourt/browser /usr/share/nginx/html
 
 EXPOSE 80

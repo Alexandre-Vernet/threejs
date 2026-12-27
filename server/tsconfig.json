@@ -11,7 +11,7 @@
     "isolatedModules": true,
     "types": ["node"],
     "paths": {
-      "@village/shared": ["../shared/src/index.ts"]
+      "@rivecourt/shared": ["../shared/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "../shared/src/**/*.ts"]

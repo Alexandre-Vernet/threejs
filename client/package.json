@@ -1,5 +1,5 @@
 {
-  "name": "@village/client",
+  "name": "@rivecourt/client",
   "version": "0.0.0",
   "private": true,
   "scripts": {
@@ -17,7 +17,7 @@
     "@angular/forms": "^20.2.0",
     "@angular/platform-browser": "^20.2.0",
     "@angular/router": "^20.2.0",
-    "@village/shared": "*",
+    "@rivecourt/shared": "*",
     "rxjs": "~7.8.0",
     "three": "^0.181.1",
     "tslib": "^2.3.0",

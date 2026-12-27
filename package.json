@@ -1,8 +1,8 @@
 {
-  "name": "village",
+  "name": "rivecourt",
   "version": "0.0.0",
   "private": true,
-  "description": "Village cosy multijoueur en Three.js (Angular + Node/WebSocket)",
+  "description": "Rivecourt, village cosy multijoueur en Three.js (Angular + Node/WebSocket)",
   "workspaces": [
     "shared",
     "client",

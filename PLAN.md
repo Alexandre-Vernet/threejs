@@ -1,4 +1,4 @@
-# Bourgade — plan du projet
+# Rivecourt — plan du projet
 
 Un village cosy multijoueur dans l'esprit d'Animal Crossing, construit sur le village Three.js + Angular existant.
 **Un seul village public**, persistant, où tous les joueurs se retrouvent.
@@ -117,7 +117,7 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 
 ### Phase 0 — Base saine
 - [x] Terminer ou isoler `interiors`, `quests` et `events` ; commit propre
-- [ ] Renommer le projet (`package.json`, README, titre de page, image Docker) — **en attente du choix du nom**, non bloquant
+- [x] Renommer le projet en **Rivecourt** (`package.json`, README, titre de page, projet Angular) ; image Docker et CI inchangées
 - [x] Découper le dépôt : `client/`, `server/`, `shared/` (workspaces npm)
 - [x] Mettre en place lint, format et tests de base côté serveur (ESLint, Prettier, `node:test` + `tsx`)
 
@@ -192,7 +192,7 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 
 ## 7. Questions ouvertes
 
-- **Nom définitif du projet** : à décider plus tard (proposé : **Bourgade** ; alternatives : Petit Bourg, Hameau Lumière, Tout-Doux, Clocheval). Le renommage de la phase 0 est repoussé tant que ce n'est pas tranché.
+- **Nom du projet : Rivecourt** (décidé le 2026-12-27). Les noms d'image Docker, de dépôt CI et de dossier de déploiement restent `threejs` pour ne pas casser le déploiement actuel.
 
 ### Décisions actées
 

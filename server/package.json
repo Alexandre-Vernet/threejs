@@ -1,5 +1,5 @@
 {
-  "name": "@village/server",
+  "name": "@rivecourt/server",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@village/shared": "*"
+    "@rivecourt/shared": "*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

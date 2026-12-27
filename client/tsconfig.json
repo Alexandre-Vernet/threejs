@@ -15,7 +15,7 @@
     "target": "ES2022",
     "module": "preserve",
     "paths": {
-      "@village/shared": ["../shared/src/index.ts"]
+      "@rivecourt/shared": ["../shared/src/index.ts"]
     }
   },
   "angularCompilerOptions": {
