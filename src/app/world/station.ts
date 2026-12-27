@@ -230,6 +230,7 @@ export function buildStation(ctx: Ctx) {
       ctx.player.ride(rider, new T.Vector3(0, 0, 0));
       ctx.hud.toast('🚂 En voiture ! Direction l\'est…', 3500);
       ctx.game.visit('train', '🚂', 'La gare et le train');
+      ctx.game.emit('train');
     },
   });
   ctx.interactables.push({

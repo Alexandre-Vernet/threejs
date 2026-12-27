@@ -10,13 +10,16 @@ import { Ctx } from './context';
 import { box, cyl, mat, signTexture } from './kit';
 import { ARMS, Arm, L, armPoint } from './layout';
 import { Lot, NEON } from './lot';
+import { registerFlatRooms, registerCivicRooms } from './rooms-places';
+import { registerShopRoom } from './rooms-shops';
 import { NEW_SHOPS, NewShop, shopAnimator } from './shops2';
 
 /** Distance entre l'axe de l'avenue et la façade des parcelles (trottoir + bande de verdure). */
 const FRONT_OFF = 11.5;
 const GAP = 2;
 
-type Spec = { w: number; build: (lot: Lot) => void };
+/** `enter` : porte d'entrée [pièce, x, z] dans le repère de la parcelle (z négatif = en retrait de la rue). */
+type Spec = { w: number; build: (lot: Lot) => void; enter?: [string, number, number] };
 
 const shopSpec = (ctx: Ctx, id: string): Spec => {
   const def = NEW_SHOPS.find((s) => s.id === id);
@@ -34,25 +37,8 @@ function placeShop(ctx: Ctx, lot: Lot, def: NewShop) {
     pos: shop.group.localToWorld(shop.keeperLocal.clone()), yaw: lot.yaw(), name: def.keeper, role: def.role, lines: def.lines, anim: 'idle', radius: 10.5,
   });
   const doorPos = shop.group.localToWorld(new T.Vector3(shop.w / 2 - 2.8, 0, shop.d / 2 + 1.6));
-  const b = def.buy;
-  ctx.interactables.push({
-    pos: doorPos, radius: 3.2,
-    label: () => (b.price ? `${b.label} (${b.price} 🪙)` : b.label),
-    action: () => pay(ctx, b.price, () => {
-      const at = doorPos.clone().setY(1.6);
-      if (b.fx === 'melody') ctx.sfx.melody(b.notes ?? [523, 659, 784], 0.16, at);
-      else if (b.fx === 'sparkle') ctx.effects.sparkleBurst(at, 0xffd23f, 24);
-      else if (b.fx === 'puff') ctx.effects.puff(at, 0xffffff, 10);
-      else ctx.sfx.bell(at);
-      ctx.sfx.voice(1.1);
-      let reply = b.reply;
-      if (def.id === 'games') {
-        const score = rand.int(1, 99) * 1000;
-        reply = score > 90000 ? `${score} points ! NOUVEAU RECORD ! Votre nom est sur la borne !` : `${score} points. Pas mal, mais le record est à 999 990…`;
-      }
-      ctx.hud.say(def.keeper, reply, 4200);
-    }),
-  });
+  // l'achat se fait désormais au comptoir, à l'intérieur (rooms-shops.ts)
+  ctx.interiors!.addDoor(registerShopRoom(ctx, def), doorPos, new T.Vector3(Math.sin(lot.yaw()), 0, Math.cos(lot.yaw())));
   ctx.minimapStatics.push((c) => {
     const r = lot.rect(-shop.w / 2, shop.w / 2, -shop.d, 0);
     c.fillStyle = `#${new T.Color(def.wall).getHexString()}`;
@@ -61,6 +47,12 @@ function placeShop(ctx: Ctx, lot: Lot, def: NewShop) {
   const anim = shopAnimator(shop.group);
   if (anim) ctx.updaters.push((_dt, t) => anim(t, ctx.env.night));
 }
+
+/**
+ * Rotation Y d'une arche d'entrée : son repère local a x = travers de l'avenue (les deux piliers) et
+ * z = sens de la route (les enseignes regardent les voitures).
+ */
+export const archYaw = (arm: Arm) => headingY(arm.d.x, arm.d.z);
 
 /** Arche d'entrée de quartier au-dessus de l'avenue. */
 function addArch(ctx: Ctx, arm: Arm, d: number, title: string, color: string) {
@@ -82,7 +74,9 @@ function addArch(ctx: Ctx, arm: Arm, d: number, title: string, color: string) {
   }
   const p = armPoint(arm, d, 0);
   g.position.set(p.x, 0, p.z);
-  g.rotation.y = headingY(arm.d.x, arm.d.z) + Math.PI / 2;
+  // repère local : x = travers de l'avenue (les deux piliers), z = sens de la route (les enseignes regardent les voitures).
+  // Avec `+ Math.PI / 2` (ancienne version), la poutre courait le long de la route, au milieu de la chaussée.
+  g.rotation.y = archYaw(arm);
   ctx.scene.add(g);
   for (const sx of [-1, 1]) {
     const q = armPoint(arm, d, sx * 7.4);
@@ -128,34 +122,37 @@ function addWindTurbine(ctx: Ctx, x: number, z: number, yaw: number) {
 export function buildDistricts(ctx: Ctx) {
   const { rng } = ctx;
   const S = (id: string) => shopSpec(ctx, id);
-  const apt: Spec = { w: 18, build: (l) => buildApartments(l, rng) };
+  const flats = registerFlatRooms(ctx);
+  let flatIndex = 0;
+  const apt = (): Spec => ({ w: 18, build: (l) => buildApartments(l, rng), enter: [flats[flatIndex++ % flats.length], 0, -0.6] });
+  registerCivicRooms(ctx);
   const PLAN: Record<Arm['name'], { title: string; color: string; sides: Record<'1' | '-1', Spec[]> }> = {
     E: {
       title: 'ZONE COMMERCIALE DU LEVANT', color: '#2b8a3e',
       sides: {
-        '1': [{ w: 48, build: (l) => buildSupermarket(l, rng) }, { w: 34, build: (l) => buildGasStation(l, rng) }, { w: 22, build: (l) => buildGarage(l, rng) }, S('burger'), { w: 22, build: buildGym }, S('hardware')],
-        '-1': [{ w: 28, build: buildBowling }, S('games'), S('icecream'), S('sushi'), apt, { w: 34, build: buildTennis }, apt],
+        '1': [{ w: 48, build: (l) => buildSupermarket(l, rng), enter: ['civic:supermarket', 0, -23.8] }, { w: 34, build: (l) => buildGasStation(l, rng) }, { w: 22, build: (l) => buildGarage(l, rng) }, S('burger'), { w: 22, build: buildGym, enter: ['civic:gym', 0, -3.4] }, S('hardware')],
+        '-1': [{ w: 28, build: buildBowling, enter: ['civic:bowling', 0, -4.4] }, S('games'), S('icecream'), S('sushi'), apt(), { w: 34, build: buildTennis }, apt()],
       },
     },
     N: {
       title: 'QUARTIER DES ARTS', color: '#7f5539',
       sides: {
-        '1': [{ w: 42, build: buildMuseum }, S('music'), S('antiques'), S('photo'), { w: 34, build: buildConcertHall }, S('tattoo')],
-        '-1': [apt, apt, S('crepes'), S('tea'), S('perfume'), { w: 38, build: buildSkatepark }, { w: 16, build: buildWaterTower }],
+        '1': [{ w: 42, build: buildMuseum, enter: ['civic:museum', 0, -11.5] }, S('music'), S('antiques'), S('photo'), { w: 34, build: buildConcertHall, enter: ['civic:concert', -4, -10.2] }, S('tattoo')],
+        '-1': [apt(), apt(), S('crepes'), S('tea'), S('perfume'), { w: 38, build: buildSkatepark }, { w: 16, build: buildWaterTower }],
       },
     },
     W: {
       title: 'QUARTIER DES ÉCOLES', color: '#1d4e89',
       sides: {
-        '1': [{ w: 50, build: buildSchool }, S('toys'), { w: 28, build: buildLibrary }, S('jeweler'), apt, apt],
-        '-1': [{ w: 70, build: buildStadium }, S('bikes'), S('pets'), apt, apt],
+        '1': [{ w: 50, build: buildSchool, enter: ['civic:school', 0, -34.4] }, S('toys'), { w: 28, build: buildLibrary, enter: ['civic:library', 0, -4.4] }, S('jeweler'), apt(), apt()],
+        '-1': [{ w: 70, build: buildStadium }, S('bikes'), S('pets'), apt(), apt()],
       },
     },
     S: {
       title: 'QUARTIER DU MARCHÉ NEUF', color: '#9d0208',
       sides: {
-        '1': [{ w: 44, build: (l) => buildHospital(l, rng) }, S('optician'), S('cheese'), S('butcher'), S('fish'), apt, { w: 26, build: buildSquare }],
-        '-1': [{ w: 30, build: (l) => buildPolice(l, rng) }, S('chocolate'), S('laundry'), S('cobbler'), apt, apt, { w: 30, build: buildSquare }],
+        '1': [{ w: 44, build: (l) => buildHospital(l, rng), enter: ['civic:hospital', 0, -22.4] }, S('optician'), S('cheese'), S('butcher'), S('fish'), apt(), { w: 26, build: buildSquare }],
+        '-1': [{ w: 30, build: (l) => buildPolice(l, rng), enter: ['civic:police', 0, -12.4] }, S('chocolate'), S('laundry'), S('cobbler'), apt(), apt(), { w: 30, build: buildSquare }],
       },
     },
   };
@@ -176,7 +173,12 @@ export function buildDistricts(ctx: Ctx) {
         g.rotation.y = yaw;
         ctx.scene.add(g);
         g.updateMatrixWorld(true);
-        spec.build(new Lot(ctx, g, spec.w));
+        const lot = new Lot(ctx, g, spec.w);
+        spec.build(lot);
+        if (spec.enter) {
+          const [room, ex, ez] = spec.enter;
+          ctx.interiors!.addDoor(room, lot.world(ex, 0, ez), new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), 3.8);
+        }
         d += spec.w + GAP;
       }
       // lampadaires, alternés de chaque côté

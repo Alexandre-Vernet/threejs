@@ -1,3 +1,13 @@
+/** Quête telle qu'affichée dans le suivi et le journal. */
+export interface QuestView {
+  icon: string;
+  title: string;
+  desc: string;
+  steps: { text: string; done: boolean; current: boolean }[];
+  reward: string;
+  done: boolean;
+}
+
 /**
  * Interface 2D (DOM) : tout est mis à jour impérativement, hors de la détection de changements d'Angular,
  * pour ne pas déclencher de cycle de change detection à chaque frame.
@@ -90,6 +100,145 @@ export class Hud {
     this.lastClock = key;
     this.$('clock').textContent = `🕒 ${clock}`;
     this.$('weather').textContent = weatherIcon;
+  }
+
+  /** Fondu au noir : `onBlack` s'exécute écran noir (téléportation…), puis l'image revient. */
+  fade(onBlack: () => void) {
+    const el = this.$('fade');
+    el.classList.add('on');
+    setTimeout(() => {
+      onBlack();
+      setTimeout(() => el.classList.remove('on'), 60);
+    }, 280);
+  }
+
+  /** Nom du lieu où l'on se trouve (intérieurs) ; `null` le masque. */
+  setPlace(text: string | null) {
+    const el = this.$('place');
+    el.style.display = text ? 'block' : 'none';
+    if (text) el.textContent = text;
+  }
+
+  /** Annonce d'un événement (bandeau violet en haut de l'écran). */
+  banner(title: string, sub = '', ms = 5000) {
+    clearTimeout(this.bannerTimer);
+    const el = this.$('banner');
+    el.textContent = title;
+    if (sub) {
+      const s = document.createElement('small');
+      s.textContent = sub;
+      el.appendChild(s);
+    }
+    el.classList.add('visible');
+    this.bannerTimer = setTimeout(() => el.classList.remove('visible'), ms);
+  }
+
+  private bannerTimer?: ReturnType<typeof setTimeout>;
+
+  /** Viseur du télescope (cercle noir autour de l'image). */
+  setScope(on: boolean) {
+    this.$('scope').classList.toggle('on', on);
+    (document.querySelector('.hud') as HTMLElement).classList.toggle('scope-on', on);
+    if (!on) this.setScopeText('');
+  }
+
+  setScopeText(text: string) {
+    const el = this.$('scope-text');
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  /** Suivi des quêtes en cours (panneau à droite). */
+  setTracker(views: QuestView[]) {
+    const el = this.$('quests');
+    el.classList.toggle('visible', views.length > 0);
+    el.replaceChildren();
+    if (!views.length) return;
+    const head = document.createElement('div');
+    head.className = 'qh';
+    head.textContent = '📜 Quêtes · J : journal';
+    el.appendChild(head);
+    for (const v of views.slice(0, 3)) {
+      const q = document.createElement('div');
+      q.className = 'q';
+      const t = document.createElement('div');
+      t.className = 'qt';
+      t.textContent = `${v.icon} ${v.title}`;
+      const s = document.createElement('div');
+      s.className = 'qs';
+      const cur = v.steps.find((x) => x.current);
+      s.textContent = cur ? `▸ ${cur.text}` : '✔ Terminée';
+      q.append(t, s);
+      el.appendChild(q);
+    }
+    if (views.length > 3) {
+      const more = document.createElement('div');
+      more.className = 'qs';
+      more.textContent = `… et ${views.length - 3} autre(s)`;
+      el.appendChild(more);
+    }
+  }
+
+  get journalOpen() {
+    return this.$('journal').classList.contains('visible');
+  }
+
+  /** Affiche / masque le journal de quêtes. */
+  setJournal(open: boolean, active: QuestView[], done: QuestView[], available: string[]) {
+    const el = this.$('journal');
+    el.classList.toggle('visible', open);
+    if (!open) return;
+    el.replaceChildren();
+    const h = document.createElement('h2');
+    h.textContent = '📜 Journal de quêtes';
+    el.appendChild(h);
+    const section = (title: string, list: QuestView[]) => {
+      if (!list.length) return;
+      const h3 = document.createElement('h3');
+      h3.textContent = title;
+      el.appendChild(h3);
+      for (const v of list) {
+        const q = document.createElement('div');
+        q.className = v.done ? 'jq done' : 'jq';
+        const t = document.createElement('div');
+        t.className = 'jt';
+        t.textContent = `${v.icon} ${v.title}${v.done ? ' — terminée' : ''}`;
+        const d = document.createElement('div');
+        d.className = 'jd';
+        d.textContent = `${v.desc} · Récompense : ${v.reward}`;
+        q.append(t, d);
+        if (!v.done) {
+          const ul = document.createElement('ul');
+          for (const s of v.steps) {
+            const li = document.createElement('li');
+            li.textContent = (s.done ? '✔ ' : s.current ? '▸ ' : '· ') + s.text;
+            li.className = s.done ? 'ok' : s.current ? 'cur' : '';
+            ul.appendChild(li);
+          }
+          q.appendChild(ul);
+        }
+        el.appendChild(q);
+      }
+    };
+    section('En cours', active);
+    if (!active.length) {
+      const p = document.createElement('p');
+      p.textContent = 'Aucune quête en cours. Parlez aux habitants qui ont un ❗ au-dessus de la tête !';
+      el.appendChild(p);
+    }
+    section('Terminées', done);
+    if (available.length) {
+      const h3 = document.createElement('h3');
+      h3.textContent = 'À découvrir';
+      el.appendChild(h3);
+      const p = document.createElement('p');
+      p.className = 'jd';
+      p.textContent = available.join(' · ');
+      el.appendChild(p);
+    }
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = 'J pour fermer';
+    el.appendChild(hint);
   }
 
   setCoins(wallet: number, found: number, total: number) {

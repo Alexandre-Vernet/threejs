@@ -197,6 +197,7 @@ function buildChurch(ctx: Ctx, x: number, z: number, yaw: number) {
       ringing = 6;
       ctx.sfx.bell(doorPos);
       ctx.hud.toast('🔔 Dong ! Dong ! Dong !');
+      ctx.game.emit('bell');
       const top = g.localToWorld(new T.Vector3(0, th + 3, tz));
       ctx.effects.sparkleBurst(top, 0xffe08a, 30);
       ctx.flushBirds?.(top);

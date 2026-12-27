@@ -82,6 +82,43 @@ export function buildStreetProps(ctx: Ctx) {
     ctx.colliders.addBox(x - 1.2, x + 1.2, z - 2.4, z + 2.4, 2);
     ctx.updaters.push(() => car.setLights(ctx.env.night * 0.15, false));
   });
+  // allée d'accès : le parking rejoint l'avenue sud entre les deux premières boutiques (voir FENCE_GAPS, clôture ouverte)
+  const driveZ = 45, driveW = 5;
+  const driveMat = (offset: number) => new T.MeshStandardMaterial({ color: 0x4b4e55, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
+  const strip = (x0: number, x1: number, y: number, offset: number) => {
+    const m = new T.Mesh(new T.PlaneGeometry(x1 - x0, driveW), driveMat(offset));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set((x0 + x1) / 2, y, driveZ);
+    m.receiveShadow = true;
+    scene.add(m);
+  };
+  const lotEdge = lot.cx + lot.w / 2;
+  strip(lotEdge - 1, -8.5, 0.03, -2); // du parking au trottoir
+  strip(-8.55, -L.roadHalf, L.curb + 0.015, -3); // bateau de trottoir : l'asphalte recouvre la bordure…
+  // …et une petite rampe triangulaire sur la chaussée raccorde le tout (sans elle, la bordure fait une marche)
+  const ramp = new T.Shape();
+  ramp.moveTo(0, 0);
+  ramp.lineTo(1.2, 0);
+  ramp.lineTo(0, L.curb + 0.015 - 0.03);
+  ramp.closePath();
+  const rampMesh = new T.Mesh(new T.ExtrudeGeometry(ramp, { depth: driveW, bevelEnabled: false }), driveMat(-3));
+  rampMesh.position.set(-L.roadHalf, 0.03, driveZ - driveW / 2);
+  rampMesh.receiveShadow = true;
+  scene.add(rampMesh);
+  const dashMat = new T.MeshBasicMaterial({ color: 0xf4f4ee, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  for (let x = lotEdge + 1.5; x < -9; x += 3) {
+    const d = new T.Mesh(new T.PlaneGeometry(1.4, 0.14), dashMat);
+    d.rotation.x = -Math.PI / 2;
+    d.position.set(x + 0.7, 0.045, driveZ);
+    scene.add(d);
+  }
+  addSign(ctx, -8, 41, Math.PI / 2, 'P', '#1b5fb4');
+  ctx.pavedAreas.push({ minX: lotEdge - 1, maxX: -L.roadHalf, minZ: driveZ - driveW / 2, maxZ: driveZ + driveW / 2 });
+  ctx.noTree.push({ minX: lotEdge - 1, maxX: -L.roadHalf, minZ: driveZ - driveW, maxZ: driveZ + driveW });
+  ctx.minimapStatics.push((g) => {
+    g.fillStyle = '#4b4e55';
+    g.fillRect(lotEdge - 1, driveZ - driveW / 2, -L.roadHalf - lotEdge + 1, driveW);
+  });
   ctx.pavedAreas.push({ minX: lot.cx - lot.w / 2, maxX: lot.cx + lot.w / 2, minZ: lot.cz - lot.d / 2, maxZ: lot.cz + lot.d / 2 });
   ctx.noTree.push({ minX: lot.cx - lot.w / 2 - 3, maxX: lot.cx + lot.w / 2 + 3, minZ: lot.cz - lot.d / 2 - 3, maxZ: lot.cz + lot.d / 2 + 3 });
   ctx.minimapStatics.push((g) => {

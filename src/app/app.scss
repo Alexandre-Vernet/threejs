@@ -259,10 +259,18 @@ canvas#app {
   font-size: 22px;
 }
 
-.race {
+.side {
   position: absolute;
   right: 16px;
-  top: 240px;
+  top: 226px;
+  width: 270px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.race {
   min-width: 220px;
   padding: 10px 14px;
   border-radius: 12px;
@@ -272,6 +280,233 @@ canvas#app {
   line-height: 1.5;
   white-space: pre;
   display: none;
+}
+
+.quests {
+  display: none;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(15, 20, 30, 0.62);
+  font-size: 14px;
+  line-height: 1.35;
+
+  &.visible {
+    display: block;
+  }
+
+  /* éléments créés par le code (hud.ts) : sans ::ng-deep ils n'ont pas l'attribut de style du composant */
+  ::ng-deep {
+    .qh {
+      font-weight: 700;
+      color: #ffd23f;
+      margin-bottom: 4px;
+    }
+
+    .q {
+      margin-top: 6px;
+    }
+
+    .qt {
+      font-weight: 700;
+    }
+
+    .qs {
+      opacity: 0.92;
+      padding-left: 4px;
+    }
+  }
+}
+
+.place {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(15, 20, 30, 0.7);
+  font-size: 18px;
+  font-weight: 600;
+  display: none;
+}
+
+.banner {
+  position: absolute;
+  left: 50%;
+  top: 11%;
+  transform: translate(-50%, -10px);
+  padding: 12px 26px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(120, 60, 200, 0.95), rgba(60, 90, 220, 0.95));
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.4s, transform 0.4s;
+  max-width: min(640px, 88vw);
+
+  ::ng-deep small {
+    display: block;
+    margin-top: 3px;
+    font-size: 15px;
+    font-weight: 500;
+    opacity: 0.92;
+  }
+
+  &.visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* viseur du télescope : tout est noir hors du cercle */
+.scope {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: radial-gradient(circle at 50% 50%, transparent 0, transparent 33vmin, rgba(0, 0, 0, 0.9) 34vmin, #000 36vmin);
+
+  &.on {
+    display: block;
+  }
+
+  .scope-ring {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 67vmin;
+    height: 67vmin;
+    margin: -33.5vmin 0 0 -33.5vmin;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.2);
+    box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.65);
+  }
+
+  .scope-cross {
+    position: absolute;
+    background: rgba(255, 90, 90, 0.5);
+  }
+
+  .scope-h {
+    left: calc(50% - 4vmin);
+    top: 50%;
+    width: 8vmin;
+    height: 1px;
+  }
+
+  .scope-v {
+    top: calc(50% - 4vmin);
+    left: 50%;
+    height: 8vmin;
+    width: 1px;
+  }
+
+  .scope-text {
+    position: absolute;
+    left: 50%;
+    bottom: 5%;
+    transform: translateX(-50%);
+    padding: 6px 16px;
+    border-radius: 10px;
+    background: rgba(15, 20, 30, 0.8);
+    font-size: 18px;
+    white-space: nowrap;
+
+    &:empty {
+      display: none;
+    }
+  }
+}
+
+.hud.scope-on .crosshair {
+  display: none;
+}
+
+.journal {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(620px, 92vw);
+  max-height: 78vh;
+  overflow-y: auto;
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: rgba(250, 244, 228, 0.97);
+  color: #2b2b33;
+  text-shadow: none;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  display: none;
+
+  &.visible {
+    display: block;
+  }
+
+  ::ng-deep {
+    h2 {
+      margin: 0 0 8px;
+      color: #8a4b22;
+    }
+
+    h3 {
+      margin: 14px 0 4px;
+      font-size: 15px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #6b6b73;
+    }
+
+    .jq {
+      padding: 8px 10px;
+      margin: 6px 0;
+      border-radius: 10px;
+      background: rgba(138, 75, 34, 0.09);
+    }
+
+    .jq.done {
+      opacity: 0.65;
+    }
+
+    .jt {
+      font-weight: 700;
+    }
+
+    .jd {
+      font-size: 14px;
+      opacity: 0.85;
+    }
+
+    ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+    }
+
+    li.ok {
+      color: #2b8a3e;
+    }
+
+    li.cur {
+      font-weight: 700;
+    }
+
+    .hint {
+      margin-top: 10px;
+      font-size: 13px;
+      opacity: 0.7;
+    }
+  }
+}
+
+.fade {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  transition: opacity 0.26s ease;
+
+  &.on {
+    opacity: 1;
+  }
 }
 
 .countdown {

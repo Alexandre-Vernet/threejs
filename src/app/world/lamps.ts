@@ -85,34 +85,67 @@ export class LampField {
     }
 
     // minimap : petits points jaunes
-    ctx.updaters.push(() => this.update(ctx));
+    ctx.updaters.push((dt) => this.update(ctx, dt));
   }
 
   private order: { i: number; d: number }[] = [];
-  private update(ctx: Ctx) {
+  /** lampadaire auquel chaque vraie lumière est attachée (-1 : libre) et son niveau d'allumage 0 → 1 */
+  private bound: number[] = [];
+  private level: number[] = [];
+  private wanted = new Set<number>();
+
+  /**
+   * Les N lampadaires les plus proches reçoivent une vraie lumière. Chaque lumière reste attachée à « son » lampadaire
+   * tant qu'il fait partie des plus proches ; un lampadaire qui sort du lot s'éteint en fondu avant de libérer sa lumière.
+   * (Avant, les lumières étaient réattribuées par distance à chaque image : en marchant, elles sautaient d'un lampadaire
+   * à l'autre et le sol clignotait.)
+   */
+  private update(ctx: Ctx, dt: number) {
     const night = ctx.env.night;
     this.bulbMat!.emissiveIntensity = night * 3;
     (this.halo!.material as T.PointsMaterial).opacity = night * 0.85;
     const focus = ctx.camera.position;
+    if (!this.bound.length) {
+      this.bound = this.lights.map(() => -1);
+      this.level = this.lights.map(() => 0);
+    }
     if (night < 0.02) {
-      this.lights.forEach((l) => (l.intensity = 0));
+      this.lights.forEach((l, k) => {
+        l.intensity = 0;
+        this.bound[k] = -1;
+        this.level[k] = 0;
+      });
       return;
     }
-    // les N lampadaires les plus proches reçoivent une vraie lumière
     this.order.length = 0;
     this.positions.forEach((p, i) => {
       const d = (p.x - focus.x) ** 2 + (p.z - focus.z) ** 2;
       if (d < 70 * 70) this.order.push({ i, d });
     });
     this.order.sort((a, b) => a.d - b.d);
-    this.lights.forEach((l, k) => {
-      const o = this.order[k];
-      if (!o) {
-        l.intensity = 0;
-        return;
+    this.wanted.clear();
+    for (let k = 0; k < Math.min(this.order.length, this.lights.length); k++) this.wanted.add(this.order[k].i);
+    // fondu : allumé tant que le lampadaire est dans le lot, éteint sinon ; la lumière est libérée une fois éteinte
+    const step = Math.min(1, dt * 3);
+    for (let k = 0; k < this.lights.length; k++) {
+      const b = this.bound[k];
+      if (b < 0) continue;
+      this.level[k] += ((this.wanted.has(b) ? 1 : 0) - this.level[k]) * step + (this.wanted.has(b) ? 0.002 : -0.002);
+      this.level[k] = Math.min(1, Math.max(0, this.level[k]));
+      if (!this.wanted.has(b) && this.level[k] < 0.02) {
+        this.bound[k] = -1;
+        this.level[k] = 0;
       }
-      l.position.copy(this.positions[o.i]);
-      l.intensity = night * 55;
-    });
+    }
+    // les nouveaux lampadaires prennent une lumière libre (s'il n'y en a pas, ils attendront que l'une s'éteigne)
+    for (const i of this.wanted) {
+      if (this.bound.includes(i)) continue;
+      const free = this.bound.indexOf(-1);
+      if (free < 0) break;
+      this.bound[free] = i;
+      this.level[free] = 0;
+      this.lights[free].position.copy(this.positions[i]);
+    }
+    this.lights.forEach((l, k) => (l.intensity = night * 55 * this.level[k] * this.level[k]));
   }
 }

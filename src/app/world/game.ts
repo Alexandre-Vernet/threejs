@@ -34,6 +34,7 @@ export function buildGame(ctx: Ctx) {
     found++;
     ctx.sfx.ding();
     refresh();
+    g.emit('coin');
     if (found === g.coinsTotal) ctx.hud.toast('🏆 Vous avez trouvé toutes les pièces du village !', 5000);
   };
   g.spendCoins = (n) => {
@@ -42,18 +43,20 @@ export function buildGame(ctx: Ctx) {
     refresh();
     return true;
   };
-  const visited = new Set<string>();
+  const visited = g.visited;
   g.visit = (id, icon, label) => {
     if (visited.has(id)) return;
     visited.add(id);
     ctx.hud.addBadge(icon, label);
     ctx.hud.toast(`${icon} Nouveau lieu visité : ${label} (${visited.size})`, 3000);
     ctx.sfx.melody([784, 988, 1175], 0.1);
+    g.emit('visit', id);
   };
   g.giveCoins = (n) => {
     g.coins += n;
     ctx.sfx.ding();
     refresh();
+    g.emit('gift', n);
   };
   g.startFireworks = (rockets = 22) => {
     const c = new T.Vector3(62, 0, -52);
@@ -61,6 +64,7 @@ export function buildGame(ctx: Ctx) {
     ctx.hud.toast('🎆 Feu d\'artifice !', 4000);
     // les oiseaux s'enfuient
     ctx.flushBirds?.(c);
+    g.emit('fireworks');
   };
   refresh();
 

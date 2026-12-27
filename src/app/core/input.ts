@@ -9,7 +9,7 @@
 export type Action =
   | 'forward' | 'backward' | 'left' | 'right'
   | 'jump' | 'down' | 'sprint' | 'crouch'
-  | 'photo' | 'radio' | 'interact' | 'horn' | 'fly' | 'time' | 'weather' | 'map' | 'help' | 'skipTime';
+  | 'photo' | 'journal' | 'radio' | 'interact' | 'horn' | 'fly' | 'time' | 'weather' | 'map' | 'help' | 'skipTime';
 
 const BINDINGS: Record<string, Action> = {
   KeyW: 'forward', ArrowUp: 'forward',
@@ -29,6 +29,7 @@ const BINDINGS: Record<string, Action> = {
   KeyN: 'map',
   KeyI: 'help', F1: 'help',
   KeyP: 'photo',
+  KeyJ: 'journal',
   KeyB: 'radio',
 };
 

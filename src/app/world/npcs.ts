@@ -93,7 +93,15 @@ function buildSidewalkGraph() {
   return nodes;
 }
 
-class Npc implements DynamicObstacle {
+/** Vue minimale d'un habitant pour les systèmes extérieurs (quêtes : repères au-dessus de la tête). */
+export interface NpcRef {
+  name: string;
+  role: string;
+  root: T.Group;
+  pos: T.Vector3;
+}
+
+class Npc implements DynamicObstacle, NpcRef {
   x = 0;
   z = 0;
   radius = 0.45;
@@ -117,6 +125,19 @@ class Npc implements DynamicObstacle {
   stuck = 0;
   lastPos = new T.Vector3();
   gaveCoin = false;
+  /** décalage latéral sur le trottoir (+ = à droite) : deux piétons qui se croisent n'empruntent pas la même file */
+  lane = 0;
+  /** > 0 : l'habitant traverse les autres (il était coincé) — décompte en secondes */
+  ghost = 0;
+  /** > 0 : l'habitant traverse aussi les obstacles fixes (banc, arrêt de bus… sur son chemin) */
+  noclip = 0;
+  /** dernier blocage constaté (temps de jeu) : un deuxième blocage rapproché fait traverser les obstacles */
+  lastBlockAt = -99;
+  /** mesure de blocage : position / temps de la dernière vérification et durée cumulée d'immobilité forcée */
+  blockX = 0;
+  blockZ = 0;
+  blockT = 0;
+  blockedFor = 0;
   baseAnim: Anim = 'idle';
   wheelchair = false;
   kid = false;
@@ -180,7 +201,7 @@ export class Npcs {
 
     const rng = ctx.rng;
     // 1. PNJ placés par les autres modules (boutiquiers, banc, pêcheur, maire…)
-    for (const sp of ctx.npcSpawns) this.spawnStatic(sp);
+    for (const sp of ctx.npcSpawns) this.addStatic(sp);
 
     // 2. promeneurs sur les trottoirs
     for (let i = 0; i < 34; i++) this.spawnWalker(rng, i < 2);
@@ -234,7 +255,13 @@ export class Npcs {
     });
   }
 
-  private spawnStatic(sp: NpcSpawn) {
+  /** habitants dont le nom correspond (un commerçant existe parfois à deux endroits : derrière la vitrine et dans la boutique) */
+  find(name: string): NpcRef[] {
+    return this.list.filter((n) => n.name === name);
+  }
+
+  /** Ajoute un habitant immobile (utilisé aussi pour les intérieurs, construits à la demande). */
+  addStatic(sp: NpcSpawn) {
     const rng = this.ctx.rng;
     const { model, clips, female } = this.makeModel(rng);
     const name = sp.name || this.pickName(female);
@@ -253,6 +280,7 @@ export class Npcs {
     const { model, clips, female } = this.makeModel(rng);
     const npc = new Npc(this.pickName(female), wheelchair ? 'Habitant en fauteuil' : 'Habitant', GENERIC_LINES, { kind: 'walker' }, model, clips);
     npc.speed = rng.range(1.15, 1.7);
+    npc.lane = rng.range(0.28, 0.4);
     npc.wheelchair = wheelchair;
     if (wheelchair) {
       const chair = this.ctx.assets.clone('models/characters/wheelchair.glb');
@@ -311,6 +339,10 @@ export class Npcs {
       line = timeLines && rand.chance(0.35) ? rand.pick(timeLines) : npc.lines[idx % npc.lines.length];
       if (npc.role === 'Habitant' && rand.chance(0.25)) line = rand.pick(GENERIC_LINES);
     }
+    // quêtes : le PNJ propose, rappelle ou récompense (le texte de la quête remplace la réplique habituelle)
+    const quest = ctx.quests?.onTalk(npc.name);
+    if (quest) line = npc.mayor ? `${quest} ${line}` : quest;
+    ctx.game.emit('talk', npc.name);
     if (npc.givesCoin && !npc.gaveCoin) {
       npc.gaveCoin = true;
       ctx.game.addCoin();
@@ -359,7 +391,7 @@ export class Npcs {
     // passages piétons un peu moins souvent que le trottoir
     const pick = choice.cross !== undefined && options.length > 1 && rand.chance(0.35) ? options.find((e) => e.cross === undefined) ?? choice : choice;
     const to = this.graph[pick.to];
-    npc.target = { x: to.x, z: to.z };
+    npc.target = this.laneTarget(npc, node, to);
     npc.prevNode = npc.node;
     npc.node = to.id;
     if (pick.cross !== undefined) {
@@ -369,6 +401,16 @@ export class Npcs {
       npc.crossing = undefined;
       npc.state = 'move';
     }
+  }
+
+  /** Point d'arrivée sur la file de droite du segment from → to (les croisements de sens opposés ne se rencontrent plus de face). */
+  private laneTarget(npc: Npc, from: GraphNode, to: GraphNode): Point2 {
+    const dx = to.x - from.x, dz = to.z - from.z;
+    const len = Math.hypot(dx, dz) || 1;
+    // passage piéton : on reste au milieu (les voitures attendent) ; trottoir : décalage vers la droite
+    const isCross = from.edges.find((e) => e.to === to.id)?.cross !== undefined;
+    const off = isCross ? 0 : npc.lane;
+    return { x: to.x + (dz / len) * off, z: to.z - (dx / len) * off };
   }
 
   private moveTo(npc: Npc, target: Point2, dt: number, speed: number): boolean {
@@ -389,6 +431,7 @@ export class Npcs {
   private update(dt: number) {
     dt = Math.min(dt, 0.05);
     this.frame++;
+    this.clock += dt;
     const ctx = this.ctx;
     const player = ctx.player;
     const camPos = ctx.camera.position;
@@ -478,10 +521,12 @@ export class Npcs {
 
       // collisions (arbres, bâtiments…) sauf sur les trottoirs balisés
       if (npc.behaviour.kind !== 'static') {
-        ctx.colliders.resolve(npc.pos, npc.radius, 0);
+        if (npc.noclip > 0) npc.noclip -= dt;
+        else ctx.colliders.resolve(npc.pos, npc.radius, 0);
         npc.pos.y = npc.behaviour.kind === 'walker' && this.onPavement(npc) ? L.curb : 0;
       }
       npc.lastPos.set(prevX, 0, prevZ);
+      this.watchBlocked(npc, dt);
       npc.sync();
       npc.root.rotation.y = npc.yaw;
 
@@ -503,6 +548,38 @@ export class Npcs {
     this.separate();
   }
 
+  /**
+   * Un habitant qui veut avancer mais n'y arrive pas (nez à nez avec un autre, coincé contre un commerçant…)
+   * devient « fantôme » quelques secondes : il traverse les autres au lieu de rester bloqué pour toujours.
+   */
+  private watchBlocked(npc: Npc, dt: number) {
+    if (npc.ghost > 0) npc.ghost -= dt;
+    if (npc.state !== 'move' && npc.state !== 'scared') {
+      npc.blockedFor = 0;
+      npc.blockT = 0;
+      return;
+    }
+    npc.blockT += dt;
+    if (npc.blockT < 0.5) return;
+    const moved = Math.hypot(npc.pos.x - npc.blockX, npc.pos.z - npc.blockZ);
+    const wanted = npc.speed * npc.blockT;
+    npc.blockedFor = moved < wanted * 0.25 ? npc.blockedFor + npc.blockT : 0;
+    npc.blockX = npc.pos.x;
+    npc.blockZ = npc.pos.z;
+    npc.blockT = 0;
+    if (npc.blockedFor >= 1) {
+      npc.blockedFor = 0;
+      npc.ghost = 3;
+      // contre un obstacle fixe : un flâneur change de destination ; un piéton (ou un flâneur qui y retombe) passe au travers
+      const again = this.clock - npc.lastBlockAt < 25;
+      npc.lastBlockAt = this.clock;
+      if (npc.behaviour.kind === 'wanderer' && !again) npc.target = this.randomPointIn(npc.behaviour.zone);
+      else npc.noclip = 3;
+    }
+  }
+
+  private clock = 0;
+
   private onPavement(npc: Npc) {
     // sur la chaussée (anneau, bras de route) le sol est à 0 ; ailleurs on marche sur le trottoir (hauteur de bordure)
     if (Math.hypot(npc.x, npc.z) < L.ringOuter) return false;
@@ -521,7 +598,7 @@ export class Npcs {
         const n = this.graph[npc.node];
         if (Math.hypot(n.x - npc.x, n.z - npc.z) < 0.6) this.chooseNext(npc);
         else {
-          npc.target = { x: n.x, z: n.z };
+          npc.target = this.laneTarget(npc, this.graph[npc.prevNode] ?? n, n);
           npc.state = npc.crossing ? 'wait' : 'move';
         }
       }
@@ -540,9 +617,10 @@ export class Npcs {
     const l = this.list;
     for (let i = 0; i < l.length; i++) {
       const a = l[i];
-      if (a.behaviour.kind === 'static') continue;
+      if (a.behaviour.kind === 'static' || a.ghost > 0) continue;
       for (let j = i + 1; j < l.length; j++) {
         const b = l[j];
+        if (b.ghost > 0) continue;
         const dx = b.x - a.x, dz = b.z - a.z;
         const d2 = dx * dx + dz * dz;
         if (d2 > 0.64 || d2 < 1e-6) continue;

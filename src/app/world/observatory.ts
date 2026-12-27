@@ -51,6 +51,8 @@ export function buildObservatory(ctx: Ctx) {
   sc.add(stube);
   const sx = x + 8, sz = z + 17;
   sc.position.set(sx, 0.12, sz);
+  // masqué quand on regarde dedans (sinon le tube traverse l'écran) : doit rester un objet à part de la fusion statique
+  sc.userData['dynamic'] = true;
   ctx.scene.add(sc);
   ctx.colliders.addCircle(sx, sz, 0.8, 2);
   addBench(ctx, x - 8, z + 22, Math.PI);
@@ -62,29 +64,67 @@ export function buildObservatory(ctx: Ctx) {
     lines: ['Venez la nuit : la planète aux anneaux est magnifique au télescope !', 'Le ciel est si pur ici : pas une lumière à 100 km à la ronde. Enfin, sauf le circuit.', 'Saturne ? Non, celle-ci n\'a pas de nom. Je l\'appelle Gertrude.'], anim: 'idle',
   });
 
-  // zoom
-  let zoom = false;
+  // Regard dans l'oculaire : le joueur est posé derrière le télescope (immobile, regard libre), le tube est masqué,
+  // le champ de vision se resserre et un viseur circulaire s'affiche. E ou une touche de déplacement pour quitter.
+  // (Avant : la caméra restait collée au tube et le prompt « Quitter » disparaissait dès qu'on regardait le ciel : impossible de sortir.)
   const scopePos = new T.Vector3(sx, 0, sz);
+  const eyePos = new T.Vector3(sx, 0.12, sz + 1.5);
+  const planet = ctx.env.planetDir;
+  const night = () => ctx.env.night > 0.5;
+  // de nuit on vise la planète, de jour la grande roue au loin
+  const ferris = new T.Vector3(SITES.ferris.x - sx, 12 - 1.8, SITES.ferris.z - sz).normalize();
+  const aim = (d: T.Vector3) => ({ yaw: Math.atan2(-d.x, -d.z), pitch: Math.asin(d.y) });
   ctx.interactables.push({
-    pos: scopePos, radius: 3.5,
-    label: () => (zoom ? 'Quitter le télescope' : 'Regarder dans le télescope'),
+    pos: scopePos, radius: 3.6,
+    label: () => (ctx.player.inScope ? null : 'Regarder dans le télescope'),
     action: () => {
-      zoom = !zoom;
-      if (zoom) {
-        ctx.hud.toast(ctx.env.night > 0.5 ? '🔭 Cherchez la planète aux anneaux dans le ciel !' : '🔭 Revenez la nuit pour voir les étoiles… (E pour quitter)', 4000);
-        ctx.game.visit('observatory', '🔭', 'L\'observatoire');
-      }
+      if (ctx.player.inScope) return;
+      const a = aim(night() ? planet : ferris);
+      ctx.player.enterScope(eyePos, a.yaw, a.pitch);
+      ctx.hud.toast(night() ? '🔭 Cherchez la planète aux anneaux dans le ciel !' : '🔭 Revenez la nuit pour voir la planète… (E pour quitter)', 4000);
+      ctx.game.visit('observatory', '🔭', 'L\'observatoire');
+      ctx.game.emit('scope');
     },
   });
+  let wasScope = false, hintTimer = 0, planetFound = false;
   ctx.updaters.push((dt, t) => {
     dome.rotation.y = Math.sin(t * 0.1) * 0.9 + 0.2;
-    // le zoom s'arrête si on s'éloigne
-    if (zoom && ctx.player.pos.distanceTo(scopePos) > 6) zoom = false;
-    const target = zoom ? 9 : 70;
+    const inScope = ctx.player.inScope;
+    if (inScope !== wasScope) {
+      wasScope = inScope;
+      sc.visible = !inScope;
+      ctx.hud.setScope(inScope);
+      planetFound = false;
+    }
+    const target = inScope ? 9 : 70;
     const cam = ctx.camera;
     if (Math.abs(cam.fov - target) > 0.05) {
       cam.fov += (target - cam.fov) * Math.min(1, dt * 6);
+      if (Math.abs(cam.fov - target) <= 0.05) cam.fov = target;
       cam.updateProjectionMatrix();
+    }
+    if (!inScope) return;
+    // aide à la visée : écart angulaire entre le centre de l'image et la planète
+    hintTimer -= dt;
+    if (hintTimer > 0) return;
+    hintTimer = 0.15;
+    if (!night()) {
+      ctx.hud.setScopeText('🎡 En journée on observe les paysages : revenez la nuit pour la planète');
+      return;
+    }
+    const a = aim(planet);
+    let dyaw = (a.yaw - ctx.player.yaw) % (Math.PI * 2);
+    if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    const dx = (dyaw * 180) / Math.PI, dy = ((a.pitch - ctx.player.pitch) * 180) / Math.PI;
+    if (Math.abs(dx) < 0.9 && Math.abs(dy) < 0.9) {
+      ctx.hud.setScopeText('🪐 La planète aux anneaux : « Gertrude » !');
+      if (!planetFound) {
+        planetFound = true;
+        ctx.game.emit('planet');
+      }
+    } else {
+      ctx.hud.setScopeText(`🪐 Planète : ${dx > 0 ? '◀ à gauche' : 'à droite ▶'} ${Math.abs(dx).toFixed(0)}° · ${dy > 0 ? '▲ plus haut' : '▼ plus bas'} ${Math.abs(dy).toFixed(0)}°`);
     }
   });
   POIS.push({ x, z, icon: '🔭', name: 'Observatoire' });

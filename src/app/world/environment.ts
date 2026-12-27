@@ -93,6 +93,10 @@ export class Environment {
   readonly sunLight = new T.DirectionalLight(0xffffff, 3);
   readonly hemi = new T.HemisphereLight(0xaad0ff, 0x4d6a3a, 1);
   readonly skyGroup = new T.Group();
+  /** direction (unitaire) de la planète à anneaux, visible la nuit à l'observatoire */
+  readonly planetDir = new T.Vector3(-520, 620, 380).normalize();
+  /** vrai quand le joueur est dans un intérieur : soleil coupé, éclairage d'ambiance chaud, pas de météo */
+  indoor = false;
 
   private skyMat: T.ShaderMaterial;
   private stars: T.Points;
@@ -106,6 +110,9 @@ export class Environment {
   private rainPos: Float32Array;
   private snowPos: Float32Array;
   private sunDir = new T.Vector3();
+  private lightDir = new T.Vector3();
+  private lightRight = new T.Vector3();
+  private lightUp = new T.Vector3();
   private tmpColor = new T.Color();
   private tmpColor2 = new T.Color();
   private wind = new T.Vector2(1, 0.3);
@@ -314,7 +321,7 @@ export class Environment {
     (this.sunSprite.material as T.SpriteMaterial).opacity = clamp(smoothstep(-0.1, 0.05, e) * (1 - grey), 0, 1);
     (this.moonSprite.material as T.SpriteMaterial).opacity = clamp(smoothstep(0.05, -0.1, e) * (1 - grey), 0, 1);
     (this.stars.material as T.PointsMaterial).opacity = this.night * (1 - grey);
-    this.planetSprite.position.set(-520, 620, 380);
+    this.planetSprite.position.copy(this.planetDir).multiplyScalar(900);
     (this.planetSprite.material as T.SpriteMaterial).opacity = this.night * (1 - grey);
     this.stars.rotation.y += dt * 0.003;
     this.stars.rotation.z = 0.4;
@@ -327,11 +334,20 @@ export class Environment {
     this.sunLight.intensity = Math.max(sunI, moonI) * lerp(1, 0.35, grey);
     const warm = c(0xff8a3c).lerp(c(0xfff1dc), smoothstep(0.02, 0.4, e));
     this.sunLight.color.copy(useSun ? warm : c(0x8fa8ff));
-    // ombres : on suit le joueur, alignées sur la grille de texels pour éviter le scintillement
-    const snap = 0.5;
-    const fx = Math.round(focus.x / snap) * snap, fz = Math.round(focus.z / snap) * snap;
+    // Ombres : la carte d'ombre suit le joueur. Pour qu'elles ne « nagent » pas quand on avance (bords qui scintillent,
+    // textures qui clignotent), le centre de la carte est aligné sur la grille de texels *dans le repère de la lumière*
+    // (l'ancien arrondi à 0,5 m dans le repère monde ne tombait jamais sur un multiple de la taille d'un texel).
+    const ld = this.lightDir.set(dirV.x, Math.max(dirV.y, 0.12), dirV.z).normalize();
+    const shadowCam = this.sunLight.shadow.camera;
+    const texel = (shadowCam.right - shadowCam.left) / this.sunLight.shadow.mapSize.x;
+    const right = this.lightRight.crossVectors(T.Object3D.DEFAULT_UP, ld).normalize();
+    const upL = this.lightUp.crossVectors(ld, right);
+    const sx = Math.round((focus.x * right.x + focus.z * right.z) / texel) * texel;
+    const sy = Math.round((focus.x * upL.x + focus.z * upL.z) / texel) * texel;
+    const depth = -(upL.y * sy) / ld.y; // on garde la cible au niveau du sol
+    const fx = right.x * sx + upL.x * sy + ld.x * depth, fz = right.z * sx + upL.z * sy + ld.z * depth;
     this.sunLight.target.position.set(fx, 0, fz);
-    this.sunLight.position.set(fx + dirV.x * 200, Math.max(dirV.y, 0.12) * 200, fz + dirV.z * 200);
+    this.sunLight.position.set(fx + ld.x * 200, ld.y * 200, fz + ld.z * 200);
 
     this.hemi.color.copy(top).lerp(c(0xffffff), 0.35);
     this.hemi.groundColor.set(0x4d6a3a).multiplyScalar(lerp(0.25, 1, 1 - this.night));
@@ -349,12 +365,22 @@ export class Environment {
       cl.scale.y = lerp(1, 1.5, this.precip);
     }
 
+    if (this.indoor) {
+      // à l'intérieur : lumière douce venant d'en haut (le plafond ne projette pas d'ombre), ambiance chaude, ni pluie ni neige
+      this.sunLight.intensity = 1.25;
+      this.sunLight.color.set(0xfff0d6);
+      this.sunLight.position.set(fx + 30, 150, fz + 45);
+      this.hemi.color.set(0xfff6e8);
+      this.hemi.groundColor.set(0xb89c78);
+      this.hemi.intensity = 1.5;
+      this.renderer.toneMappingExposure = 1.05;
+    }
     this.updatePrecipitation(dt, camera);
   }
 
   private updatePrecipitation(dt: number, camera: T.Camera) {
-    const raining = this.weather === 'rain' && this.precip > 0.02;
-    const snowing = this.weather === 'snow' && this.precip > 0.02;
+    const raining = this.weather === 'rain' && this.precip > 0.02 && !this.indoor;
+    const snowing = this.weather === 'snow' && this.precip > 0.02 && !this.indoor;
     this.rain.visible = raining;
     this.snow.visible = snowing;
     (this.rain.material as T.LineBasicMaterial).opacity = 0.45 * this.precip;

@@ -106,6 +106,7 @@ export class TouchControls {
     this.button(r, 'menu', '☰', 'tbtn menu-btn', undefined, false, () => this.toggleMenu());
     this.menu.className = 'touch-menu hidden';
     const items: [string, string, () => void][] = [
+      ['📜', 'Journal de quêtes', () => this.input.tapVirtual('journal')],
       ['📸', 'Photo', () => this.input.tapVirtual('photo')],
       ['🕊️', 'Mode vol', () => this.input.tapVirtual('fly')],
       ['⏩', 'Vitesse du temps', () => this.input.tapVirtual('time')],

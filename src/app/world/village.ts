@@ -32,6 +32,9 @@ import { buildStreets } from './buildings';
 import { LampField } from './lamps';
 import { bakeStatic, freezeStatic, snapshotStatic } from './batch';
 import { Npcs } from './npcs';
+import { Interiors } from './interiors';
+import { Quests } from './quests';
+import { RandomEvents } from './events';
 import { Effects } from './effects';
 import { Environment, Weather } from './environment';
 import { Player, PlayerCar } from './player';
@@ -69,6 +72,10 @@ export class Village {
   private prMin = this.lowEnd ? 0.55 : 0.75;
   private pr = this.lowEnd ? Math.min(1, this.prMax) : this.prMax;
   private perfAcc = 0;
+  /** temps de jeu écoulé, dernière hausse de résolution et verrou après un aller-retour (voir adaptResolution) */
+  private perfClock = 0;
+  private prLastUp = -99;
+  private prLockUntil = 0;
   private perfFrames = 0;
   private frameNo = 0;
   /** vérifie qu'aucun objet figé n'a été déplacé (sinon il est dégelé) */
@@ -83,8 +90,9 @@ export class Village {
     this.renderer.shadowMap.autoUpdate = !this.lowEnd;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = T.SRGBColorSpace;
-    // near/far : un near trop petit (0.1) avec far = 1000 provoquait du z-fighting sur la route et la ligne blanche
-    this.camera = new T.PerspectiveCamera(70, 1, 0.2, 1800);
+    // near/far : un near trop petit (0.1) provoquait du z-fighting sur la route et la ligne blanche ; 0.3 / 1400 donne
+    // une précision de profondeur 1,5 fois meilleure qu'avant (le dôme du ciel est à 1000 m, le brouillard masque tout après ~750 m)
+    this.camera = new T.PerspectiveCamera(70, 1, 0.3, 1400);
     this.input = new Input(canvas);
     window.addEventListener('resize', this.resizeHandler);
     this.resize();
@@ -116,6 +124,7 @@ export class Village {
     hud.setLoading(0.85, 'Construction du village…');
     await new Promise((r) => setTimeout(r));
 
+    const listeners = new Map<string, Array<(arg?: unknown) => void>>();
     this.ctx = {
       scene: this.scene, renderer: this.renderer, camera: this.camera, assets, rng,
       colliders: new Colliders(), sfx, env, hud, effects,
@@ -123,9 +132,21 @@ export class Village {
       creatures: undefined as never,
       lamps: new LampField(), noTree: [], pavedAreas: [], obstacles: [], npcSpawns: [], crowds: [], treeZones: [],
       water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [],
-      game: { coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, visit: () => undefined },
+      game: {
+        coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, visit: () => undefined,
+        visited: new Set<string>(),
+        emit: (event, arg) => {
+          for (const fn of listeners.get(event) ?? []) fn(arg);
+        },
+        on: (event, fn) => {
+          const list = listeners.get(event);
+          if (list) list.push(fn);
+          else listeners.set(event, [fn]);
+        },
+      },
     };
     const ctx = this.ctx;
+    ctx.interiors = new Interiors(ctx);
     if (this.lowEnd) ctx.lamps.pool = 3;
     this.player = new Player(ctx, this.input);
     ctx.player = this.player;
@@ -169,6 +190,9 @@ export class Village {
     this.traffic = traffic;
     traffic.extras.push(car.obstacle);
     this.npcs = new Npcs(ctx, traffic);
+    ctx.spawnNpc = (sp) => this.npcs?.addStatic(sp);
+    ctx.quests = new Quests(ctx, this.npcs);
+    ctx.randomEvents = new RandomEvents(ctx, this.npcs);
     if (this.lowEnd) {
       this.npcs.viewDist = 120;
       this.npcs.animDist = 30;
@@ -220,6 +244,9 @@ export class Village {
       // l'aide se range toute seule 12 s après le premier clic (touche I pour la rouvrir)
       if (locked && !helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
     });
+    // ?event=thief|fire|stars|balloons|rainbow|coins|ufo : déclenche un événement aléatoire tout de suite (après la fusion statique)
+    const wanted = new URLSearchParams(location.search).get('event');
+    if (wanted) ctx.randomEvents?.trigger(wanted);
     this.canvas.addEventListener('mousedown', () => void sfx.init());
     window.addEventListener('keydown', () => void sfx.init(), { once: true });
   }
@@ -269,8 +296,14 @@ export class Village {
     this.raf = requestAnimationFrame(loop);
   }
 
+  private lastFov = 70;
+
   private frame(dt: number) {
     this.update(dt);
+    if (Math.abs(this.camera.fov - this.lastFov) > 0.05) {
+      this.lastFov = this.camera.fov;
+      this.ctx.effects.resize(this.canvas.height, this.camera.fov);
+    }
     this.checkFrozen?.();
     // sur mobile, la carte d'ombre n'est recalculée qu'une image sur deux
     if (this.lowEnd) this.renderer.shadowMap.needsUpdate = this.frameNo++ % 2 === 0;
@@ -286,10 +319,17 @@ export class Village {
     const avg = this.perfAcc / this.perfFrames;
     this.perfAcc = 0;
     this.perfFrames = 0;
+    this.perfClock += 1;
     let pr = this.pr;
-    if (avg > 1 / 45) pr = Math.max(this.prMin, pr * 0.85);
-    else if (avg < 1 / 58) pr = Math.min(this.prMax, pr * 1.08);
-    if (Math.abs(pr - this.pr) > 0.02) {
+    if (avg > 1 / 45) {
+      pr = Math.max(this.prMin, pr * 0.85);
+      // on vient de monter la résolution et ça rame : on arrête d'essayer pendant 45 s (sinon l'image pulse en boucle)
+      if (this.perfClock - this.prLastUp < 8) this.prLockUntil = this.perfClock + 45;
+    } else if (avg < 1 / 58 && this.perfClock >= this.prLockUntil) {
+      pr = Math.min(this.prMax, pr * 1.08);
+      if (pr > this.pr) this.prLastUp = this.perfClock;
+    }
+    if (Math.abs(pr - this.pr) > 0.04) {
       this.pr = pr;
       this.renderer.setPixelRatio(pr);
       this.resize();
@@ -347,15 +387,20 @@ export class Village {
       hud.toast(`📻 ${['Radio éteinte', '🎷 Jazz FM', '🪩 Disco 78', '🎻 Radio Classique'][next]}`, 2000);
     }
     if (!player.inCar && ctx.sfx.radioStation) ctx.sfx.setRadio(0);
-    if (input.pressed('photo')) this.takePhoto();
+    if (input.pressed('photo')) {
+      this.takePhoto();
+      ctx.game.emit('photo');
+    }
+    if (input.pressed('journal')) ctx.quests?.toggleJournal();
     player.update(dt);
     ctx.sfx.listener.copy(this.camera.position);
     player.updateInteractions();
     this.touch?.sync({ inCar: player.inCar, flying: player.flying, prompt: hud.promptVisible ? 'oui' : null });
     ctx.env.update(dt, player.pos, this.camera);
     updateDayFill(ctx.env.night);
-    ctx.sfx.setRain(ctx.env.weather === 'rain' ? ctx.env.precip : 0);
-    ctx.sfx.setWind(0.3 + ctx.env.precip * 0.7);
+    const indoor = !!ctx.interiors?.inside;
+    ctx.sfx.setRain(ctx.env.weather === 'rain' && !indoor ? ctx.env.precip : 0);
+    ctx.sfx.setWind(indoor ? 0 : 0.3 + ctx.env.precip * 0.7);
     for (const fn of ctx.updaters) fn(dt, this.time);
     ctx.effects.update(dt);
 

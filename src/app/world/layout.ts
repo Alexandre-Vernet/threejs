@@ -98,6 +98,14 @@ export const roadRects = (margin = 0): Rect[] =>
     };
   });
 
+/**
+ * Ouvertures dans la clôture des parcelles (entrées de parking…) : les clôtures et leurs collisions
+ * sont interrompues entre `s0` et `s1` (distance au centre le long de l'avenue).
+ */
+export const FENCE_GAPS: { arm: Arm['name']; side: 1 | -1; s0: number; s1: number }[] = [
+  { arm: 'S', side: 1, s0: 42, s1: 48 }, // entrée du parking public (entre la 1re et la 2e boutique)
+];
+
 /** Emplacements de façade réservés à de grands bâtiments (pas de maison standard ici). */
 export const RESERVED: Rect[] = [
   { minX: -90, maxX: -44, minZ: 9, maxZ: 33 }, // cinéma (avenue ouest, côté sud)

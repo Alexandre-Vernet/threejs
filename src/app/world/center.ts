@@ -75,6 +75,7 @@ export function buildCenter(ctx: Ctx) {
       effects.splash(new T.Vector3(from.x * 0.5, 1, from.z * 0.5), 1.2);
       effects.sparkleBurst(new T.Vector3(0, 2.2, 0), 0xffe680, 40);
       sfx.splash(new T.Vector3(0, 1, 0));
+      ctx.game.emit('wish');
       if (rng.chance(0.3)) {
         ctx.game.addCoin();
         ctx.game.addCoin();

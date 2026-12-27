@@ -21,9 +21,10 @@ npm run build      # build de production dans dist/threejs/browser
 | `H` / `B` / `P` | klaxon / radio de la voiture (jazz, disco, classique) / mode photo (PNG) |
 | `V` | mode vol (`Espace` monte, `Ctrl` descend) |
 | `T` / `Y` / `R` | vitesse du temps / +3 h / météo (soleil → pluie → neige) |
+| `J` | journal de quêtes |
 | `N` / `I` | minimap / aide |
 
-URL utiles : `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure).
+URL utiles : `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure), `?event=thief` (déclenche un événement : `stars`, `balloons`, `thief`, `rainbow`, `fire`, `coins`, `ufo`).
 
 ## Ce qu'il y a dans le village
 
@@ -40,6 +41,10 @@ URL utiles : `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?fre
 * **Camping** : tentes, feu de camp, guitariste, et une **montgolfière** à bord de laquelle on survole le village.
 * **Circuit de course** (au nord-est, accès par l'avenue est) : piste de 440 m avec vibreurs, pneus et portique à 5 feux, tribunes avec spectateurs, six écuries à visiter (monoplaces, mécaniciens), tour de contrôle avec tableau des meilleurs temps. Course de 5 tours contre 5 adversaires IA (compte à rebours, classement, pièces pour le podium) ou contre-la-montre ; les records sont mémorisés dans le navigateur. Hors piste, la voiture ralentit.
 * **Cathédrale** gothique enterrable (vitraux, rosace, bancs, orgue, cierges, cloches), **cinéma** Art déco (séance animée de 40 s, pop-corn), **hôtel** de 7 étages (ascenseur, toit-terrasse avec piscine et bar, chambre pour dormir), **gare** avec train et passage à niveau (les voitures s'arrêtent aux barrières ; on peut monter à bord), **observatoire** (télescope zoomé, planète à anneaux la nuit), **caserne** (sirène, lance à incendie), **grande roue**, et quatre commerces de plus (poste, pizzeria, coiffeur, banque).
+* **Intérieurs** : `E` sur la porte d'une boutique (33, ouvertes de 7 h à 22 h), d'une maison (4 intérieurs différents), d'un immeuble, ou d'un bâtiment public (école, hôpital, commissariat, musée, salle de concert, supermarché, médiathèque, bowling, salle de sport). Fondu au noir, éclairage d'ambiance, commerçant au comptoir (c'est là qu'on achète), meubles, fenêtres qui suivent l'heure. Les pièces sont construites à la première visite, loin de la carte (x ≥ 3000).
+* **Quêtes** : les habitants marqués ❗ proposent des missions (livraisons, objets à retrouver, lieux à visiter, voleur à rattraper, incendie à éteindre, planète à observer…). Suivi à droite, journal avec `J`, repères ❗/❓/💬 sur les habitants et points sur la minimap, progression sauvegardée dans le navigateur.
+* **Événements aléatoires** (toutes les 2 à 3 minutes, annoncés par un bandeau) : pluie d'étoiles filantes, lâcher de ballons à crever à la boule de neige, voleur de sacs en fuite, arc-en-ciel et son trésor, départ de feu, pluie de pièces, soucoupe volante.
+* **Télescope** de l'observatoire : on se place derrière l'oculaire (viseur circulaire, champ resserré, aide à la visée vers la planète la nuit) ; `E` ou une touche de déplacement pour quitter.
 * **Lieux visités** : chaque lieu découvert ajoute un badge sous l'horloge ; les points d'intérêt sont sur la minimap.
 * **Votre voiture** (garée sur l'îlot sud-ouest du rond-point) : `E` pour conduire.
 * **Pièces dorées** à trouver (21) ; avec 10 pièces, le maire offre un feu d'artifice.
@@ -54,6 +59,7 @@ ui/      hud (DOM), minimap
 world/   village (orchestration + boucle), layout (plan du village), environment (ciel, météo), terrain, buildings,
          traffic, npcs, creatures, player, plaza, park, farm, camp, center, props, streetprops, effects, game, track + circuit + race (circuit, chrono, course),
          cathedral, cinema, hotel, station (train), observatory, firestation, ferris…
+         interiors (+ rooms-shops, rooms-places, furniture : pièces meublées à la demande), quests, events (événements aléatoires)
 ```
 
 Le plan (rond-point, 4 bras, zones) est décrit dans `world/layout.ts` ; chaque module de `world/` construit une partie

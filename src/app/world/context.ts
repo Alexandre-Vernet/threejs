@@ -8,7 +8,10 @@ import { Creatures } from './creatures';
 import { Effects } from './effects';
 import { Environment } from './environment';
 import { LampField } from './lamps';
+import { Interiors } from './interiors';
 import { Rect } from './layout';
+import type { Quests } from './quests';
+import type { RandomEvents } from './events';
 
 export interface Interactable {
   /** position monde (référence vivante : les PNJ la mettent à jour en marchant) */
@@ -58,6 +61,15 @@ export interface PlayerLike {
   car?: { pos: T.Vector3; heading: number; speed: number; occupied: boolean; frozen: boolean; offTrack: boolean; place(x: number, z: number, heading: number): void };
   ride(obj: T.Object3D | null, offset?: T.Vector3): void;
   readonly isRiding: boolean;
+  /** repose les pieds au sol (entrée dans un bâtiment) */
+  stopFlying(): void;
+  /** Se place immobile derrière un instrument d'optique (télescope) : seul le regard bouge, E ou une touche de déplacement quitte. */
+  enterScope(pos: T.Vector3, yaw: number, pitch: number): void;
+  exitScope(): void;
+  readonly inScope: boolean;
+  /** direction (monde) vers laquelle regarde la caméra */
+  readonly yaw: number;
+  readonly pitch: number;
   readonly isSitting: boolean;
   /** direction du regard (horizontale) */
   forward(out?: T.Vector3): T.Vector3;
@@ -112,8 +124,19 @@ export interface Ctx {
   flushBirds?: (pos: T.Vector3) => void;
   /** obstacles partagés vus par les voitures (barrières de passage à niveau…) */
   obstacles: DynamicObstacle[];
+  /** intérieurs enterrables (boutiques, maisons, immeubles, bâtiments publics) */
+  interiors?: Interiors;
+  /** crée un habitant en cours de partie (pièces construites à la demande) */
+  spawnNpc?: (sp: NpcSpawn) => void;
+  quests?: Quests;
+  randomEvents?: RandomEvents;
   /** événements globaux */
   game: {
+    /** bus d'événements du jeu (quêtes, événements aléatoires) : 'coin', 'visit', 'talk', 'enter', 'item', 'bell', 'wish', 'planet'… */
+    emit: (event: string, arg?: unknown) => void;
+    on: (event: string, fn: (arg?: unknown) => void) => void;
+    /** lieux déjà visités */
+    visited: Set<string>;
     coins: number;
     coinsTotal: number;
     /** emplacements où des pièces seront posées (remplis par les modules) */

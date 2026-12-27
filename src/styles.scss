@@ -55,12 +55,37 @@ body {
       }
     }
 
-    .race {
+    .side {
       top: 128px;
       right: 10px;
+      width: 190px;
+    }
+
+    .race {
       min-width: 150px;
       padding: 6px 10px;
       font-size: 12px;
+    }
+
+    .quests {
+      padding: 6px 10px;
+      font-size: 11px;
+    }
+
+    .place {
+      top: 8px;
+      font-size: 13px;
+      padding: 3px 12px;
+    }
+
+    .banner {
+      top: 18%;
+      font-size: 15px;
+      padding: 8px 14px;
+
+      small {
+        font-size: 12px;
+      }
     }
 
     .countdown {

@@ -4,6 +4,10 @@ import { ARMS, L, armPoint } from './world/layout';
 import { buildCarPath } from './world/traffic';
 import { Track } from './world/track';
 import { fmtTime } from './world/circuit';
+import { archYaw } from './world/district';
+import { FENCE_GAPS } from './world/layout';
+import { QUESTS } from './world/quests';
+import { EVENTS } from './world/events';
 
 describe('Rng', () => {
   it('est déterministe pour une même graine', () => {
@@ -98,5 +102,78 @@ describe('Circuit', () => {
     const n = track.nearest(p.x, p.z);
     expect(n.dist).toBeLessThan(3.5);
     expect(fmtTime(83.456)).toBe('1:23.456');
+  });
+});
+
+describe('Arches de quartier', () => {
+  it('enjambent l\'avenue : leurs piliers sont de part et d\'autre de la chaussée, pas dans son axe', () => {
+    for (const arm of ARMS) {
+      const yaw = archYaw(arm);
+      // repère local de l'arche : x = piliers, z = enseignes ; rotation Y : x → (cos, -sin), z → (sin, cos)
+      const px = { x: Math.cos(yaw), z: -Math.sin(yaw) };
+      const pz = { x: Math.sin(yaw), z: Math.cos(yaw) };
+      // les piliers s'alignent sur la normale de l'avenue…
+      expect(Math.abs(px.x * arm.n.x + px.z * arm.n.z)).toBeCloseTo(1, 5);
+      // …et la poutre est perpendiculaire à la route (les enseignes regardent les voitures)
+      expect(Math.abs(pz.x * arm.d.x + pz.z * arm.d.z)).toBeCloseTo(1, 5);
+      const left = armPoint(arm, 200, 7.4), right = armPoint(arm, 200, -7.4);
+      expect(Math.abs((left.x - right.x) * arm.d.x + (left.z - right.z) * arm.d.z)).toBeLessThan(1e-6);
+    }
+  });
+});
+
+describe('Ouvertures de clôture', () => {
+  it('décrivent des tronçons valides le long des avenues', () => {
+    for (const g of FENCE_GAPS) {
+      expect(g.s1).toBeGreaterThan(g.s0);
+      expect(g.s1 - g.s0).toBeGreaterThanOrEqual(4); // une voiture passe
+      expect(['E', 'N', 'W', 'S']).toContain(g.arm);
+    }
+  });
+});
+
+describe('Quêtes', () => {
+  it('ont des identifiants uniques et des étapes cohérentes', () => {
+    const ids = QUESTS.map((q) => q.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const q of QUESTS) {
+      expect(q.steps.length).toBeGreaterThan(0);
+      expect(q.coins).toBeGreaterThan(0);
+      expect(q.offer.length).toBeGreaterThan(10);
+      if (q.after) expect(ids).toContain(q.after);
+      for (const s of q.steps) {
+        expect(s.text.length).toBeGreaterThan(3);
+        if (s.kind === 'items') expect(s.spots.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('ne donnent jamais deux quêtes disponibles au même habitant dans une chaîne circulaire', () => {
+    for (const q of QUESTS) {
+      const seen = new Set<string>([q.id]);
+      let cur = q;
+      while (cur.after) {
+        expect(seen.has(cur.after)).toBeFalse();
+        seen.add(cur.after);
+        cur = QUESTS.find((x) => x.id === cur.after)!;
+      }
+    }
+  });
+});
+
+describe('Événements aléatoires', () => {
+  it('ont des identifiants uniques et un poids positif', () => {
+    const ids = EVENTS.map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const e of EVENTS) {
+      expect(e.weight).toBeGreaterThan(0);
+      expect(e.title.length).toBeGreaterThan(3);
+    }
+  });
+
+  it('couvrent ce qu\'attendent les quêtes (événements déclenchés à l\'acceptation)', () => {
+    const ids = new Set(EVENTS.map((e) => e.id));
+    expect(ids.has('thief')).toBeTrue();
+    expect(ids.has('fire')).toBeTrue();
   });
 });

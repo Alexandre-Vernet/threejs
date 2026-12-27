@@ -47,6 +47,30 @@ export class Player implements PlayerLike {
   }
 
   private ridden: { obj: T.Object3D; offset: T.Vector3 } | null = null;
+  /** mode télescope : position fixe, regard libre ; on mémorise le regard d'avant pour le rendre à la sortie */
+  private scope: { yaw: number; pitch: number; grace: number } | null = null;
+
+  get inScope() {
+    return !!this.scope;
+  }
+
+  enterScope(pos: T.Vector3, yaw: number, pitch: number) {
+    this.scope = { yaw: this.yaw, pitch: this.pitch, grace: 0.35 };
+    this.sitting = null;
+    this.flying = false;
+    this.vel.set(0, 0, 0);
+    this.vy = 0;
+    this.pos.copy(pos);
+    this.yaw = yaw;
+    this.pitch = pitch;
+  }
+
+  exitScope() {
+    if (!this.scope) return;
+    this.yaw = this.scope.yaw;
+    this.pitch = this.scope.pitch;
+    this.scope = null;
+  }
 
   /** Embarque sur un objet mobile (nacelle de montgolfière) ; null pour descendre. */
   ride(obj: T.Object3D | null, offset = new T.Vector3()) {
@@ -55,6 +79,10 @@ export class Player implements PlayerLike {
     this.vy = 0;
     this.flying = false;
     if (obj) this.sitting = null;
+  }
+
+  stopFlying() {
+    this.flying = false;
   }
 
   teleportTo(x: number, y: number, z: number, yaw?: number) {
@@ -90,10 +118,31 @@ export class Player implements PlayerLike {
       this.pitch = clamp(this.pitch - input.mouseDY * sens, -1.45, 1.45);
     }
 
-    if (input.pressed('fly') && !this.inCar) {
+    if (input.pressed('fly') && !this.inCar && !ctx.interiors?.inside) {
       this.flying = !this.flying;
       this.vy = 0;
       ctx.hud.toast(this.flying ? '🕊️ Mode vol activé' : 'Mode vol désactivé');
+    }
+
+    if (this.scope) {
+      const s = this.scope;
+      s.grace -= dt;
+      // une touche de déplacement (nouvel appui) ou le joystick ramène à la réalité
+      const leave = s.grace <= 0 && (
+        input.pressed('forward') || input.pressed('backward') || input.pressed('left') || input.pressed('right') ||
+        input.pressed('jump') || input.pressed('crouch') || (input.analog && Math.hypot(input.axisX, input.axisY) > 0.6)
+      );
+      if (leave) this.exitScope();
+      else {
+        this.vel.set(0, 0, 0);
+        this.obstacle.x = this.pos.x;
+        this.obstacle.z = this.pos.z;
+        this.obstacle.radius = 0.5;
+        ctx.hud.setSpeed(null);
+        ctx.camera.position.set(this.pos.x, this.pos.y + EYE, this.pos.z);
+        ctx.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+        return;
+      }
     }
 
     if (this.ridden) {
@@ -181,9 +230,11 @@ export class Player implements PlayerLike {
 
     // Collisions (en 2 temps pour glisser le long des murs)
     ctx.colliders.resolve(this.pos, 0.42, this.pos.y);
-    const lim = L.mapLimit;
-    this.pos.x = clamp(this.pos.x, -lim, lim);
-    this.pos.z = clamp(this.pos.z, -lim, lim);
+    if (!ctx.interiors?.inside) {
+      const lim = L.mapLimit;
+      this.pos.x = clamp(this.pos.x, -lim, lim);
+      this.pos.z = clamp(this.pos.z, -lim, lim);
+    }
 
     // Vertical
     const ground = groundHeightAt(ctx, this.pos.x, this.pos.z);
@@ -271,6 +322,11 @@ export class Player implements PlayerLike {
     if (this.inCar) {
       ctx.hud.setPrompt('[E] Descendre de la voiture');
       if (input.pressed('interact')) this.exitCar();
+      return;
+    }
+    if (this.scope) {
+      ctx.hud.setPrompt(this.scope.grace > 0 ? null : '[E] Quitter le télescope');
+      if (input.pressed('interact') && this.scope.grace <= 0) this.exitScope();
       return;
     }
     const cam = ctx.camera;
