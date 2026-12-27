@@ -19,7 +19,9 @@ import {
   type WalletMessage,
   type Weather,
 } from '@rivecourt/shared';
+import type { Input } from '../core/input';
 import { Activities } from './activities';
+import { HomeSystem } from './homes';
 import { NetClient, REJECT_TEXT, defaultUrl, type NetStatus } from '../net/connection';
 import { loadMuted, loadProfile, muteKey, saveMuted, saveProfile, type Profile } from '../net/profile';
 import { OnlineUi } from '../ui/online';
@@ -64,13 +66,27 @@ export class Multiplayer {
   /** poches du joueur (copie de celles du serveur) */
   private inventory: ItemStack[] = [];
 
+  /** maisons des joueurs (écriteaux, intérieurs, décoration, courrier) */
+  readonly homes: HomeSystem;
+
   constructor(
     private ctx: Ctx,
     private player: Player,
     canvas: HTMLCanvasElement,
+    input: Input,
   ) {
     this.remote = new RemotePlayers(ctx);
     ctx.game.museum.owned = (item) => countItem(this.inventory, item);
+    this.homes = new HomeSystem(
+      ctx,
+      {
+        send: (m) => this.net.send(m),
+        online: () => this.net.online,
+        inventory: () => this.inventory,
+        menu: (build) => this.ui.openMenu(build),
+      },
+      input,
+    );
     this.remote.muted = (name) => this.muted.has(muteKey(name));
     this.ui = new OnlineUi(canvas);
     this.net = new NetClient(defaultUrl(), {
@@ -190,6 +206,8 @@ export class Multiplayer {
         this.ui.setCollection(msg.collection);
         this.ctx.quests?.syncDone(msg.questsDone);
         this.setExhibits(msg.museum);
+        this.homes.setSummaries(msg.homes, msg.myHome);
+        this.homes.setMailbox(msg.mailbox);
         this.ui.setRecoveryCode(this.profile.token);
         this.activities ??= new Activities(this.ctx, {
           send: (m) => this.net.send(m),
@@ -246,6 +264,18 @@ export class Multiplayer {
         break;
       case 'museum':
         this.onMuseum(msg.exhibits);
+        break;
+      case 'homes':
+        this.homes.setSummaries(msg.homes, this.homes.myPlot !== null && msg.homes.some((h) => h.plot === this.homes.myPlot) ? this.homes.myPlot : null);
+        break;
+      case 'home':
+        this.homes.setView(msg.view);
+        break;
+      case 'homeResult':
+        this.homes.onResult(msg);
+        break;
+      case 'mailbox':
+        this.homes.setMailbox(msg.mails);
         break;
       case 'fishing':
         this.activities?.onFishing(msg);
@@ -393,6 +423,7 @@ export class Multiplayer {
     this.inventory = m.inventory;
     this.ui.setWallet(m.money, m.inventory);
     this.ui.refreshMenu();
+    this.homes.onInventory();
     // don au musée : annonce dédiée
     const gift = m.rid !== undefined ? this.donations.get(m.rid) : undefined;
     if (gift !== undefined && m.rid !== undefined) {

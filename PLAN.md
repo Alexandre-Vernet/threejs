@@ -163,12 +163,14 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 > Phase 3 terminée : 63 emplacements partagés, 3 outils, 7 recettes, 32 vitrines au musée.
 
 ### Phase 4 — Maison et décoration
-- [ ] Parcelles, attribution et libération
-- [ ] Éditeur de meubles, catalogue, établi
-- [ ] Boîte aux lettres
-- [ ] Visite chez les amis, permissions
+- [x] Parcelles, attribution et libération : les 32 maisons du village sont les parcelles ; on emménage gratuitement dans une maison libre (une par joueur, kit de meubles offert), on la quitte quand on veut (les meubles reviennent dans les poches)
+- [x] Éditeur de meubles (mode décoration `F`, grille de 1 m, fantôme vert/rouge, rotation), catalogue de 14 meubles (antiquaire, fleuriste, quincaillerie) et établi (aquarium, lampe à lucioles, vase fleuri, vitrine à fossiles à partir des trouvailles)
+- [x] Boîte aux lettres devant chaque maison habitée : lettres de 140 caractères avec un cadeau optionnel, une lettre toutes les 30 s, 20 lettres au plus, mots interdits masqués
+- [x] Visite et permissions : maison ouverte, réservée à une liste de pseudos, ou fermée ; les visiteurs voient les changements en direct
 
 **Sortie :** je décore ma maison, un ami la visite et voit la même chose.
+
+> Reporté : le **jardinage** (semer, arroser, voir pousser) n'a pas de place dans cette version, car les parcelles sont des maisons du village sans jardin privé. Il pourrait venir avec des pots de plantes dans la maison. Les **échanges** et la **voiture partagée** restent en phase 5. Les profils inactifs ne libèrent pas encore leur maison (phase 6).
 
 ### Phase 5 — Vie sociale et événements
 - [ ] Amis, téléportation vers un ami, émotes

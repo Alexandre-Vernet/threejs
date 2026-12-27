@@ -141,7 +141,7 @@ export class RoomKit {
 
   /** obstacle (repère local de la pièce, axes alignés) */
   solid(x0: number, x1: number, z0: number, z1: number, top = 3) {
-    this.ctx.colliders.addBox(this.ox + Math.min(x0, x1), this.ox + Math.max(x0, x1), this.oz + Math.min(z0, z1), this.oz + Math.max(z0, z1), top);
+    return this.ctx.colliders.addBox(this.ox + Math.min(x0, x1), this.ox + Math.max(x0, x1), this.oz + Math.min(z0, z1), this.oz + Math.max(z0, z1), top);
   }
 
   /** obstacle centré en (x, z) de taille w × d, tourné de `rot` (multiples de 90° uniquement) */
@@ -181,6 +181,17 @@ interface Door {
   pos: T.Vector3;
   /** direction (unitaire, horizontale) qui s'éloigne de la porte vers l'extérieur */
   out: T.Vector3;
+  /** numéro de parcelle si c'est la porte d'une maison que l'on peut habiter */
+  plot?: number;
+}
+
+/** Branchement des maisons des joueurs sur les portes des maisons du village. */
+export interface HomeHook {
+  /** pièce à construire pour cette porte : la maison du joueur si elle est habitée, sinon la pièce d'origine */
+  roomKey(plot: number, base: string): string;
+  label(plot: number, base: string): string;
+  /** appelé avant d'entrer : `go()` entre quand le serveur a donné son accord */
+  gate(plot: number, go: () => void): void;
 }
 
 /**
@@ -197,6 +208,7 @@ export class Interiors {
   private fading = false;
   /** portes d'entrée enregistrées (lecture seule : sert aux tests et au débogage) */
   readonly doors: Door[] = [];
+  homeHook?: HomeHook;
 
   constructor(private ctx: Ctx) {
     ctx.updaters.push(() => this.update());
@@ -214,15 +226,20 @@ export class Interiors {
   }
 
   /** Place une porte d'entrée qui mène à la pièce `key`. `pos` : position des pieds devant la porte ; `out` : direction vers la rue. */
-  addDoor(key: string, pos: T.Vector3, out: T.Vector3, radius = 3.2) {
+  addDoor(key: string, pos: T.Vector3, out: T.Vector3, radius = 3.2, plot?: number) {
     const spec = this.specs.get(key);
     if (!spec) throw new Error(`Pièce inconnue : ${key}`);
-    const door: Door = { key, pos: pos.clone(), out: out.clone().setY(0).normalize() };
+    const door: Door = { key, pos: pos.clone(), out: out.clone().setY(0).normalize(), ...(plot !== undefined ? { plot } : {}) };
     this.doors.push(door);
     const open = () => this.isOpen(spec);
     this.ctx.interactables.push({
       pos: door.pos, radius,
-      label: () => (this.inside || this.fading ? null : open() ? `Entrer : ${spec.title}` : `${spec.title} — fermé (ouvre à ${spec.hours![0]} h)`),
+      label: () => {
+        if (this.inside || this.fading) return null;
+        if (!open()) return `${spec.title} — fermé (ouvre à ${spec.hours![0]} h)`;
+        const base = `Entrer : ${spec.title}`;
+        return plot !== undefined && this.homeHook ? this.homeHook.label(plot, base) : base;
+      },
       action: () => {
         if (this.fading || this.inside) return;
         if (!open()) {
@@ -230,7 +247,8 @@ export class Interiors {
           this.ctx.sfx.beep(200, 0.2);
           return;
         }
-        this.enter(door);
+        if (plot !== undefined && this.homeHook) this.homeHook.gate(plot, () => this.enter(door));
+        else this.enter(door);
       },
     });
   }
@@ -364,7 +382,8 @@ export class Interiors {
   // ---------- entrer / sortir ----------
   private enter(door: Door) {
     const ctx = this.ctx;
-    const room = this.ensure(door.key);
+    const key = door.plot !== undefined && this.homeHook ? this.homeHook.roomKey(door.plot, door.key) : door.key;
+    const room = this.ensure(key);
     this.fading = true;
     ctx.sfx.beep(520, 0.08);
     ctx.hud.fade(() => {

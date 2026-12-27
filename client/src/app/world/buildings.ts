@@ -328,7 +328,8 @@ export function buildStreets(ctx: Ctx) {
           const lateral = c.x * right.x + c.z * right.z + (HOUSE_DOOR_X[idx] ?? 0);
           const depth = bc.x * toRoad.x + bc.z * toRoad.z + front + 0.9;
           const doorPos = new T.Vector3(right.x * lateral + toRoad.x * depth, 0, right.z * lateral + toRoad.z * depth);
-          ctx.interiors!.addDoor(houseRooms[houseIndex++ % houseRooms.length], doorPos, new T.Vector3(toRoad.x, 0, toRoad.z), 3.6);
+          ctx.interiors!.addDoor(houseRooms[houseIndex % houseRooms.length], doorPos, new T.Vector3(toRoad.x, 0, toRoad.z), 3.6, houseIndex);
+          houseIndex++;
           gateT = (doorPos.x - c.x) * arm.d.x + (doorPos.z - c.z) * arm.d.z;
           if (rng.chance(0.5)) chimneys.push(new T.Vector3(c.x + rng.range(-3, 3), bb.max.y * 0.97, c.z + rng.range(-3, 3)));
         }

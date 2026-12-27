@@ -82,6 +82,13 @@ describe('placement', () => {
     assert.equal(checkPlacement([], 'sofa', DOOR_ZONE.x0 - 1, HOME_D - 1, 0), 'door');
   });
 
+  it('laisse la place de l’établi', () => {
+    assert.equal(checkPlacement([], 'chair', 0, 0, 0), 'reserved');
+    assert.equal(checkPlacement([], 'chair', 2, 0, 0), 'reserved');
+    assert.equal(checkPlacement([], 'chair', 3, 0, 0), null);
+    assert.equal(checkPlacement([], 'chair', 0, 1, 0), null);
+  });
+
   it('refuse deux meubles au même endroit', () => {
     const placed = [at(1, 'table', 4, 4)];
     assert.equal(checkPlacement(placed, 'chair', 4, 4, 0), 'overlap');

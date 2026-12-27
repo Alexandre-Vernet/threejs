@@ -20,6 +20,9 @@ export const DOOR_ZONE = {
   z1: HOME_D,
 } as const;
 
+/** Cases occupées par l'établi (coin nord-ouest de la pièce) : on n'y pose pas de meuble. */
+export const WORKBENCH_ZONE = { x0: 0, x1: 3, z0: 0, z1: 1 } as const;
+
 export type HomePerm = 'open' | 'friends' | 'closed';
 export const HOME_PERMS: readonly HomePerm[] = ['open', 'friends', 'closed'];
 
@@ -121,7 +124,7 @@ export function footprint(
   return rot % 2 === 0 ? { w: def.fw, d: def.fd } : { w: def.fd, d: def.fw };
 }
 
-export type PlaceError = 'unknown' | 'bounds' | 'door' | 'overlap' | 'rotation';
+export type PlaceError = 'unknown' | 'bounds' | 'door' | 'reserved' | 'overlap' | 'rotation';
 
 const overlaps = (
   a: { x: number; z: number; w: number; d: number },
@@ -157,6 +160,15 @@ export function checkPlacement(
     })
   )
     return 'door';
+  if (
+    overlaps(box, {
+      x: WORKBENCH_ZONE.x0,
+      z: WORKBENCH_ZONE.z0,
+      w: WORKBENCH_ZONE.x1 - WORKBENCH_ZONE.x0,
+      d: WORKBENCH_ZONE.z1 - WORKBENCH_ZONE.z0,
+    })
+  )
+    return 'reserved';
   for (const other of placed) {
     if (other.uid === ignoreUid) continue;
     const od = furnitureDef(other.id);

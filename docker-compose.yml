@@ -4,7 +4,6 @@ services:
     image: alexv31/threejs:app
     ports:
       - "3012:80"
-      - "3013:443"
 
   # Serveur multijoueur (WebSocket) : joint par nginx (service threejs-app) sur /ws, pas exposé directement
   threejs-server:

@@ -242,7 +242,7 @@ export class Village {
     });
     this.touch.listen();
     // mode en ligne : écran de connexion (?offline dans l'URL pour s'en passer)
-    this.multiplayer = new Multiplayer(ctx, this.player, this.canvas);
+    this.multiplayer = new Multiplayer(ctx, this.player, this.canvas, this.input);
     if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
@@ -380,13 +380,15 @@ export class Village {
       ctx.env.hour = (ctx.env.hour + 3) % 24;
       hud.toast(`🕒 ${ctx.env.clockText}`);
     }
-    if (input.pressed('weather') && online) commonTime();
+    if (input.pressed('weather') && this.multiplayer?.homes?.decorating) {
+      /* R fait tourner le meuble en mode décoration */
+    } else if (input.pressed('weather') && online) commonTime();
     else if (input.pressed('weather')) {
       const w = ctx.env.cycleWeather();
       hud.toast(`Météo : ${w === 'clear' ? 'dégagé' : w === 'rain' ? 'pluie' : 'neige'} ${WEATHER_ICON[w]}`);
     }
     if (input.pressed('horn') && !player.inCar) ctx.sfx.honk(player.pos);
-    if (input.clicked() && !player.inCar) {
+    if (input.clicked() && !player.inCar && !this.multiplayer?.homes?.decorating) {
       const dir = new T.Vector3();
       this.camera.getWorldDirection(dir);
       ctx.effects.throwBall(this.camera.position.clone().addScaledVector(dir, 0.6), dir);
