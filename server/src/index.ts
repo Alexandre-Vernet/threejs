@@ -2,17 +2,21 @@ import { createApp } from './app';
 import { loadConfig } from './config';
 
 const config = loadConfig();
-const server = createApp(config);
+const log = (line: string) => console.log(`[${new Date().toISOString()}] ${line}`);
+const app = createApp(config, log);
+const stop = app.start();
 
-server.listen(config.port, () => {
-  console.log(
-    `Serveur du village à l'écoute sur le port ${config.port} (${config.maxPlayers} joueurs max)`,
+app.server.listen(config.port, () => {
+  log(
+    `Serveur de Rivecourt à l'écoute sur le port ${config.port} (${config.maxPlayers} joueurs max)`,
   );
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
-    console.log(`${signal} reçu, arrêt du serveur`);
-    server.close(() => process.exit(0));
+    log(`${signal} reçu, arrêt du serveur`);
+    stop();
+    app.server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
   });
 }
