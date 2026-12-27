@@ -243,6 +243,7 @@ export class Village {
     this.touch.listen();
     // mode en ligne : écran de connexion (?offline dans l'URL pour s'en passer)
     this.multiplayer = new Multiplayer(ctx, this.player, this.canvas, this.input);
+    if (this.circuit && this.race) this.multiplayer.attachCircuit(this.circuit, this.race);
     if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;

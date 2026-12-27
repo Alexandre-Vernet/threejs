@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type { BallMessage } from '@rivecourt/shared';
 import { Assets } from '../core/assets';
 import { Sfx } from '../core/audio';
 import { Colliders } from '../core/colliders';
@@ -132,6 +133,13 @@ export interface Ctx {
   spawnNpc?: (sp: NpcSpawn) => void;
   quests?: Quests;
   randomEvents?: RandomEvents;
+  /** terrain de foot du parc : en ligne, le ballon est simulé par le serveur (`kick` : envoi d'une frappe) */
+  pitch?: {
+    setServer(kick: ((dx: number, dz: number, p: number) => void) | null): void;
+    apply(msg: BallMessage): void;
+  };
+  /** matériaux teintés selon la saison : sol et feuillage des arbres */
+  seasonal?: { ground?: T.MeshStandardMaterial; foliage: T.MeshStandardMaterial[] };
   /** événements globaux */
   game: {
     /** bus d'événements du jeu (quêtes, événements aléatoires) : 'coin', 'visit', 'talk', 'enter', 'item', 'bell', 'wish', 'planet'… */

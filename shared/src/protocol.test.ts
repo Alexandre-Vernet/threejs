@@ -128,4 +128,35 @@ describe('messages sociaux', () => {
     assert.equal(p({ t: 'fund', amount: 101 }), null);
     assert.equal(p({ t: 'fund', amount: 1.5 }), null);
   });
+
+  it('valide la voiture partagée', () => {
+    assert.deepEqual(p({ t: 'ride', op: 'board', id: 4 }), { t: 'ride', op: 'board', id: 4 });
+    assert.deepEqual(p({ t: 'ride', op: 'leave' }), { t: 'ride', op: 'leave' });
+    assert.deepEqual(p({ t: 'ride', op: 'eject', id: 2 }), { t: 'ride', op: 'eject', id: 2 });
+    assert.equal(p({ t: 'ride', op: 'board' }), null);
+    assert.equal(p({ t: 'ride', op: 'steal', id: 2 }), null);
+  });
+
+  it('accepte l’état « passager » dans les positions', () => {
+    assert.equal(p({ t: 'move', x: 1, y: 0, z: 2, yaw: 0, st: 'ride' })?.t, 'move');
+  });
+
+  it('valide les frappes dans le ballon', () => {
+    assert.deepEqual(p({ t: 'kick', dx: 0.6, dz: -0.8, p: 1 }), {
+      t: 'kick',
+      dx: 0.6,
+      dz: -0.8,
+      p: 1,
+    });
+    assert.equal(p({ t: 'kick', dx: 0, dz: 0, p: 1 }), null);
+    assert.equal(p({ t: 'kick', dx: 5, dz: 0, p: 1 }), null);
+    assert.equal(p({ t: 'kick', dx: 1, dz: 0, p: -0.5 }), null);
+    assert.equal(p({ t: 'kick', dx: 1, dz: 0, p: Number.NaN }), null);
+  });
+
+  it('valide les inscriptions à la course', () => {
+    assert.deepEqual(p({ t: 'race', op: 'join' }), { t: 'race', op: 'join' });
+    assert.deepEqual(p({ t: 'race', op: 'leave' }), { t: 'race', op: 'leave' });
+    assert.equal(p({ t: 'race', op: 'win' }), null);
+  });
 });

@@ -12,6 +12,8 @@ import type {
 import { HOME_D, HOME_PERMS, HOME_W, MAIL_MAX_LENGTH, MAX_ALLOWED, PLOT_COUNT } from './housing';
 import type { HomeError, HomePerm, HomeSummary, HomeView, MailInfo } from './housing';
 import type { ItemStack } from './items';
+import type { BallState, GoalSide, RaceView, RideError, RideView } from './minigames';
+import type { FestivalKind, FestivalScore, FestivalView, Season } from './seasons';
 
 /** Messages échangés entre le client (navigateur) et le serveur, en JSON sur WebSocket. */
 
@@ -28,6 +30,8 @@ export const PLAYER_STATES = [
   'jump',
   'fly',
   'car',
+  // passager d'une voiture : l'avatar est caché dans la voiture du conducteur
+  'ride',
 ] as const;
 export type PlayerState = (typeof PLAYER_STATES)[number];
 
@@ -278,6 +282,27 @@ export interface FundMessage {
   amount: number;
 }
 
+/** Voiture partagée : monter dans la voiture d'un joueur (`id` : son propriétaire), en descendre, ou faire descendre un passager (`id`). */
+export interface RideMessage {
+  t: 'ride';
+  op: 'board' | 'leave' | 'eject';
+  id?: number;
+}
+
+/** Frappe dans le ballon du terrain de foot : direction (normalisée par le serveur) et puissance (0 → 1). */
+export interface KickMessage {
+  t: 'kick';
+  dx: number;
+  dz: number;
+  p: number;
+}
+
+/** Course entre joueurs : s'inscrire à la tour de contrôle, ou abandonner. */
+export interface RaceMessage {
+  t: 'race';
+  op: 'join' | 'leave';
+}
+
 export type ClientMessage =
   | HelloMessage
   | MoveMessage
@@ -310,7 +335,10 @@ export type ClientMessage =
   | EmoteMessage
   | TradeMessage
   | TradeOfferMessage
-  | FundMessage;
+  | FundMessage
+  | RideMessage
+  | KickMessage
+  | RaceMessage;
 
 // ---------- serveur → client ----------
 
@@ -327,6 +355,7 @@ export interface WelcomeMessage {
   /** heures de jeu écoulées par seconde réelle */
   hps: number;
   weather: Weather;
+  season: Season;
   history: ChatEntry[];
   money: number;
   inventory: ItemStack[];
@@ -395,6 +424,7 @@ export interface TimeMessage {
   hour: number;
   hps: number;
   weather: Weather;
+  season: Season;
 }
 
 /** Une vitrine garnie du musée : l'objet exposé et le joueur qui l'a offert. */
@@ -533,6 +563,44 @@ export interface ProjectMessage {
   donor?: { name: string; amount: number };
 }
 
+/** Voiture partagée : la voiture où je suis (null : à pied) ; `event` explique un refus ou une descente forcée. */
+export interface RideStateMessage {
+  t: 'ride';
+  state: RideView | null;
+  event?: RideError;
+}
+
+/** État du ballon de foot (diffusé aux joueurs proches du terrain tant qu'il bouge, et à chaque but). */
+export interface BallMessage {
+  t: 'ball';
+  b: BallState;
+  /** buts marqués par les Bleus (ouest) et les Rouges (est) */
+  score: [number, number];
+  /** un but vient d'être marqué dans cette cage */
+  goal?: GoalSide;
+  /** pseudo du buteur */
+  by?: string;
+  /** fin de match : l'équipe gagnante */
+  win?: GoalSide;
+}
+
+/** Course entre joueurs : état (null : aucune course) ; `event` : annonce ponctuelle. */
+export interface RaceStateMessage {
+  t: 'race';
+  state: RaceView | null;
+  event?: 'open' | 'start' | 'cancelled' | 'finished' | 'full' | 'far' | 'busy' | 'car';
+}
+
+/** Fête du village : en cours (null : aucune), la prochaine, et le podium de celle qui vient de finir. */
+export interface FestivalMessage {
+  t: 'festival';
+  state: FestivalView | null;
+  next: { kind: FestivalKind; icon: string; title: string; in: number };
+  results?: { title: string; scores: FestivalScore[] };
+  /** la fête commence bientôt (annonce) */
+  soon?: boolean;
+}
+
 export interface NoticeMessage {
   t: 'notice';
   text: string;
@@ -567,6 +635,10 @@ export type ServerMessage =
   | EmoteBroadcast
   | TradeStateMessage
   | ProjectMessage
+  | RideStateMessage
+  | BallMessage
+  | RaceStateMessage
+  | FestivalMessage
   | NoticeMessage
   | PongMessage;
 
@@ -787,6 +859,26 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       const { amount } = data;
       if (!isInt(amount, 1, FUND_MAX)) return null;
       return { t: 'fund', amount };
+    }
+    case 'ride': {
+      const { op, id } = data;
+      if (op !== 'board' && op !== 'leave' && op !== 'eject') return null;
+      if (op === 'leave') return { t: 'ride', op };
+      if (!isInt(id, 1, 1_000_000_000)) return null;
+      return { t: 'ride', op, id };
+    }
+    case 'kick': {
+      const { dx, dz, p } = data;
+      const unit = (v: unknown): v is number =>
+        typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1.01;
+      if (!unit(dx) || !unit(dz) || !unit(p) || p < 0) return null;
+      if (Math.hypot(dx, dz) < 0.1) return null;
+      return { t: 'kick', dx, dz, p };
+    }
+    case 'race': {
+      const { op } = data;
+      if (op !== 'join' && op !== 'leave') return null;
+      return { t: 'race', op };
     }
     case 'ping': {
       const { n } = data;

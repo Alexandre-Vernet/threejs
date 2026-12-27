@@ -9,6 +9,7 @@ import {
   countItem,
   dayIndex,
   itemDef,
+  seasonOf,
   sellableIn,
   shopGood,
   shopOffers,
@@ -16,6 +17,7 @@ import {
   type ItemStack,
   type PlayerInfo,
   type PlayerState,
+  type Season,
   type ServerMessage,
   type WalletMessage,
   type Weather,
@@ -31,6 +33,12 @@ import type { Ctx } from './context';
 import type { Player } from './player';
 import { RemotePlayers } from './remote-players';
 import { SocialSystem } from './social';
+import { RideSystem } from './rides';
+import { NetRace } from './net-race';
+import { applySeason } from './seasons';
+import { FestivalUi } from '../ui/festival-ui';
+import type { Circuit } from './circuit';
+import type { Race } from './race';
 
 const SEND_INTERVAL = 1 / 12;
 /** même sans mouvement, on se manifeste de temps en temps (le serveur oublie les joueurs muets de ses instantanés) */
@@ -73,6 +81,12 @@ export class Multiplayer {
   readonly homes: HomeSystem;
   /** amis, émotes, échanges, projets du village */
   readonly social: SocialSystem;
+  /** voiture partagée (passagers) */
+  readonly rides: RideSystem;
+  /** course entre joueurs (branchée sur le circuit par `attachCircuit`) */
+  private netRace?: NetRace;
+  private festival: FestivalUi;
+  private season: Season = seasonOf(Date.now());
 
   constructor(
     private ctx: Ctx,
@@ -97,6 +111,19 @@ export class Multiplayer {
     this.remote.muted = (name) => this.muted.has(muteKey(name));
     this.social = new SocialSystem(ctx, player, { send: (m) => this.net.send(m), online: () => this.net.online, remote: this.remote });
     this.ui = new OnlineUi(canvas);
+    this.rides = new RideSystem(ctx, player, {
+      send: (m) => {
+        // le serveur vérifie la distance à la voiture : il doit connaître ma position exacte
+        this.sendPosition(true);
+        this.net.send(m);
+      },
+      online: () => this.net.online,
+      remote: this.remote,
+      menu: (build) => this.ui.openMenu(build),
+    });
+    this.festival = new FestivalUi(ctx.hud);
+    // saison du calendrier réel, même en jouant seul
+    applySeason(ctx, this.season);
     this.ui.onFriendRequest = (name) => this.social.requestFriend(name);
     this.ui.onTradeInvite = (id) => this.social.inviteTrade(id);
     this.net = new NetClient(defaultUrl(), {
@@ -116,6 +143,24 @@ export class Multiplayer {
       this.ctx.hud.toast(this.muted.has(key) ? `🔇 ${name} est masqué` : `🔈 ${name} n'est plus masqué`, 2000);
       this.refreshPlayers();
     };
+  }
+
+  /** Course entre joueurs : sur le circuit du village, à côté de la course solo. */
+  attachCircuit(circuit: Circuit, race: Race) {
+    this.netRace = new NetRace(this.ctx, this.player, circuit, race, {
+      send: (m) => {
+        this.sendPosition(true); // inscription : le serveur vérifie que je suis à la tour de contrôle
+        this.net.send(m);
+      },
+      online: () => this.net.online,
+    });
+  }
+
+  private setSeason(season: Season) {
+    this.festival.setSeason(season);
+    if (season === this.season) return;
+    this.season = season;
+    applySeason(this.ctx, season);
   }
 
   /** vrai quand on est connecté : le temps et la météo sont alors gérés par le serveur */
@@ -207,6 +252,10 @@ export class Multiplayer {
     this.roster = [];
     this.ui.enableChat(false);
     this.social.onLeave();
+    this.rides.onLeave();
+    this.netRace?.onLeave();
+    this.ctx.pitch?.setServer(null);
+    this.festival.clear();
   }
 
   private onMessage(msg: ServerMessage) {
@@ -233,6 +282,10 @@ export class Multiplayer {
         this.homes.setMailbox(msg.mailbox);
         this.ui.setRecoveryCode(this.profile.token);
         this.social.onWelcome(msg.id, msg.name, msg.friends, msg.project);
+        this.rides.onWelcome(msg.id);
+        this.netRace?.onWelcome(msg.id);
+        this.setSeason(msg.season);
+        this.ctx.pitch?.setServer((dx, dz, p) => this.net.send({ t: 'kick', dx: round2(dx), dz: round2(dz), p: round2(p) }));
         this.social.setWallet(msg.money, msg.inventory);
         this.activities ??= new Activities(this.ctx, {
           send: (m) => this.net.send(m),
@@ -283,6 +336,19 @@ export class Multiplayer {
         break;
       case 'time':
         this.syncTime(msg.hour, msg.hps, msg.weather, false);
+        this.setSeason(msg.season);
+        break;
+      case 'ride':
+        this.rides.onState(msg.state, msg.event);
+        break;
+      case 'ball':
+        this.ctx.pitch?.apply(msg);
+        break;
+      case 'race':
+        this.netRace?.onMessage(msg);
+        break;
+      case 'festival':
+        this.festival.onMessage(msg);
         break;
       case 'wallet':
         this.onWallet(msg);
@@ -592,6 +658,7 @@ export class Multiplayer {
 
   private stateOf(): PlayerState {
     const p = this.player;
+    if (this.rides.state) return 'ride';
     if (p.inCar) return 'car';
     if (p.flying) return 'fly';
     if (p.isSitting) return 'sit';
@@ -614,6 +681,12 @@ export class Multiplayer {
     this.acc += dt;
     if (this.acc < SEND_INTERVAL) return;
     this.acc = 0;
+    this.sendPosition();
+  }
+
+  /** Envoie ma position (si elle a changé, ou de temps en temps) ; `force` : tout de suite, avant une demande qui en dépend. */
+  private sendPosition(force = false) {
+    if (!this.net.online) return;
     const p = this.player;
     const yaw = round2(p.inCar && p.car ? p.car.heading : p.yaw);
     const x = round2(p.pos.x), y = round2(p.pos.y), z = round2(p.pos.z);
@@ -621,7 +694,7 @@ export class Multiplayer {
     const last = this.lastSent;
     const now = performance.now();
     const moved = Math.abs(x - last.x) + Math.abs(y - last.y) + Math.abs(z - last.z) > 0.02 || Math.abs(yaw - last.yaw) > 0.02 || st !== last.st;
-    if (!moved && now - last.at < KEEPALIVE_MS) return;
+    if (!force && !moved && now - last.at < KEEPALIVE_MS) return;
     this.lastSent = { x, y, z, yaw, st, at: now };
     this.net.send({ t: 'move', x, y, z, yaw, st });
   }

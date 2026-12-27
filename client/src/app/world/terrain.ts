@@ -85,6 +85,7 @@ export function buildTerrain(ctx: Ctx) {
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
+  (ctx.seasonal ??= { foliage: [] }).ground = ground.material as T.MeshStandardMaterial;
 
   // ---------- Routes ----------
   const asphalt = new T.MeshStandardMaterial({

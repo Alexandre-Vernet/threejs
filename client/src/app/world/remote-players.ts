@@ -27,6 +27,7 @@ const ANIM_FOR: Record<PlayerState, string> = {
   jump: 'jump',
   fly: 'jump',
   car: 'drive',
+  ride: 'sit',
 };
 
 interface Sample {
@@ -140,6 +141,8 @@ class RemotePlayer {
   /** obstacle pour la circulation : la voiture du joueur, garée ou en mouvement */
   readonly carObstacle: DynamicObstacle = { x: 1e6, z: 1e6, radius: 2.2 };
   private parked?: CarPose;
+  /** position actuelle de la voiture (au volant ou garée), pour les passagers */
+  pose?: CarPose;
   private bubble?: { sprite: T.Sprite; until: number; height: number };
   /** émote en cours : icône flottante au-dessus de la tête, et animation du personnage (sauf en voiture) */
   private emoteFx?: { sprite: T.Sprite; until: number };
@@ -195,6 +198,7 @@ class RemotePlayer {
   /** Place la voiture du joueur : à son volant, elle suit l'avatar ; sinon elle est garée là où il l'a laissée. */
   private placeCar(driving?: CarPose) {
     const pose = driving ?? this.parked;
+    this.pose = pose;
     if (!pose) {
       if (this.car) this.car.holder.visible = false;
       if (this.carBox) this.carBox.enabled = false;
@@ -276,9 +280,10 @@ class RemotePlayer {
     this.yaw = yaw;
     this.state = st;
     this.root.position.set(x, y, z);
-    // au volant, c'est la voiture qui fait obstacle (voir placeCar), pas le piéton
-    this.obstacle.x = st === 'car' ? 1e6 : x;
-    this.obstacle.z = st === 'car' ? 1e6 : z;
+    // au volant (ou passager), c'est la voiture qui fait obstacle (voir placeCar), pas le piéton
+    const seated = st === 'car' || st === 'ride';
+    this.obstacle.x = seated ? 1e6 : x;
+    this.obstacle.z = seated ? 1e6 : z;
     this.placeCar(st === 'car' ? { x, z, h: yaw } : undefined);
     this.applyState(st, yaw);
     this.mixer.update(dt);
@@ -302,10 +307,10 @@ class RemotePlayer {
   }
 
   private applyState(st: PlayerState, yaw: number) {
-    const inCar = st === 'car';
+    const inCar = st === 'car' || st === 'ride';
     if (inCar) {
-      // l'avatar disparaît dans la voiture (dessinée à part par placeCar)
-      this.tag.position.y = 2.6;
+      // l'avatar disparaît dans la voiture (dessinée à part par placeCar, ou celle du conducteur pour un passager)
+      this.tag.position.y = st === 'ride' ? 2.0 : 2.6;
       this.model.visible = false;
       this.root.rotation.y = 0;
     } else {
@@ -331,7 +336,7 @@ class RemotePlayer {
     sprite.scale.setScalar(0.7);
     this.root.add(sprite);
     this.emoteFx = { sprite, until: now + EMOTE_MS };
-    if (this.shownState !== 'car' && this.shownState !== 'sit') {
+    if (this.shownState !== 'car' && this.shownState !== 'ride' && this.shownState !== 'sit') {
       this.current = ''; // rejoue le geste même s'il était déjà en cours
       this.play(def.clip, 0.15);
     }
@@ -358,7 +363,7 @@ class RemotePlayer {
   /** Fin d'une émote : retour à l'animation de l'état courant. */
   private endEmote() {
     this.clearEmote();
-    if (this.shownState !== 'car') {
+    if (this.shownState !== 'car' && this.shownState !== 'ride') {
       this.current = '';
       this.play(ANIM_FOR[this.shownState]);
     }
@@ -490,6 +495,18 @@ export class RemotePlayers {
 
   nameOf(id: number) {
     return this.players.get(id)?.info.name;
+  }
+
+  /** Position actuelle de la voiture d'un joueur (au volant ou garée), s'il est présent. */
+  carPose(id: number): CarPose | undefined {
+    return this.players.get(id)?.pose;
+  }
+
+  /** Voitures des joueurs présents, avec leur propriétaire. */
+  cars(): { id: number; name: string; pose: CarPose }[] {
+    const out: { id: number; name: string; pose: CarPose }[] = [];
+    for (const [id, p] of this.players) if (p.pose) out.push({ id, name: p.info.name, pose: p.pose });
+    return out;
   }
 
   private update(dt: number) {

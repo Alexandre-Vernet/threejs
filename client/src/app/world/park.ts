@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { KIT } from '../core/assets';
 import { clamp, rand } from '../core/rng';
+import { BALL_RADIUS, FOOT_TEAMS, type BallState } from '@rivecourt/shared';
 import { Ctx } from './context';
 import { box, canvasTex, cyl, mat, sphere } from './kit';
 import { ZONES } from './layout';
@@ -341,7 +342,77 @@ function buildPitch(ctx: Ctx) {
   let celebrate = 0;
   const player = ctx.player;
   const fwd = new T.Vector3();
+
+  // ---------- en ligne : le serveur simule le ballon, le client l'affiche et envoie les frappes ----------
+  let kick: ((dx: number, dz: number, p: number) => void) | null = null;
+  /** dernier état reçu, extrapolé jusqu'au suivant */
+  let srv: BallState | null = null;
+  let srvAge = 0;
+  let kickCooldown = 0;
+  const score = (s: [number, number]) => `${FOOT_TEAMS.w} ${s[0]} – ${s[1]} ${FOOT_TEAMS.e}`;
+  const sendKick = (dx: number, dz: number, power: number) => {
+    if (!kick || kickCooldown > 0) return;
+    const len = Math.hypot(dx, dz) || 1;
+    kickCooldown = 0.25;
+    kick(dx / len, dz / len, clamp(power, 0, 1));
+    // prédiction : le ballon part tout de suite, le serveur corrige au message suivant
+    if (srv) {
+      const sp = 4 + 12 * clamp(power, 0, 1);
+      srv = { ...srv, x: ball.position.x, y: ball.position.y, z: ball.position.z, vx: (dx / len) * sp, vz: (dz / len) * sp, vy: Math.max(srv.vy, 1.2 + 4.3 * power) };
+      srvAge = 0;
+    }
+  };
+  ctx.pitch = {
+    setServer: (fn) => {
+      kick = fn;
+      srv = null;
+      if (!fn) {
+        ball.position.copy(start);
+        vel.set(0, 0, 0);
+      }
+    },
+    apply: (m) => {
+      if (!kick) return;
+      const first = !srv;
+      srv = m.b;
+      srvAge = 0;
+      if (first) ball.position.set(m.b.x, m.b.y, m.b.z);
+      if (m.goal) {
+        ctx.hud.toast(`⚽ BUUUUT${m.by ? ` de ${m.by}` : ''} ! ${score(m.score)}`, 3500);
+        ctx.sfx.melody([523, 659, 784, 1047, 784, 1047], 0.14);
+        ctx.effects.sparkleBurst(new T.Vector3(m.goal === 'w' ? cx - w / 2 : cx + w / 2, 1.5, cz), 0xffffff, 50);
+      }
+      if (m.win) ctx.hud.banner(`🏆 Victoire des ${FOOT_TEAMS[m.win]} !`, `Score final : ${score(m.score)} · nouveau match`, 5000);
+    },
+  };
+  const serverUpdate = (dt: number) => {
+    kickCooldown -= dt;
+    const p = ball.position;
+    // frappe en marchant dessus (ou en voiture)
+    const dx = p.x - player.pos.x, dz = p.z - player.pos.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < 0.85 * 0.85 && !player.inCar) sendKick(dx, dz, (Math.max(player.speed, 1.2) * 1.5 + 1.5) / 16);
+    else if (player.inCar && d2 < 3.2 * 3.2) sendKick(dx, dz, 1);
+    if (!srv) return;
+    // extrapolation de l'état du serveur (gravité, frottement au sol), puis lissage
+    srvAge += dt;
+    const s = srv;
+    let ty = s.y + s.vy * srvAge - 9 * srvAge * srvAge;
+    if (ty < BALL_RADIUS) ty = BALL_RADIUS;
+    const f = ty <= BALL_RADIUS ? Math.exp(-1.1 * srvAge) : 1;
+    const span = srvAge * (1 + f) / 2;
+    const tx = s.x + s.vx * span, tz = s.z + s.vz * span;
+    const k = 1 - Math.exp(-dt * 14);
+    const ox = p.x, oz = p.z;
+    p.x += (tx - p.x) * k;
+    p.y += (ty - p.y) * k;
+    p.z += (tz - p.z) * k;
+    ball.rotation.x += (p.z - oz) / 0.24;
+    ball.rotation.z -= (p.x - ox) / 0.24;
+  };
+
   ctx.updaters.push((dt) => {
+    if (kick) return serverUpdate(dt);
     const p = ball.position;
     // frappe en marchant dessus
     const dx = p.x - player.pos.x, dz = p.z - player.pos.z;
@@ -411,8 +482,9 @@ function buildPitch(ctx: Ctx) {
     label: () => 'Tirer dans le ballon',
     action: () => {
       player.forward(fwd);
-      vel.set(fwd.x * 16, 5.5, fwd.z * 16);
       ctx.sfx.thud();
+      if (kick) return sendKick(fwd.x, fwd.z, 1);
+      vel.set(fwd.x * 16, 5.5, fwd.z * 16);
     },
   });
   ctx.pavedAreas.push({ minX: cx - w / 2 - 1, maxX: cx + w / 2 + 1, minZ: cz - d / 2 - 1, maxZ: cz + d / 2 + 1 });

@@ -178,13 +178,18 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 - [x] **Émotes** (touche `G`, ou `1` à `5`) : saluer, approuver, refuser, se réjouir, envoyer un cœur ; geste du personnage et icône flottante, visibles des autres joueurs
 - [x] **Échanges entre joueurs** : objets et pièces des deux côtés, **double confirmation**, annulée dès qu'une offre change, conditions revérifiées à l'exécution (tout ou rien : objets toujours en poche, place suffisante, solde suffisant), joueurs à 12 m au plus ; les outils ne s'échangent pas
 - [x] **Projet communautaire** : le panneau de la place du marché finance deux projets l'un après l'autre grâce aux dons de tous (kiosque à musique 200 🪙, guirlandes lumineuses 300 🪙). Le kiosque s'élève poteau par poteau, les guirlandes s'allument segment par segment ; classement des plus généreux ; état conservé dans la base
-- [ ] Voiture partagée (conducteur et passagers) — **reportée** : elle demande que le serveur arbitre le volant, que les passagers suivent la voiture et que le conducteur soit synchronisé, soit un chantier à part
-- [ ] Saisons et événements du village — **non commencés**
-- [ ] Mini-jeux multijoueurs (course, foot) — **non commencés**
+- [x] **Voiture partagée** : jusqu'à 3 passagers montent dans la voiture d'un autre joueur (`E`), garée ou en mouvement. Le volant reste au propriétaire ; le serveur attribue les places et vérifie la distance. Le passager suit la voiture (regard libre), son avatar est caché dans la voiture chez les autres, et il descend à côté. Le conducteur peut faire descendre un passager (`X`) ; s'il quitte le village, tout le monde descend
+- [x] **Saisons** calées sur le calendrier réel : teinte du feuillage et de l'herbe (seuls les tons verts sont reteintés) et météo saisonnière tirée par le serveur (pas de neige au printemps ni en été)
+- [x] **Fêtes du village** toutes les 30 minutes, pour 10 minutes, annoncées 2 minutes avant : concours de pêche (classement, podium à 15/10/5 🪙) et fête de la cueillette au nom saisonnier (+1 🪙 par récolte, 10 au plus). Scores tenus par profil ; prix versés aussi aux joueurs partis entre-temps
+- [x] **Football** : ballon simulé par le serveur (rebonds, murs autour du terrain, buts, score Bleus–Rouges, match en 5 buts), frappes validées à 2,4 m, client qui extrapole puis lisse
+- [x] **Course entre joueurs** sur le circuit : inscriptions à la tour (30 s, 2 à 8 pilotes), grille, feux, 3 tours suivis par 16 points de contrôle à franchir dans l'ordre, classement en direct, podium récompensé (12/8/4 🪙), abandon possible ; la course solo s'efface pendant ce temps
 
 **Sortie :** une communauté de 5 à 10 personnes a des raisons de revenir chaque jour.
 
-> Phase 5 en grande partie faite : il reste la voiture partagée, les saisons et événements, et les mini-jeux. Limite assumée de la téléportation : elle ne fonctionne que dehors (les bâtiments sont construits loin de la carte).
+> Phase 5 terminée. Limites assumées :
+> - La téléportation ne fonctionne que dehors : les bâtiments sont construits loin de la carte.
+> - La progression de course se fonde sur les positions envoyées par le client. Un client modifié pourrait sauter d'un point de contrôle à l'autre, mais il doit les prendre tous, dans l'ordre, et ne gagne qu'une prime plafonnée.
+> - Le ballon ne connaît pas les obstacles du parc (seulement les murs autour du terrain).
 
 ### Phase 6 — Finition et ouverture
 - [ ] Outils d'administration et de modération complets

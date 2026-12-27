@@ -1,4 +1,4 @@
-import type { Weather } from '@rivecourt/shared';
+import { seasonOf, seasonalWeather, type Season, type Weather } from '@rivecourt/shared';
 
 /** Heures de jeu par seconde réelle : 24 h de jeu = 10 minutes (comme dans le jeu solo). */
 export const DEFAULT_HPS = 1 / 25;
@@ -38,13 +38,17 @@ export class WorldClock {
     return (this.startHour + elapsed * this.hps) % 24;
   }
 
-  /** À appeler régulièrement : change la météo de temps en temps. Renvoie `true` si elle a changé. */
+  /** Saison du calendrier réel : elle règle la météo (pas de neige en été…). */
+  get season(): Season {
+    return seasonOf(this.now());
+  }
+
+  /** À appeler régulièrement : change la météo de temps en temps, selon la saison. Renvoie `true` si elle a changé. */
   tick(): boolean {
     if (this.now() < this.nextWeatherAt) return false;
     this.nextWeatherAt = this.now() + this.nextDelay();
     const before = this.weather;
-    const r = this.random();
-    this.weather = r < 0.6 ? 'clear' : r < 0.85 ? 'rain' : 'snow';
+    this.weather = seasonalWeather(this.season, this.random());
     return this.weather !== before;
   }
 

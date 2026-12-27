@@ -33,6 +33,8 @@ type State = 'idle' | 'countdown' | 'racing' | 'finished';
 export class Race {
   state: State = 'idle';
   mode: 'race' | 'trial' = 'race';
+  /** vrai pendant une course entre joueurs : la course solo n'est pas proposée */
+  blocked: () => boolean = () => false;
   private racers: Racer[] = [];
   private player!: Racer;
   private lapStart = 0;
@@ -64,12 +66,12 @@ export class Race {
     const startPos = new T.Vector3(place.x, 0, place.z);
     ctx.interactables.push({
       pos: circuit.towerPos.clone(), radius: 9,
-      label: () => (this.state === 'idle' || this.state === 'finished' ? 'Lancer une course (5 tours, 5 adversaires)' : null),
+      label: () => (!this.blocked() && (this.state === 'idle' || this.state === 'finished') ? 'Lancer une course (5 tours, 5 adversaires)' : null),
       action: () => this.start('race'),
     });
     ctx.interactables.push({
       pos: startPos.clone().add(new T.Vector3(0, 0, 6)), radius: 11,
-      label: () => (this.state === 'idle' || this.state === 'finished' ? 'Contre-la-montre (tours illimités)' : null),
+      label: () => (!this.blocked() && (this.state === 'idle' || this.state === 'finished') ? 'Contre-la-montre (tours illimités)' : null),
       action: () => this.start('trial'),
     });
     ctx.interactables.push({
@@ -103,7 +105,7 @@ export class Race {
   start(mode: 'race' | 'trial') {
     const { ctx, circuit } = this;
     const car = ctx.player.car;
-    if (!car) return;
+    if (!car || this.blocked()) return;
     this.cleanup();
     this.mode = mode;
     const track = circuit.track;

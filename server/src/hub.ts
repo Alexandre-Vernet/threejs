@@ -6,7 +6,12 @@ import {
   MAX_QUEUE,
   MUSEUM_ITEMS,
   CAR_SLOTS,
+  FOOT_TEAMS,
+  FOOT_VIEW_RADIUS,
+  PITCH,
+  POSITION_RATE_HZ,
   PROTOCOL_VERSION,
+  itemDef,
   freeCarSlot,
   ROD_DURABILITY,
   dayIndex,
@@ -28,11 +33,14 @@ import {
   type FriendOp,
   type HomeError,
   type TradeError,
+  type RideError,
   type WalletMessage,
 } from '@rivecourt/shared';
 import * as activities from './activities';
 import { WorldClock } from './clock';
 import * as economy from './economy';
+import { Festivals } from './festivals';
+import { Football, Races, Rides, besideCar } from './minigames';
 import { Housing, type HomeResult } from './housing';
 import { containsBannedWord, maskBannedWords } from './profanity';
 import { TokenBucket } from './ratelimit';
@@ -105,6 +113,8 @@ interface Session {
   emoteBucket: TokenBucket;
   /** modifications d'une offre d'échange (le client les groupe, mais un script pourrait en envoyer des centaines) */
   offerBucket: TokenBucket;
+  /** frappes dans le ballon */
+  kickBucket: TokenBucket;
   /** voiture du joueur : où elle est garée (ou roule), et la place de parking qui lui a été attribuée */
   car?: CarPose;
   carSlot?: number;
@@ -152,6 +162,14 @@ export class Hub {
   private friends: Friends;
   private trades: Trades;
   private project: VillageProject;
+  private rides = new Rides();
+  private football: Football;
+  private races: Races;
+  private festivals: Festivals;
+  /** dernière vérification des fêtes et des courses, et dernier envoi du classement ou du ballon au repos */
+  private lastSlow = 0;
+  private lastRacePush = 0;
+  private lastBallIdle = 0;
   /** créations de profils récentes par adresse IP (anti-abus) */
   private creations = new Map<string, number[]>();
 
@@ -171,6 +189,9 @@ export class Hub {
     this.housing = new Housing(this.store, this.now, (a, b) => this.friends.areFriends(a, b));
     this.trades = new Trades(this.now);
     this.project = new VillageProject(this.store);
+    this.football = new Football(this.now);
+    this.races = new Races(this.now);
+    this.festivals = new Festivals(this.now, () => this.clock.season);
   }
 
   get online(): number {
@@ -200,6 +221,7 @@ export class Hub {
       socialBucket: new TokenBucket(6, 1 / 2, this.now),
       emoteBucket: new TokenBucket(2, 1 / 2, this.now),
       offerBucket: new TokenBucket(8, 2, this.now),
+      kickBucket: new TokenBucket(4, 5, this.now),
       lastChat: null,
       mutedUntil: 0,
     };
@@ -232,6 +254,9 @@ export class Hub {
         s.pos = { id: s.id, x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, st: msg.st as PlayerState };
         // en voiture, c'est la voiture qui roule : sa position est celle du joueur
         if (msg.st === 'car') s.car = { x: msg.x, z: msg.z, h: msg.yaw };
+        // un passager qui n'est plus assis (il a repris la main) quitte la voiture
+        if (msg.st !== 'ride' && this.rides.seatOf(s.id)) this.leaveRide(s, false);
+        if (this.races.move(s.id, msg.x, msg.z, msg.st === 'car')) this.lastRacePush = 0;
         return;
       case 'park': {
         if (!s.moveBucket.take()) return;
@@ -249,19 +274,23 @@ export class Hub {
         return this.wallet(s, economy.buy(s.profile!, msg.shop, msg.item), msg.rid);
       case 'sell':
         return this.wallet(s, economy.sell(s.profile!, msg.shop, dayIndex(this.now())), msg.rid);
-      case 'gather':
+      case 'gather': {
         if (!s.gatherBucket.take()) return;
-        return this.wallet(
-          s,
-          activities.gather(
-            this.actor(s),
-            this.spots,
-            msg.spot,
-            this.rng(),
-            this.clock.hour(),
-            this.clock.weather,
-          ),
+        const r = activities.gather(
+          this.actor(s),
+          this.spots,
+          msg.spot,
+          this.rng(),
+          this.clock.hour(),
+          this.clock.weather,
         );
+        // fête de la cueillette : une pièce de plus par récolte (plafonnée)
+        const bonus = r.ok ? this.festivals.harvested(s.profile!.tokenHash, s.name) : 0;
+        if (bonus) s.profile!.money += bonus;
+        this.wallet(s, r);
+        if (bonus) s.conn.send(this.festivals.message(s.profile!.tokenHash));
+        return;
+      }
       case 'cook': {
         if (!activities.nearCampfire(this.actor(s)))
           return this.wallet(s, { ok: false, error: 'far' }, msg.rid);
@@ -324,6 +353,12 @@ export class Hub {
         return this.onOffer(s, msg.items, msg.coins);
       case 'fund':
         return this.onFund(s, msg.amount);
+      case 'ride':
+        return this.onRide(s, msg.op, msg.id);
+      case 'kick':
+        return this.onKick(s, msg.dx, msg.dz, msg.p);
+      case 'race':
+        return this.onRace(s, msg.op);
       case 'fish':
         return this.onFish(s, msg.op);
       case 'chat':
@@ -436,6 +471,7 @@ export class Hub {
       hour: this.clock.hour(),
       hps: this.clock.hps,
       weather: this.clock.weather,
+      season: this.clock.season,
       history: this.history,
       money: s.profile!.money,
       inventory: s.profile!.inventory,
@@ -458,6 +494,10 @@ export class Hub {
     this.broadcast({ t: 'join', player: info }, s);
     this.broadcast({ t: 'car', car: { id: s.id, ...s.car } }, s);
     this.presenceChanged(s, 'arrive');
+    s.conn.send(this.festivals.message(s.profile!.tokenHash));
+    s.conn.send(this.ballMessage());
+    const race = this.races.view();
+    if (race) s.conn.send({ t: 'race', state: race });
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
   }
 
@@ -529,6 +569,7 @@ export class Hub {
       for (const byReporter of this.reports.values()) byReporter.delete(s.id);
       this.broadcast({ t: 'leave', id: s.id });
       this.endTrade(s.id, 'cancelled');
+      this.onLeaveMinigames(s);
       this.presenceChanged(s, 'leave');
       this.log(`- ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
       this.admitNext();
@@ -746,6 +787,8 @@ export class Hub {
       !!p.pos && Math.abs(p.pos.x) < 1000 && Math.abs(p.pos.z) < 1000 && p.viewing === undefined;
     if (!outdoors(f) || !outdoors(s))
       return this.friendResult(s, 'tp', { ok: false, error: 'far' });
+    if (this.races.isRacer(s.id)) return this.friendResult(s, 'tp', { ok: false, error: 'far' });
+    this.leaveRide(s, false);
     const fp = f.pos!;
     const x = fp.x + 1.6,
       z = fp.z + 1.6;
@@ -859,6 +902,234 @@ export class Hub {
     }
   }
 
+  // ---------- voiture partagée ----------
+
+  /** Envoie l'état de la voiture `car` à son conducteur et à ses passagers. */
+  private pushRide(car: number) {
+    const owner = this.players.get(car);
+    if (!owner) return;
+    const riders = this.rides.ridersOf(car);
+    const view = {
+      car,
+      driver: owner.name,
+      riders: riders.map((r) => ({
+        id: r.id,
+        seat: r.seat,
+        name: this.players.get(r.id)?.name ?? '?',
+      })),
+    };
+    owner.conn.send({ t: 'ride', state: riders.length ? view : null });
+    for (const r of riders) this.players.get(r.id)?.conn.send({ t: 'ride', state: view });
+  }
+
+  /** Le passager descend : il est déposé à côté de la voiture (sauf `teleport: false`, quand il a déjà bougé). */
+  private leaveRide(s: Session, teleport = true, event?: RideError) {
+    const seat = this.rides.seatOf(s.id);
+    const car = this.rides.leave(s.id);
+    if (car === undefined || !seat) return;
+    const owner = this.players.get(car);
+    const pose = owner?.car;
+    if (teleport && pose) {
+      const p = besideCar(pose, seat.seat);
+      s.pos = {
+        id: s.id,
+        x: p.x,
+        y: 0.14,
+        z: p.z,
+        yaw: pose.h + Math.PI,
+        st: 'idle' as PlayerState,
+      };
+      s.conn.send({ t: 'teleport', x: p.x, y: 0.14, z: p.z, yaw: pose.h + Math.PI });
+    }
+    s.conn.send({ t: 'ride', state: null, ...(event ? { event } : {}) });
+    if (owner) {
+      this.pushRide(car);
+      if (event !== 'driver-left') this.notice(owner, `🚗 ${s.name} descend de votre voiture.`);
+    }
+  }
+
+  private onRide(s: Session, op: 'board' | 'leave' | 'eject', id?: number) {
+    if (!s.socialBucket.take()) return this.notice(s, 'Doucement !');
+    if (op === 'leave') return this.leaveRide(s);
+    if (op === 'eject') {
+      const rider = id !== undefined ? this.players.get(id) : undefined;
+      if (!rider || this.rides.seatOf(rider.id)?.car !== s.id) return;
+      return this.leaveRide(rider, true, 'ejected');
+    }
+    const owner = id !== undefined ? this.players.get(id) : undefined;
+    if (!owner) return s.conn.send({ t: 'ride', state: null, event: 'unknown' });
+    if (this.races.isRacer(s.id) || this.rides.ridersOf(s.id).length)
+      return s.conn.send({ t: 'ride', state: null, event: 'busy' });
+    const r = this.rides.board(s.id, owner.id, s.pos, owner.car, s.pos?.st === 'car');
+    if (!r.ok) return s.conn.send({ t: 'ride', state: null, event: r.error });
+    this.notice(owner, `🚗 ${s.name} monte dans votre voiture.`);
+    this.pushRide(owner.id);
+  }
+
+  // ---------- mini-jeux : football, course ----------
+
+  private ballMessage(extra: Partial<ServerMessage & { t: 'ball' }> = {}): ServerMessage {
+    const b = this.football.ball;
+    const r = (v: number) => Math.round(v * 100) / 100;
+    return {
+      t: 'ball',
+      b: { x: r(b.x), y: r(b.y), z: r(b.z), vx: r(b.vx), vy: r(b.vy), vz: r(b.vz) },
+      score: [...this.football.score],
+      ...extra,
+    } as ServerMessage;
+  }
+
+  /** Joueurs assez proches du terrain de foot pour voir le ballon. */
+  private nearPitch(): Session[] {
+    return [...this.players.values()].filter(
+      (p) => p.pos && Math.hypot(p.pos.x - PITCH.cx, p.pos.z - PITCH.cz) <= FOOT_VIEW_RADIUS,
+    );
+  }
+
+  private onKick(s: Session, dx: number, dz: number, p: number) {
+    if (!s.kickBucket.take() || !s.pos) return;
+    if (this.football.kick(s.name, s.pos, dx, dz, p)) {
+      const msg = this.ballMessage();
+      for (const t of this.nearPitch()) t.conn.send(msg);
+    }
+  }
+
+  private raceNotice(text: string) {
+    this.broadcast({ t: 'notice', text });
+  }
+
+  private onRace(s: Session, op: 'join' | 'leave') {
+    if (!s.socialBucket.take()) return this.notice(s, 'Doucement !');
+    if (op === 'leave') {
+      if (!this.races.leave(s.id)) return;
+      s.conn.send({ t: 'race', state: null });
+      return this.pushRace();
+    }
+    if (this.rides.seatOf(s.id)) return s.conn.send({ t: 'race', state: null, event: 'busy' });
+    const wasOpen = this.races.phase !== null;
+    const err = this.races.join({
+      id: s.id,
+      name: s.name,
+      hash: s.profile!.tokenHash,
+      pos: s.pos,
+    });
+    if (err) return s.conn.send({ t: 'race', state: this.races.view(), event: err });
+    if (!wasOpen) {
+      this.log(`🏁 ${s.name} ouvre les inscriptions de la course`);
+      this.broadcast({ t: 'race', state: this.races.view(), event: 'open' });
+      this.raceNotice(
+        `🏁 ${s.name} lance une course sur le circuit : inscriptions à la tour de contrôle (30 s) !`,
+      );
+    } else this.pushRace();
+  }
+
+  /** Envoie l'état de la course à tous (les inscriptions et le podium intéressent tout le village). */
+  private pushRace(event?: 'start' | 'cancelled' | 'finished') {
+    const state = this.races.view();
+    this.broadcast({ t: 'race', state, ...(event ? { event } : {}) });
+  }
+
+  private broadcastFestival() {
+    for (const p of this.players.values())
+      p.conn.send(this.festivals.message(p.profile!.tokenHash));
+  }
+
+  /** Verse une récompense à un profil (en ligne ou non). */
+  private reward(hash: string, amount: number) {
+    const online = this.playerByHash(hash);
+    const profile = online?.profile ?? this.store.findByToken(hash);
+    if (!profile) return;
+    profile.money += amount;
+    if (online) this.wallet(online, { ok: true });
+    else this.store.save(profile);
+  }
+
+  private tickMinigames(now: number) {
+    // ballon : simulé à la fréquence des positions
+    const step = this.football.step(1 / POSITION_RATE_HZ);
+    if (step.moved || now - this.lastBallIdle > 2000) {
+      if (!step.moved) this.lastBallIdle = now;
+      const extra: Record<string, unknown> = {};
+      if (step.goal) {
+        extra['goal'] = step.goal;
+        if (step.by) extra['by'] = step.by;
+      }
+      if (step.win) extra['win'] = step.win;
+      const msg = this.ballMessage(extra);
+      for (const t of this.nearPitch()) t.conn.send(msg);
+      if (step.win) {
+        const [b, r] = this.football.score;
+        this.log(`⚽ match terminé : ${FOOT_TEAMS.w} ${b} - ${r} ${FOOT_TEAMS.e}`);
+      }
+    }
+
+    // course : classement deux fois par seconde aux pilotes
+    if (this.races.phase === 'racing' && now - this.lastRacePush > 500) {
+      this.lastRacePush = now;
+      const state = this.races.view();
+      for (const id of this.races.racerIds()) this.players.get(id)?.conn.send({ t: 'race', state });
+    }
+
+    if (now - this.lastSlow < 1000) return;
+    this.lastSlow = now;
+    const ev = this.races.update();
+    if (ev === 'cancelled') {
+      this.pushRace('cancelled');
+      this.raceNotice('🏁 Course annulée : il faut au moins deux pilotes.');
+    } else if (ev === 'start' || ev === 'go') this.pushRace(ev === 'start' ? 'start' : undefined);
+    else if (ev === 'finished') {
+      const prizes = this.races.prizes();
+      for (const p of prizes) this.reward(p.hash, p.prize);
+      this.pushRace('finished');
+      const winner = prizes[0];
+      if (winner) {
+        this.log(`🏁 course gagnée par ${winner.name}`);
+        this.raceNotice(`🏆 ${winner.name} remporte la course du circuit !`);
+      }
+    } else if (ev === 'closed') this.pushRace();
+
+    for (const e of this.festivals.update()) {
+      if (e.type === 'soon') {
+        const def = this.festivals.message('').next;
+        this.broadcast({ t: 'notice', text: `${def.icon} ${def.title} dans 2 minutes !` });
+        this.broadcastFestival();
+      } else if (e.type === 'start') {
+        this.log(`🎉 fête : ${e.slot.kind}`);
+        this.broadcastFestival();
+      } else {
+        for (const sc of e.result.scores) if (sc.prize) this.reward(sc.hash, sc.prize);
+        const scores = e.result.scores.slice(0, 5).map(({ name, score, prize }) => ({
+          name,
+          score,
+          ...(prize ? { prize } : {}),
+        }));
+        for (const p of this.players.values())
+          p.conn.send(
+            this.festivals.message(p.profile!.tokenHash, {
+              results: { title: e.result.title, scores },
+            }),
+          );
+      }
+    }
+  }
+
+  /** Le joueur quitte le village : il descend de voiture (ses passagers aussi) et abandonne la course. */
+  private onLeaveMinigames(s: Session) {
+    this.leaveRide(s, false);
+    const pose = s.car;
+    for (const id of this.rides.dropCar(s.id)) {
+      const rider = this.players.get(id);
+      if (!rider) continue;
+      if (pose) {
+        const p = besideCar(pose, 0);
+        rider.pos = { id, x: p.x, y: 0.14, z: p.z, yaw: pose.h, st: 'idle' as PlayerState };
+        rider.conn.send({ t: 'teleport', x: p.x, y: 0.14, z: p.z, yaw: pose.h });
+      }
+      rider.conn.send({ t: 'ride', state: null, event: 'driver-left' });
+    }
+    if (this.races.leave(s.id)) this.pushRace();
+  }
+
   private exhibitList() {
     return [...this.exhibits].map(([item, donor]) => ({ item, donor }));
   }
@@ -894,6 +1165,12 @@ export class Hub {
     const out = activities.reel(a, this.clock.hour(), this.clock.weather, this.rng);
     s.conn.send(out.message);
     if (out.result) this.wallet(s, out.result);
+    // concours de pêche : chaque poisson compte
+    const item = out.result?.ok ? out.result.item : undefined;
+    if (item && itemDef(item)?.category === 'fish') {
+      const score = this.festivals.fishCaught(s.profile!.tokenHash, s.name);
+      if (score !== undefined) this.broadcastFestival();
+    }
   }
 
   /** Enregistre le profil (argent, poches, dernière position en extérieur). */
@@ -935,6 +1212,7 @@ export class Hub {
     }
     const depleted = this.spots.changes();
     if (depleted) this.broadcast({ t: 'spots', depleted });
+    this.tickMinigames(now);
 
     const playing = [...this.players.values()].filter((p) => p.pos);
     for (const me of this.players.values()) {
@@ -963,6 +1241,7 @@ export class Hub {
       hour: this.clock.hour(),
       hps: this.clock.hps,
       weather: this.clock.weather,
+      season: this.clock.season,
     });
   }
 

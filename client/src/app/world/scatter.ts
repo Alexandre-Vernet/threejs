@@ -57,8 +57,23 @@ export function scatterTrees(ctx: Ctx) {
     place(x, z, false);
   }
 
-  ctx.scene.add(ctx.assets.instanced(KIT('tree-large'), large));
-  ctx.scene.add(ctx.assets.instanced(KIT('tree-small'), small));
+  // matériaux propres aux arbres (l'atlas du kit est partagé) : ils changent de teinte avec les saisons
+  const seasonal = (ctx.seasonal ??= { foliage: [] });
+  const own = new Map<T.Material, T.MeshStandardMaterial>();
+  for (const group of [ctx.assets.instanced(KIT('tree-large'), large), ctx.assets.instanced(KIT('tree-small'), small)]) {
+    group.traverse((o) => {
+      const m = o as T.Mesh;
+      if (!m.isMesh || Array.isArray(m.material)) return;
+      let copy = own.get(m.material);
+      if (!copy) {
+        copy = (m.material as T.MeshStandardMaterial).clone();
+        own.set(m.material, copy);
+        seasonal.foliage.push(copy);
+      }
+      m.material = copy;
+    });
+    ctx.scene.add(group);
+  }
 }
 
 /** Touffes d'herbe et fleurs sauvages : cassent l'uniformité du sol (instanciées par cases, masquées au loin). */

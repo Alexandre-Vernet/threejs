@@ -36,6 +36,7 @@ En ligne, le temps et la météo sont communs à tous (les touches `T` `Y` `R` s
 | `L` | liste d'amis : demandes, présence, **rejoindre un ami** (🚶), proposer un échange (🔄) |
 | `G` | émotes : saluer, approuver, refuser, se réjouir, envoyer un cœur (puis `1` à `5`, ou un clic) |
 | `F` | mode décoration (dans sa propre maison) : clic pour poser un meuble, `R` pour le tourner |
+| `X` | au volant avec des passagers : les faire descendre |
 
 ### Activités
 
@@ -53,9 +54,17 @@ En ligne, le village a une vraie boucle de jeu. Le serveur décide de tout (dél
 ### Vie sociale
 
 * **Votre voiture** : chaque joueur a la sienne, peinte d'une couleur propre à son pseudo. Elle est garée sur le parking public au sud-ouest du village à la première connexion, puis là où vous la laissez. Les autres la voient et la contournent.
+* **Voiture partagée** : près de la voiture d'un autre joueur (garée ou au volant), `E` pour monter comme passager (3 places). Vous suivez ses trajets en regardant librement autour de vous, et `E` vous fait descendre à côté de la voiture. Le conducteur est prévenu à chaque montée et peut faire descendre un passager (`X`) ; s'il quitte le village, ses passagers descendent.
 * **Amis** : demandez quelqu'un en ami par pseudo (`L`) ou depuis la liste des joueurs (`Tab`, 🤝). Quand l'autre accepte, vous voyez s'il est en ligne, vous pouvez le **rejoindre** d'un clic (si vous êtes tous les deux dehors) et il peut entrer chez vous si votre maison est réglée sur « amis ».
 * **Échanges** : 🔄 dans la liste des joueurs ou d'amis (à moins de 12 m). Chacun choisit des objets et des pièces ; modifier son offre annule les confirmations ; l'échange n'a lieu que si **les deux** confirment, et rien ne bouge si une poche est pleine ou si un objet a disparu.
 * **Projets du village** : le panneau à l'ouest de la place du marché (`E`) permet de donner des pièces. Quand le kiosque à musique (200 🪙), puis les guirlandes lumineuses (300 🪙), sont financés par tous, ils apparaissent sur la place pour tout le monde. Les dons sont définitifs et conservés avec le reste du village.
+
+### Saisons, fêtes et mini-jeux
+
+* **Saisons** : elles suivent le calendrier réel (hiver de décembre à février, etc.). Le feuillage et l'herbe changent de teinte (fleuri au printemps, doré en automne, givré en hiver) et la météo suit la saison : neige surtout en hiver, jamais au printemps ni en été.
+* **Fêtes du village** : toutes les 30 minutes (à l'heure pile et à la demie), pour 10 minutes, en alternance. Le **concours de pêche** classe les pêcheurs de l'étang et récompense le podium (15, 10 et 5 🪙). La **fête de la cueillette**, renommée selon la saison (fête des fleurs, des fruits, des récoltes, marché d'hiver), rapporte une pièce par récolte, jusqu'à 10 🪙. Un panneau en haut de l'écran donne le temps restant et le classement, et la fête est annoncée deux minutes avant.
+* **Football** : le ballon du terrain du parc est le même pour tous les joueurs (le serveur le simule). On frappe en marchant dessus, avec `E`, ou même en voiture. Les buts sont comptés (🔵 Bleus contre 🔴 Rouges) et un match se joue en 5 buts.
+* **Course entre joueurs** : à la tour de contrôle du circuit, `E` ouvre les inscriptions (30 s, de 2 à 8 pilotes). Chacun est placé sur la grille dans sa voiture, puis les feux s'allument et la course se joue en 3 tours. Une balise lumineuse montre le prochain point de contrôle, et le classement s'affiche en direct. Le podium gagne 12, 8 et 4 🪙. La course solo contre l'IA reste disponible quand aucune course entre joueurs n'est en cours.
 
 ### Votre maison
 
