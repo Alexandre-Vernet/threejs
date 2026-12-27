@@ -1,0 +1,203 @@
+# Bourgade — plan du projet
+
+Un village cosy multijoueur dans l'esprit d'Animal Crossing, construit sur le village Three.js + Angular existant.
+**Un seul village public**, persistant, où tous les joueurs se retrouvent.
+
+> Statut : plan uniquement, aucun développement lancé. Dernière mise à jour : 2026-12-27.
+
+## 1. Vision
+
+- On se connecte avec un pseudo, on arrive dans le village, on retrouve son inventaire, sa maison et ses amis.
+- Une boucle de jeu tranquille : pêcher, cueillir, cuisiner, vendre, décorer, aider les habitants, participer aux événements.
+- Les autres joueurs sont là en permanence : on se croise, on discute, on se visite, on joue ensemble.
+- Aucune pression : pas de combat, pas de classement obligatoire, pas de durée de session imposée.
+
+## 2. Point de départ
+
+Déjà en place : circulation, ~70 habitants animés, commerces, parc, ferme, camping, circuit de course, cathédrale, cinéma,
+hôtel, gare, observatoire, grande roue, cycle jour/nuit, météo, pièces et lieux visités, contrôles tactiles, LOD mobile.
+
+Le monde est généré de façon **déterministe** (`core/rng.ts`) : le serveur n'envoie pas la carte. Chaque client la
+reconstruit à l'identique ; le serveur ne synchronise que l'état dynamique.
+
+À noter avant de commencer (working tree au 2026-12-27) : `interiors.ts` n'est pas suivi par git, et `world/context.ts`
+importe `./quests` et `./events` qui n'existent pas encore. C'est le chantier de la phase 0.
+
+## 3. Décisions d'architecture
+
+| Sujet | Choix | Raison |
+| --- | --- | --- |
+| Serveur | Node + TypeScript + `ws`, dossier `server/` | Même langage que le client, déploiement Docker simple. |
+| Types partagés | Paquet `shared/` (messages, items, recettes) | Client et serveur ne divergent pas. |
+| Mouvement des joueurs | Le client est maître ; le serveur vérifie vitesse et limites | Fluide, suffisant pour un jeu cosy. |
+| Économie, inventaire, maisons | **Le serveur fait autorité** | Pas de triche, pas de perte de données. |
+| Synchronisation | Positions à 10–15 Hz, interpolées côté client | Rendu fluide, faible coût réseau. |
+| Horloge et météo | Pilotées par le serveur | Tout le monde voit la même nuit et la même neige. |
+| PNJ et circulation | Locaux à chaque client, non synchronisés ; seuls les PNJ de quête sont synchronisés | Évite le plus gros coût réseau. |
+| Interest management | Grille spatiale : un client ne reçoit que les joueurs proches | Indispensable avec un village public. |
+| Persistance | SQLite (`better-sqlite3`), PostgreSQL si besoin plus tard | Aucun service à gérer au départ. |
+| Comptes | **Pseudo uniquement**, pas de création de compte : un jeton aléatoire stocké dans le navigateur identifie le profil | Zéro friction pour rejoindre. |
+| Déploiement | Service serveur dans `docker-compose.yml`, `location /ws` dans `nginx.conf` (`Upgrade`/`Connection`), `wss://` via le HTTPS existant | Le nginx actuel ne gère pas les WebSockets. |
+| Capacité | **16 joueurs simultanés maximum**, file d'attente au-delà | Décision actée ; garde le réseau et le rendu simples. |
+| Langue | Français uniquement (textes en dur, pas de système d'i18n au départ) | Décision actée. |
+
+### Conséquences du choix « un seul village public »
+
+- **Modération dès la phase 1** : filtre de mots, mute, signalement, limites de débit (rate limiting) sur le chat et les actions.
+- **Capacité** : 16 joueurs simultanés maximum. Plafond de connexions et file d'attente au-delà. À 16 joueurs, l'interest management reste utile mais n'est pas critique : il sera simple (rayon de visibilité).
+- **Identité sans compte** : le profil est lié au jeton du navigateur. Si le jeton est perdu (vidage du navigateur, autre appareil), le profil est inaccessible. Prévoir un « code de récupération » affiché une fois, à noter, pour retrouver son profil ailleurs. Le pseudo est réservé tant que le profil est actif.
+- **Monde partagé et persistant** : l'état commun (projets communautaires, objets au sol, récoltes, événements) vit sur le serveur et survit aux redémarrages.
+- **Ressources partagées** : la ferme, les arbres fruitiers, les poissons et les fossiles se régénèrent avec le temps pour que tous les joueurs y trouvent leur compte (pas de « premier arrivé, seul servi »).
+- **Maisons** : une parcelle par joueur, avec permissions (ouverte, amis, fermée). Prévoir un quota de parcelles et une libération des parcelles inactives.
+- **Pseudonymes** : uniques, avec liste de mots interdits.
+- **Un seul fuseau de jeu** : saisons et événements sont les mêmes pour tous.
+
+## 4. Fonctionnalités
+
+### 4.1 Multijoueur
+- Présence des autres joueurs : nom, avatar interpolé, animations (marche, course, assis, conduite)
+- Chat par bulle au-dessus de la tête, avec historique et filtre de mots
+- Émotes (saluer, danser, rire, s'asseoir ensemble)
+- Boules de neige entre joueurs
+- Liste des joueurs connectés ; amis (visite chez un ami, téléportation vers lui)
+- Voiture partagée : un conducteur et jusqu'à trois passagers
+- Signalement, mute et blocage d'un joueur
+
+### 4.2 Avatar et personnalisation
+- Choix parmi les 12 modèles existants, plus couleurs, chapeaux et accessoires
+- Garde-robe : vêtements achetables et à débloquer
+- Écran de création du personnage à la première connexion
+
+### 4.3 Économie et inventaire
+- Poches de 20 emplacements, extensibles
+- Monnaie gérée par le serveur (remplace les pièces locales actuelles)
+- Achat et vente dans les commerces existants (boulangerie, épicerie, fleuriste…)
+- Banque : dépôt et petit intérêt
+- Marché à prix variables : un cours hebdomadaire de la betterave, commun à tous
+- Échanges entre joueurs, avec confirmation des deux côtés
+
+### 4.4 Activités quotidiennes
+- Pêche à l'étang (poissons selon l'heure, la météo et la saison)
+- Cueillette (champignons, fleurs, fruits), récolte à la ferme, jardinage
+- Fossiles à déterrer, insectes à attraper
+- Cuisine et boulangerie, avec recettes
+- Outils (canne, pelle, filet, arrosoir) avec durabilité
+- Livraisons en voiture entre commerces
+
+### 4.5 Maison et décoration
+- Une maison ou parcelle par joueur (réutilise `interiors.ts`)
+- Placement de meubles sur une grille (rotation, empilement), éditeur simple
+- Catalogue de meubles : boutiques, déblocages, établi
+- Visite chez les amis, avec permissions
+- Boîte aux lettres : courrier des PNJ et cadeaux entre joueurs
+
+### 4.6 Village vivant
+- Système de quêtes de PNJ (base `quests.ts`), avec des habitants qui se souviennent de toi
+- Événements aléatoires (`events.ts`) et saisonniers (Noël, feu d'artifice, fête de la récolte)
+- Calendrier et saisons (couleurs des arbres, neige, récoltes)
+- **Projet communautaire** : tout le monde contribue pour améliorer le village (pont, fontaine, kiosque)
+- Musée : exposition des poissons, insectes et fossiles trouvés, fichier de collection
+- Passeport : lieux visités (déjà là), succès et statistiques
+
+### 4.7 Mini-jeux
+- Course multijoueur sur le circuit existant, avec chrono et classement
+- Foot dans le parc, ballon synchronisé
+- Séances de cinéma partagées
+
+### 4.8 Outils et qualité
+- Sauvegarde automatique, reprise après coupure
+- Outils d'administration : mute, bannissement, annonces, commandes de test
+- Mobile : contrôles tactiles existants à adapter (inventaire, éditeur de maison)
+- Performance : LOD et batching actuels doivent tenir avec N joueurs affichés
+- Journalisation et métriques serveur (connexions, latence, erreurs)
+
+## 5. Feuille de route
+
+Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois la sortie atteinte.
+
+### Phase 0 — Base saine
+- [ ] Terminer ou isoler `interiors`, `quests` et `events` ; commit propre
+- [ ] Renommer le projet (`package.json`, README, titre de page, image Docker) — **en attente du choix du nom**, non bloquant
+- [ ] Découper le dépôt : `client/`, `server/`, `shared/` (workspaces npm)
+- [ ] Mettre en place lint, format et tests de base côté serveur
+
+**Sortie :** `npm start` fonctionne, l'arborescence est prête, un commit propre sert de point de départ.
+
+### Phase 1 — Présence en ligne
+- [ ] Serveur WebSocket minimal, connexion par pseudo, protocole de messages typé (`shared/`)
+- [ ] Joueurs distants affichés et interpolés (positions, animations)
+- [ ] Chat par bulle, avec filtre de mots, limites de débit, mute et signalement
+- [ ] Horloge et météo pilotées par le serveur
+- [ ] Interest management par grille spatiale
+- [ ] Plafond de 16 connexions avec file d'attente, reconnexion automatique du client
+- [ ] Proxy nginx pour `/ws` (`wss://` sur le HTTPS existant)
+
+**Sortie :** deux navigateurs se voient, se parlent et vivent la même heure ; un spam de messages est bloqué.
+
+### Phase 2 — Persistance et économie serveur
+- [ ] Base SQLite, jeton de session (sans compte), pseudonymes uniques, code de récupération du profil
+- [ ] Sauvegarde de la position et du profil
+- [ ] Inventaire et monnaie côté serveur
+- [ ] Achat et vente dans les commerces existants
+- [ ] Migration des pièces locales vers l'économie serveur
+
+**Sortie :** je me déconnecte, je reviens, je retrouve mes objets, mon argent et mon pseudo.
+
+### Phase 3 — Boucle de jeu
+- [ ] Outils et durabilité
+- [ ] Pêche, cueillette, récolte, cuisine
+- [ ] Régénération des ressources partagées
+- [ ] Quêtes de PNJ et marché à prix variables
+- [ ] Musée et premières collections
+
+**Sortie :** une session de 20 minutes est agréable, même seul, et les ressources ne se vident pas à plusieurs.
+
+### Phase 4 — Maison et décoration
+- [ ] Parcelles, attribution et libération
+- [ ] Éditeur de meubles, catalogue, établi
+- [ ] Boîte aux lettres
+- [ ] Visite chez les amis, permissions
+
+**Sortie :** je décore ma maison, un ami la visite et voit la même chose.
+
+### Phase 5 — Vie sociale et événements
+- [ ] Amis, téléportation vers un ami, émotes
+- [ ] Voiture partagée
+- [ ] Échanges entre joueurs
+- [ ] Projet communautaire, saisons, événements
+- [ ] Mini-jeux multijoueurs (course, foot)
+
+**Sortie :** une communauté de 5 à 10 personnes a des raisons de revenir chaque jour.
+
+### Phase 6 — Finition et ouverture
+- [ ] Outils d'administration et de modération complets
+- [ ] Optimisation (nombre de joueurs affichés, mobile)
+- [ ] Tutoriel, onboarding, musique et sons
+- [ ] Sauvegardes de la base, monitoring, plan de reprise
+- [ ] Test de charge à 16 joueurs, puis lien public
+
+**Sortie :** le lien public peut être partagé sans surveillance constante.
+
+## 6. Risques
+
+| Risque | Mitigation |
+| --- | --- |
+| Abus et contenu inapproprié dans un village public | Modération dès la phase 1, pseudonymes filtrés, signalement, bannissement |
+| Coût de bande passante avec beaucoup de joueurs | Interest management, fréquence de mise à jour adaptative, messages binaires si besoin |
+| Triche sur l'économie | Le serveur valide chaque action (achat, vente, récolte) |
+| Perte de données | Sauvegardes régulières de la base, transactions atomiques |
+| Ressources partagées épuisées | Régénération, quantités calculées selon le nombre de joueurs |
+| Monde qui diverge entre clients | Le monde reste déterministe ; tout état dynamique passe par le serveur |
+| Charge GPU/CPU avec beaucoup d'avatars | LOD sur les avatars distants, plafond d'avatars affichés |
+
+## 7. Questions ouvertes
+
+- **Nom définitif du projet** : à décider plus tard (proposé : **Bourgade** ; alternatives : Petit Bourg, Hameau Lumière, Tout-Doux, Clocheval). Le renommage de la phase 0 est repoussé tant que ce n'est pas tranché.
+
+### Décisions actées
+
+- Un seul village public
+- HTTPS déjà disponible, donc `wss://` possible
+- 16 joueurs simultanés maximum
+- Pas de compte : pseudo uniquement
+- Langue : français uniquement
