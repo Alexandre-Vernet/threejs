@@ -8,6 +8,7 @@ import {
   SHOP_GOODS,
   countItem,
   dayIndex,
+  decodeSnap,
   itemDef,
   seasonOf,
   sellableIn,
@@ -128,10 +129,14 @@ export class Multiplayer {
     this.ui.onTradeInvite = (id) => this.social.inviteTrade(id);
     this.net = new NetClient(defaultUrl(), {
       status: (s, d) => this.onStatus(s, d),
-      rejected: (reason) => this.onRejected(reason),
+      rejected: (reason, detail) => this.onRejected(reason, detail),
       message: (m) => this.onMessage(m),
     });
-    this.ui.onSend = (text) => this.net.send({ t: 'chat', text });
+    this.ui.onSend = (text) => {
+      this.net.send({ t: 'chat', text });
+      if (!text.startsWith('/')) this.ctx.game.emit('chat');
+    };
+    this.ui.onPockets = () => this.ctx.game.emit('pockets');
     this.ui.onReport = (id, name) => {
       this.net.send({ t: 'report', id, reason: 'signalé depuis la liste des joueurs' });
       this.ctx.hud.toast(`🚩 ${name} signalé`, 2500);
@@ -231,17 +236,19 @@ export class Multiplayer {
     this.updateOnlineText();
   }
 
-  private onRejected(reason: keyof typeof REJECT_TEXT) {
+  private onRejected(reason: keyof typeof REJECT_TEXT, detail?: string) {
+    // bannissement, expulsion : le serveur précise la durée et la raison
+    const text = (reason === 'banned' || reason === 'kicked') && detail ? `${REJECT_TEXT[reason]} ${detail}` : REJECT_TEXT[reason];
     if (!this.joined) {
       this.ui.setJoinBusy(false);
-      this.ui.setJoinMessage(REJECT_TEXT[reason], 'error');
+      this.ui.setJoinMessage(text, 'error');
       return;
     }
-    // refus après une reconnexion (pseudo pris entre-temps…) : retour à l'écran de connexion
+    // refus après une reconnexion (pseudo pris entre-temps…), expulsion : retour à l'écran de connexion
     this.leaveOnline();
-    this.ctx.hud.toast(REJECT_TEXT[reason], 4000);
+    this.ctx.hud.toast(text, 6000);
     this.showJoin();
-    this.ui.setJoinMessage(REJECT_TEXT[reason], 'error');
+    this.ui.setJoinMessage(text, 'error');
   }
 
   private leaveOnline() {
@@ -302,6 +309,7 @@ export class Multiplayer {
           for (const h of msg.history) if (!this.muted.has(muteKey(h.name))) this.ui.addChat({ name: h.name, text: h.text });
           this.ui.addChat({ name: '', text: `Bienvenue à Rivecourt, ${msg.name} ! Entrée : discuter · Tab : joueurs`, system: true });
           this.ctx.hud.toast(`🏡 Bienvenue, ${msg.name} !`, 3000);
+          this.ctx.game.emit('online');
           this.resolveStart?.('online');
           this.resolveStart = undefined;
         }
@@ -327,7 +335,7 @@ export class Multiplayer {
         break;
       }
       case 'snap':
-        this.remote.snapshot(msg.players);
+        this.remote.snapshot(decodeSnap(msg.p));
         break;
       case 'chat':
         if (msg.id !== this.selfId && this.muted.has(muteKey(msg.name))) break;

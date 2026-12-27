@@ -22,7 +22,7 @@ WORKDIR /app
 
 ENV NODE_ENV=production \
     PORT=3001 \
-    DB_PATH=/data/rivecourt.db
+    DB_PATH=/data/rivecourt.db     BACKUP_DIR=/data/backups
 
 COPY --from=build /app/server/dist/index.cjs ./index.cjs
 

@@ -192,11 +192,12 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 > - Le ballon ne connaît pas les obstacles du parc (seulement les murs autour du terrain).
 
 ### Phase 6 — Finition et ouverture
-- [ ] Outils d'administration et de modération complets
-- [ ] Optimisation (nombre de joueurs affichés, mobile)
-- [ ] Tutoriel, onboarding, musique et sons
-- [ ] Sauvegardes de la base, monitoring, plan de reprise
-- [ ] Test de charge à 16 joueurs, puis lien public
+- [x] **Administration et modération** : administrateurs désignés par leur code de récupération (`ADMIN_TOKENS`), commandes dans le chat (`/annonce`, `/muet`, `/expulse`, `/bannit` par profil et adresse, temporaire ou définitif, `/gracie`, `/signalements`, `/va`, `/donne`…). Bannissements et journal de modération conservés dans la base. Plafond de nouveaux profils par heure et par adresse ; maisons libérées après 60 jours d'absence (meubles rendus)
+- [x] **Optimisation** : positions envoyées sous forme compacte (protocole 5, trafic divisé par 3,4) ; avatars lointains animés moins souvent (15 puis 6 images/s au-delà de 35 et 80 m) et cachés au-delà de 150 m. Le mode mobile (résolution adaptative, ombres allégées) existait déjà
+- [x] **Premiers pas, musique et sons** : liste d'objectifs pour la première visite (marcher, parler, ramasser une pièce, entrer dans une boutique, dire bonjour, ouvrir ses poches), cochée au fil du jeu et rangée une fois terminée ; musique d'ambiance générée (plus calme la nuit, se tait quand la radio joue) ; `M` fait défiler son et musique, son seul, silence (réglage gardé)
+- [x] **Exploitation** : sauvegardes automatiques de la base (`VACUUM INTO`, rotation), `/health` enrichi (mémoire, retard de la boucle, dernière sauvegarde), `/admin/status` protégé par clé, guide d'exploitation et plan de reprise dans [docs/EXPLOITATION.md](docs/EXPLOITATION.md)
+- [x] **Test de charge** à 16 joueurs (`server/scripts/load-test.ts`) : 4,9 Ko/s par joueur, 0,6 Mbit/s au total, boucle stable, 70 Mo de mémoire
+- [ ] **Lien public** : déployer sur le serveur avec `ALLOWED_ORIGINS`, `TRUST_PROXY=1`, `ADMIN_TOKENS` et `ADMIN_KEY`, puis partager le lien
 
 **Sortie :** le lien public peut être partagé sans surveillance constante.
 

@@ -34,6 +34,7 @@ import { bakeStatic, freezeStatic, snapshotStatic } from './batch';
 import { Npcs } from './npcs';
 import { Interiors } from './interiors';
 import { Multiplayer } from './multiplayer';
+import { Guide } from '../ui/guide';
 import { Quests } from './quests';
 import { RandomEvents } from './events';
 import { Effects } from './effects';
@@ -242,6 +243,7 @@ export class Village {
     });
     this.touch.listen();
     // mode en ligne : écran de connexion (?offline dans l'URL pour s'en passer)
+    new Guide(ctx, () => this.player.pos);
     this.multiplayer = new Multiplayer(ctx, this.player, this.canvas, this.input);
     if (this.circuit && this.race) this.multiplayer.attachCircuit(this.circuit, this.race);
     if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
@@ -406,6 +408,8 @@ export class Village {
       ctx.game.emit('photo');
     }
     if (input.pressed('journal')) ctx.quests?.toggleJournal();
+    if (input.pressed('sound')) hud.toast(ctx.sfx.cycleSound(), 2000);
+    ctx.sfx.night = ctx.env.night;
     player.update(dt);
     this.multiplayer?.update(dt);
     ctx.sfx.listener.copy(this.camera.position);

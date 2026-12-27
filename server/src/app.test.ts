@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
-import { PROTOCOL_VERSION, parseServerMessage, type ServerMessage } from '@rivecourt/shared';
+import {
+  PROTOCOL_VERSION,
+  decodeSnap,
+  parseServerMessage,
+  type ServerMessage,
+} from '@rivecourt/shared';
 import { WebSocket } from 'ws';
 import { createApp, type App } from './app';
 import { loadConfig, type ServerConfig } from './config';
@@ -14,7 +19,27 @@ describe('configuration', () => {
       allowedOrigins: [],
       trustProxy: false,
       maxPerIp: 4,
+      adminTokens: [],
+      maxNewProfilesPerHour: 10,
+      inactiveDays: 60,
+      backupHours: 6,
+      backupKeep: 28,
     });
+  });
+
+  it('lit les réglages d’administration et de sauvegarde', () => {
+    const c = loadConfig({
+      ADMIN_TOKENS: 'code-admin-1, court, code-admin-2',
+      ADMIN_KEY: 'une-cle-tres-longue-123',
+      BACKUP_DIR: '/data/backups',
+      BACKUP_HOURS: '12',
+    });
+    assert.deepEqual(c.adminTokens, ['code-admin-1', 'code-admin-2']);
+    assert.equal(c.adminKey, 'une-cle-tres-longue-123');
+    assert.equal(c.backupDir, '/data/backups');
+    assert.equal(c.backupHours, 12);
+    assert.throws(() => loadConfig({ ADMIN_KEY: 'courte' }), /ADMIN_KEY/);
+    assert.throws(() => loadConfig({ INACTIVE_DAYS: '-3' }), /INACTIVE_DAYS/);
   });
 
   it('lit les origines autorisées et le proxy', () => {
@@ -106,11 +131,10 @@ describe('serveur HTTP + WebSocket', () => {
 
   before(async () => {
     const config: ServerConfig = {
+      ...loadConfig({}),
       port: 0,
-      maxPlayers: 16,
       allowedOrigins: ['https://rivecourt.test'],
-      trustProxy: false,
-      maxPerIp: 4,
+      adminKey: 'cle-de-supervision-de-test',
     };
     app = createApp(config);
     stop = app.start();
@@ -135,6 +159,23 @@ describe('serveur HTTP + WebSocket', () => {
     assert.equal(body.status, 'ok');
     assert.equal(body.maxPlayers, 16);
     assert.equal(body.online, 0);
+    const full = body as unknown as { uptime: number; tickLag: { avgMs: number } };
+    assert.equal(typeof full.uptime, 'number');
+    assert.equal(typeof full.tickLag.avgMs, 'number');
+  });
+
+  it('protège /admin/status par la clé d’administration', async () => {
+    assert.equal((await fetch(`${base}/admin/status`)).status, 401);
+    const bad = await fetch(`${base}/admin/status`, {
+      headers: { Authorization: 'Bearer mauvaise' },
+    });
+    assert.equal(bad.status, 401);
+    const ok = await fetch(`${base}/admin/status`, {
+      headers: { Authorization: 'Bearer cle-de-supervision-de-test' },
+    });
+    assert.equal(ok.status, 200);
+    const body = (await ok.json()) as { online: number; players: unknown[]; log: unknown[] };
+    assert.ok(Array.isArray(body.players) && Array.isArray(body.log));
   });
 
   it('répond 404 ailleurs', async () => {
@@ -169,8 +210,8 @@ describe('serveur HTTP + WebSocket', () => {
     a.send({ t: 'move', x: 0, y: 0, z: 0, yaw: 1, st: 'idle' });
     b.send({ t: 'move', x: 4, y: 0, z: 2, yaw: 0, st: 'walk' });
     const snap = await a.next('snap');
-    assert.equal(snap.players[0]?.id, wb.id);
-    assert.equal(snap.players[0]?.st, 'walk');
+    assert.equal(decodeSnap(snap.p)[0]?.id, wb.id);
+    assert.equal(decodeSnap(snap.p)[0]?.st, 'walk');
 
     a.send({ t: 'chat', text: 'Salut Bob !' });
     assert.equal((await b.next('chat')).text, 'Salut Bob !');

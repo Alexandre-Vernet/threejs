@@ -9,7 +9,7 @@
 export type Action =
   | 'forward' | 'backward' | 'left' | 'right'
   | 'jump' | 'down' | 'sprint' | 'crouch'
-  | 'photo' | 'journal' | 'radio' | 'interact' | 'horn' | 'fly' | 'time' | 'weather' | 'map' | 'help' | 'skipTime';
+  | 'photo' | 'journal' | 'radio' | 'interact' | 'horn' | 'fly' | 'time' | 'weather' | 'map' | 'help' | 'skipTime' | 'sound';
 
 const BINDINGS: Record<string, Action> = {
   KeyW: 'forward', ArrowUp: 'forward',
@@ -31,6 +31,7 @@ const BINDINGS: Record<string, Action> = {
   KeyP: 'photo',
   KeyJ: 'journal',
   KeyB: 'radio',
+  KeyM: 'sound',
 };
 
 /** Vrai si la cible de l'événement est un champ de saisie. */

@@ -87,6 +87,8 @@ export class OnlineUi {
 
   /** appelé quand l'utilisateur envoie un message, signale ou masque un joueur */
   onSend: (text: string) => void = () => undefined;
+  /** les poches viennent d'être ouvertes (guide des premiers pas) */
+  onPockets: () => void = () => undefined;
   onReport: (id: number, name: string) => void = () => undefined;
   onToggleMute: (name: string) => void = () => undefined;
   onFriendRequest: (name: string) => void = () => undefined;
@@ -332,6 +334,7 @@ export class OnlineUi {
     if (open === this.pocketsOpen) return;
     this.pocketsOpen = open;
     this.pockets.hidden = !open;
+    if (open) this.onPockets();
     if (open) {
       document.exitPointerLock?.();
       this.renderPockets();

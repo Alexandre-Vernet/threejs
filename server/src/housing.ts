@@ -59,6 +59,17 @@ export class Housing {
     return this.homes.get(plot);
   }
 
+  /** Toutes les maisons habitées. */
+  all(): HomeRecord[] {
+    return [...this.homes.values()];
+  }
+
+  /** Supprime une maison dont le propriétaire n'existe plus (profil effacé). */
+  drop(plot: number) {
+    this.homes.delete(plot);
+    this.store.deleteHome(plot);
+  }
+
   byOwner(ownerHash: string): HomeRecord | undefined {
     for (const h of this.homes.values()) if (h.ownerHash === ownerHash) return h;
     return undefined;

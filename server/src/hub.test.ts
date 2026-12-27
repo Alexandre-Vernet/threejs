@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import {
+  decodeSnap,
   CAR_SLOTS,
   POND,
   PROTOCOL_VERSION,
@@ -196,12 +197,12 @@ describe('positions', () => {
     hub.tick();
     const snapA = a.conn.last('snap')!;
     assert.deepEqual(
-      snapA.players.map((p) => p.id),
+      decodeSnap(snapA.p).map((p) => p.id),
       [2],
     );
-    assert.equal(snapA.players[0]?.x, 10);
+    assert.equal(decodeSnap(snapA.p)[0]?.x, 10);
     assert.deepEqual(
-      b.conn.last('snap')!.players.map((p) => p.id),
+      decodeSnap(b.conn.last('snap')!.p).map((p) => p.id),
       [1],
     );
   });
@@ -224,7 +225,7 @@ describe('positions', () => {
     hub.tick();
     b.send(move(3000, 0));
     hub.tick();
-    assert.deepEqual(a.conn.last('snap')!.players, []);
+    assert.deepEqual(decodeSnap(a.conn.last('snap')!.p), []);
     const count = a.conn.of('snap').length;
     hub.tick();
     assert.equal(a.conn.of('snap').length, count);
@@ -237,7 +238,7 @@ describe('positions', () => {
     for (let i = 0; i < 200; i++) a.send(move(i, 0)); // rafale sans temps qui passe
     hub.tick();
     // seuls les 30 premiers messages sont pris en compte (capacité du seau) : x vaut 29 au plus
-    assert.equal(b.conn.last('snap')!.players[0]?.x, 29);
+    assert.equal(decodeSnap(b.conn.last('snap')!.p)[0]?.x, 29);
   });
 });
 

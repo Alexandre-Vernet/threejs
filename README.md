@@ -77,7 +77,7 @@ En ligne, le village a une vraie boucle de jeu. Le serveur décide de tout (dél
 Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion.
 Le serveur fait foi pour l'argent (les récompenses de quêtes sont versées une seule fois par profil, au montant d'une table du serveur) : les dépenses, achats et récompenses sont vérifiés (solde jamais négatif, pièce dorée ramassable une seule fois, récompenses plafonnées par source et par heure).
 Le serveur filtre les mots interdits, limite le débit du chat, et réduit au silence 10 minutes un joueur signalé par 3 autres.
-Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` (origines WebSocket autorisées, séparées par des virgules), `TRUST_PROXY=1` (derrière nginx), `MAX_PER_IP` (4), `DB_PATH` (fichier SQLite des profils ; sans lui, les profils sont gardés en mémoire seulement).
+Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` (origines WebSocket autorisées, séparées par des virgules), `TRUST_PROXY=1` (derrière nginx), `MAX_PER_IP` (4), `DB_PATH` (fichier SQLite des profils ; sans lui, les profils sont gardés en mémoire seulement), `ADMIN_TOKENS` / `ADMIN_KEY` (modération), `BACKUP_DIR` (sauvegardes). La liste complète, la supervision, les sauvegardes, le plan de reprise et les commandes de modération sont dans [docs/EXPLOITATION.md](docs/EXPLOITATION.md). Test de charge : `npm run load-test -w server` (voir le même guide).
 
 ## Commandes
 
@@ -92,6 +92,7 @@ Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` 
 | `T` / `Y` / `R` | vitesse du temps / +3 h / météo (soleil → pluie → neige) |
 | `J` | journal de quêtes |
 | `N` / `I` | minimap / aide |
+| `M` | son et musique → son seul → silence |
 
 URL utiles : `?offline` (pas de connexion au serveur),  `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure), `?event=thief` (déclenche un événement : `stars`, `balloons`, `thief`, `rainbow`, `fire`, `coins`, `ufo`).
 

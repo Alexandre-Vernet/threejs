@@ -115,6 +115,7 @@ export class TouchControls {
       ['🗺️', 'Minimap', () => this.input.tapVirtual('map')],
       ['📯', 'Klaxon', () => this.input.tapVirtual('horn')],
       ['📻', 'Radio (voiture)', () => this.input.tapVirtual('radio')],
+      ['🎵', 'Son et musique', () => this.input.tapVirtual('sound')],
       ['❔', 'Aide', () => this.input.tapVirtual('help')],
       ['🛠️', 'Admin : +20 🪙', () => document.getElementById('admin')?.click()],
       ['⛶', 'Plein écran', () => this.fullscreen()],

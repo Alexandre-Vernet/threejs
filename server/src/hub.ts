@@ -15,6 +15,7 @@ import {
   freeCarSlot,
   ROD_DURABILITY,
   dayIndex,
+  encodeSnap,
   nicknameKey,
   normalizeNickname,
   parseClientMessage,
@@ -41,6 +42,7 @@ import { WorldClock } from './clock';
 import * as economy from './economy';
 import { Festivals } from './festivals';
 import { Football, Races, Rides, besideCar } from './minigames';
+import { ADMIN_HELP, Moderation, parseCommand, type AdminCommand } from './moderation';
 import { Housing, type HomeResult } from './housing';
 import { containsBannedWord, maskBannedWords } from './profanity';
 import { TokenBucket } from './ratelimit';
@@ -73,6 +75,8 @@ export interface HubOptions {
   rng?: () => number;
   /** objets donnés à un nouveau joueur (une canne à pêche par défaut) */
   starterKit?: ItemStack[];
+  /** empreintes (hashToken) des codes de récupération des administrateurs */
+  adminHashes?: string[];
 }
 
 /** Informations sur la connexion fournies par le transport. */
@@ -98,6 +102,10 @@ interface Session {
   ip: string;
   /** profil persistant du joueur (chargé ou créé à la connexion) */
   profile?: Profile;
+  /** administrateur (code de récupération listé dans ADMIN_TOKENS) */
+  admin: boolean;
+  /** dernière activité (message reçu autre que ping) */
+  lastActive: number;
   /** dernière position reçue (absente tant que le joueur n'a rien envoyé) */
   pos?: PlayerSnap;
   /** vrai si le dernier instantané envoyé contenait des joueurs (pour envoyer une liste vide une fois, puis se taire) */
@@ -170,6 +178,9 @@ export class Hub {
   private lastSlow = 0;
   private lastRacePush = 0;
   private lastBallIdle = 0;
+  private moderation: Moderation;
+  private readonly adminHashes: Set<string>;
+  private readonly startedAt: number;
   /** créations de profils récentes par adresse IP (anti-abus) */
   private creations = new Map<string, number[]>();
 
@@ -192,6 +203,9 @@ export class Hub {
     this.football = new Football(this.now);
     this.races = new Races(this.now);
     this.festivals = new Festivals(this.now, () => this.clock.season);
+    this.moderation = new Moderation(this.store, this.now);
+    this.adminHashes = new Set(opts.adminHashes ?? []);
+    this.startedAt = this.now();
   }
 
   get online(): number {
@@ -224,6 +238,8 @@ export class Hub {
       kickBucket: new TokenBucket(4, 5, this.now),
       lastChat: null,
       mutedUntil: 0,
+      admin: false,
+      lastActive: this.now(),
     };
     this.sessions.add(s);
     return {
@@ -244,6 +260,7 @@ export class Hub {
     }
     if (msg.t === 'ping') return s.conn.send({ t: 'pong', n: msg.n });
     if (s.phase !== 'playing') return; // en file d'attente ou pas encore présenté : on ignore
+    s.lastActive = this.now();
     this.onGameMessage(s, msg);
   }
 
@@ -390,8 +407,11 @@ export class Hub {
     }
 
     const avatar = msg.avatar < 0 || msg.avatar >= AVATAR_COUNT ? 0 : msg.avatar;
+    const ban = this.moderation.banOf(hashToken(msg.token), s.ip);
+    if (ban) return this.reject(s, 'banned', banText(ban.until, ban.reason));
     const profile = this.loadProfile(s, msg.token, name, key, avatar);
     if (!profile) return;
+    s.admin = this.adminHashes.has(profile.tokenHash);
     s.hello = msg;
     s.profile = profile;
     s.name = profile.name;
@@ -513,6 +533,8 @@ export class Hub {
       .slice(0, CHAT_MAX_LENGTH);
     if (!clean) return;
     if (!s.chatBucket.take()) return this.notice(s, 'Doucement ! Vous écrivez trop vite.');
+    const cmd = parseCommand(clean);
+    if (cmd) return this.onCommand(s, cmd);
     if (s.lastChat && s.lastChat.text === clean && now - s.lastChat.at < DUPLICATE_WINDOW_MS)
       return this.notice(s, 'Message déjà envoyé.');
     s.lastChat = { text: clean, at: now };
@@ -534,12 +556,24 @@ export class Hub {
       if (now - at > REPORT_WINDOW_MS) byReporter.delete(reporter);
     if (byReporter.has(s.id)) return this.notice(s, 'Vous avez déjà signalé ce joueur.');
     byReporter.set(s.id, now);
+    this.moderation.record({
+      by: s.name,
+      action: 'report',
+      target: target.name,
+      detail: reason.slice(0, 100),
+    });
     this.log(
       `! signalement : ${s.name} (#${s.id}) → ${target.name} (#${target.id}) : ${reason.slice(0, 100)}`,
     );
     this.notice(s, `Merci, ${target.name} a été signalé.`);
     if (byReporter.size >= REPORT_MUTE_THRESHOLD && now >= target.mutedUntil) {
       target.mutedUntil = now + MUTE_MS;
+      this.moderation.record({
+        by: 'automatique',
+        action: 'mute',
+        target: target.name,
+        detail: `${byReporter.size} signalements`,
+      });
       this.log(
         `! ${target.name} (#${target.id}) réduit au silence (${byReporter.size} signalements)`,
       );
@@ -548,6 +582,195 @@ export class Hub {
         'Plusieurs joueurs vous ont signalé : le chat est désactivé pour 10 minutes.',
       );
     }
+  }
+
+  // ---------- administration ----------
+
+  private findPlayer(name: string): Session | undefined {
+    const key = nicknameKey(normalizeNickname(name));
+    for (const p of this.players.values()) if (p.key === key) return p;
+    return undefined;
+  }
+
+  private onCommand(s: Session, c: AdminCommand) {
+    if (!s.admin) return this.notice(s, 'Les commandes « / » sont réservées à la modération.');
+    const say = (text: string) => this.notice(s, text);
+    const target = 'name' in c ? this.findPlayer(c.name) : undefined;
+    const offline = () => say(`Aucun joueur « ${'name' in c ? c.name : ''} » en ligne.`);
+    switch (c.cmd) {
+      case 'help':
+        return say(ADMIN_HELP.join(' · '));
+      case 'usage':
+        return say(`Utilisation : ${c.text}`);
+      case 'unknown':
+        return say(`Commande inconnue : /${c.word} (tapez /aide)`);
+      case 'who':
+        return say(
+          [...this.players.values()]
+            .map((p) => {
+              const idle = Math.round((this.now() - p.lastActive) / 60_000);
+              const at = p.pos ? `${Math.round(p.pos.x)},${Math.round(p.pos.z)}` : '?';
+              return `${p.name} #${p.id} (${p.ip}, ${at}${idle ? `, inactif ${idle} min` : ''})`;
+            })
+            .join(' · ') + (this.queue.length ? ` — file : ${this.queue.length}` : ''),
+        );
+      case 'announce':
+        this.moderation.record({ by: s.name, action: 'announce', detail: c.text });
+        this.log(`📢 annonce de ${s.name} : ${c.text}`);
+        return this.broadcast({ t: 'notice', text: `📢 ${c.text}` });
+      case 'mute':
+        if (!target) return offline();
+        target.mutedUntil = this.now() + c.minutes * 60_000;
+        this.moderation.record({
+          by: s.name,
+          action: 'mute',
+          target: target.name,
+          detail: `${c.minutes} min`,
+        });
+        this.notice(target, `La modération a désactivé votre chat pour ${c.minutes} minutes.`);
+        return say(`🔇 ${target.name} réduit au silence ${c.minutes} min.`);
+      case 'unmute':
+        if (!target) return offline();
+        target.mutedUntil = 0;
+        this.moderation.record({ by: s.name, action: 'unmute', target: target.name });
+        this.notice(target, 'Votre chat est de nouveau actif.');
+        return say(`🔈 ${target.name} peut de nouveau écrire.`);
+      case 'kick':
+        if (!target) return offline();
+        if (target === s) return say('Vous ne pouvez pas vous expulser vous-même.');
+        this.moderation.record({
+          by: s.name,
+          action: 'kick',
+          target: target.name,
+          detail: c.reason,
+        });
+        this.log(`! ${s.name} expulse ${target.name} : ${c.reason}`);
+        this.reject(target, 'kicked', `Raison : ${c.reason}.`);
+        return say(`👢 ${target.name} expulsé.`);
+      case 'ban': {
+        const profile =
+          target?.profile ?? this.store.findByName(nicknameKey(normalizeNickname(c.name)));
+        if (!profile) return say(`Aucun profil « ${c.name} ».`);
+        if (profile.tokenHash === s.profile!.tokenHash)
+          return say('Vous ne pouvez pas vous bannir vous-même.');
+        const until = c.hours > 0 ? this.now() + c.hours * 3_600_000 : 0;
+        this.moderation.ban({
+          hash: profile.tokenHash,
+          name: profile.name,
+          ...(target ? { ip: target.ip } : {}),
+          until,
+          reason: c.reason,
+          by: s.name,
+        });
+        this.log(`! ${s.name} bannit ${profile.name} (${c.hours || 'définitif'} h) : ${c.reason}`);
+        if (target) this.reject(target, 'banned', banText(until, c.reason));
+        return say(`⛔ ${profile.name} banni ${c.hours ? `${c.hours} h` : 'définitivement'}.`);
+      }
+      case 'unban':
+        return say(
+          this.moderation.unban((n) => nicknameKey(normalizeNickname(n)), c.name, s.name)
+            ? `✅ ${c.name} n'est plus banni.`
+            : `${c.name} n'était pas banni.`,
+        );
+      case 'bans': {
+        const list = this.moderation.banList();
+        return say(
+          list.length
+            ? list
+                .map(
+                  (b) =>
+                    `${b.name} (${b.until ? `jusqu'au ${new Date(b.until).toLocaleString('fr-FR')}` : 'définitif'}, ${b.reason})`,
+                )
+                .join(' · ')
+            : 'Aucun bannissement en cours.',
+        );
+      }
+      case 'reports': {
+        const list = this.moderation.log(10, 'report');
+        return say(
+          list.length
+            ? list.map((e) => `${e.by} → ${e.target} : ${e.detail ?? ''}`).join(' · ')
+            : 'Aucun signalement récent.',
+        );
+      }
+      case 'goto': {
+        if (!target?.pos) return offline();
+        const p = target.pos;
+        s.pos = {
+          id: s.id,
+          x: p.x + 1.5,
+          y: p.y,
+          z: p.z + 1.5,
+          yaw: p.yaw,
+          st: 'idle' as PlayerState,
+        };
+        return s.conn.send({ t: 'teleport', x: p.x + 1.5, y: p.y, z: p.z + 1.5, yaw: p.yaw });
+      }
+      case 'give': {
+        const profile =
+          target?.profile ?? this.store.findByName(nicknameKey(normalizeNickname(c.name)));
+        if (!profile) return say(`Aucun profil « ${c.name} ».`);
+        this.moderation.record({
+          by: s.name,
+          action: 'give',
+          target: profile.name,
+          detail: `${c.amount} pièces`,
+        });
+        this.reward(profile.tokenHash, c.amount);
+        if (target) this.notice(target, `🎁 La modération vous offre ${c.amount} 🪙.`);
+        return say(`🎁 ${c.amount} 🪙 versées à ${profile.name}.`);
+      }
+    }
+  }
+
+  /** État du serveur pour la supervision (route HTTP protégée `/admin/status`). */
+  status() {
+    const now = this.now();
+    const mem = process.memoryUsage();
+    return {
+      uptime: Math.round((now - this.startedAt) / 1000),
+      online: this.players.size,
+      queued: this.queue.length,
+      memoryMb: Math.round(mem.rss / 1_048_576),
+      heapMb: Math.round(mem.heapUsed / 1_048_576),
+      season: this.clock.season,
+      weather: this.clock.weather,
+      players: [...this.players.values()].map((p) => ({
+        id: p.id,
+        name: p.name,
+        ip: p.ip,
+        admin: p.admin,
+        idleSeconds: Math.round((now - p.lastActive) / 1000),
+        pos: p.pos ? { x: Math.round(p.pos.x), z: Math.round(p.pos.z), st: p.pos.st } : null,
+      })),
+      bans: this.moderation.banList(),
+      log: this.moderation.log(50),
+    };
+  }
+
+  /**
+   * Libère les maisons des joueurs absents depuis `days` jours (les meubles reviennent dans leurs poches).
+   * Renvoie le nombre de maisons libérées.
+   */
+  releaseInactiveHomes(days: number): number {
+    const limit = this.now() - days * 86_400_000;
+    let freed = 0;
+    for (const home of this.housing.all()) {
+      if (this.playerByHash(home.ownerHash)) continue;
+      const owner = this.store.findByToken(home.ownerHash);
+      if (owner && owner.lastSeen > limit) continue;
+      if (owner) {
+        const r = this.housing.release(owner);
+        if (!r.ok) continue; // poches pleines : la maison reste à lui
+        this.store.save(owner);
+      } else this.housing.drop(home.plot);
+      freed++;
+      this.log(
+        `🏠 maison n°${home.plot} libérée (${home.owner} absent depuis plus de ${days} jours)`,
+      );
+    }
+    if (freed) this.broadcastHomes();
+    return freed;
   }
 
   // ---------- fermeture ----------
@@ -1229,7 +1452,7 @@ export class Hub {
       }
       if (near.length === 0 && !me.sentPlayers) continue;
       me.sentPlayers = near.length > 0;
-      me.conn.send({ t: 'snap', players: near });
+      me.conn.send({ t: 'snap', p: encodeSnap(near) });
     }
   }
 
@@ -1263,4 +1486,12 @@ export class Hub {
   private info(s: Session): PlayerInfo {
     return { id: s.id, name: s.name, avatar: s.avatar };
   }
+}
+
+/** Texte affiché à un joueur banni : fin du bannissement et raison. */
+function banText(until: number, reason: string): string {
+  const end = until
+    ? `jusqu'au ${new Date(until).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' })}`
+    : 'définitivement';
+  return `Banni ${end}. Raison : ${reason}.`;
 }

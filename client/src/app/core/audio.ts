@@ -4,6 +4,8 @@ import * as T from 'three';
  * Sons du village : klaxon (mp3 du projet, enfin utilisé) + effets synthétisés avec WebAudio
  * (aucun fichier supplémentaire). Le volume dépend de la distance à l'écouteur.
  */
+const SOUND_KEY = 'rivecourt.sound';
+
 export class Sfx {
   private ctx?: AudioContext;
   private master?: GainNode;
@@ -13,6 +15,52 @@ export class Sfx {
   private noiseBuffer?: AudioBuffer;
   listener = new T.Vector3();
   muted = false;
+  /** musique d'ambiance (douce, générée) ; réglage gardé dans le navigateur avec le silence */
+  music = true;
+  /** 0 = jour, 1 = nuit : la musique ralentit et descend d'une octave */
+  night = 0;
+  private musicGain?: GainNode;
+  private musicTimer?: ReturnType<typeof setInterval>;
+  private musicStep = 0;
+
+  constructor() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SOUND_KEY) ?? 'null') as { muted?: boolean; music?: boolean } | null;
+      if (raw) {
+        this.muted = !!raw.muted;
+        this.music = raw.music !== false;
+      }
+    } catch {
+      /* réglage illisible : valeurs par défaut */
+    }
+  }
+
+  /** Fait défiler les réglages : son et musique → son seul → silence. Renvoie le libellé à afficher. */
+  cycleSound(): string {
+    if (this.muted) {
+      this.muted = false;
+      this.music = true;
+    } else if (this.music) this.music = false;
+    else this.muted = true;
+    try {
+      localStorage.setItem(SOUND_KEY, JSON.stringify({ muted: this.muted, music: this.music }));
+    } catch {
+      /* stockage indisponible (navigation privée) : le réglage vaut pour la session */
+    }
+    this.applySettings();
+    return this.muted ? '🔇 Son coupé' : this.music ? '🎵 Son et musique' : '🔈 Son sans musique';
+  }
+
+  private applySettings() {
+    if (!this.ctx || !this.master) return;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : 0.8, this.ctx.currentTime, 0.05);
+    const playing = this.music && !this.muted;
+    if (playing && !this.musicTimer) this.musicTimer = setInterval(() => this.musicTick(), 500);
+    if (!playing && this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = undefined;
+    }
+  }
 
   /** À appeler depuis un geste utilisateur (politique d'autoplay des navigateurs). */
   async init() {
@@ -26,8 +74,12 @@ export class Sfx {
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.8;
     this.master.connect(this.ctx.destination);
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0.55;
+    this.musicGain.connect(this.master);
     this.noiseBuffer = this.makeNoise(2);
     this.startAmbience();
+    this.applySettings();
     try {
       const res = await fetch('audio/tut-tut.mp3');
       this.honkBuffer = await this.ctx.decodeAudioData(await res.arrayBuffer());
@@ -80,7 +132,7 @@ export class Sfx {
 
   private tone(
     freq: number, dur: number, type: OscillatorType, gain: number,
-    opts: { slideTo?: number; delay?: number; pos?: T.Vector3; attack?: number } = {},
+    opts: { slideTo?: number; delay?: number; pos?: T.Vector3; attack?: number; out?: GainNode } = {},
   ) {
     if (!this.ctx || this.muted) return;
     const v = this.vol(opts.pos) * gain;
@@ -95,7 +147,7 @@ export class Sfx {
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(v, t0 + (opts.attack ?? 0.01));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(g).connect(this.master!);
+    osc.connect(g).connect(opts.out ?? this.master!);
     osc.start(t0);
     osc.stop(t0 + dur + 0.05);
   }
@@ -234,6 +286,35 @@ export class Sfx {
       this.tone(f / 2, step * 2.2, 'square', 0.07, { delay: i * step, pos, attack: 0.05 });
       this.tone(f * 1.5, step * 2, 'triangle', 0.05, { delay: i * step, pos, attack: 0.05 });
     });
+  }
+
+  /**
+   * Musique d'ambiance générée : nappes sur une suite d'accords (do, la mineur, fa, sol) et quelques notes de
+   * pentatonique semées au hasard. Elle se tait quand la radio de la voiture joue.
+   */
+  private musicTick() {
+    if (!this.ctx || this.muted || this.radioStation || this.ctx.state !== 'running') return;
+    const i = this.musicStep++;
+    const out = this.musicGain;
+    const octave = this.night > 0.5 ? 0.5 : 1;
+    const chords = [
+      [262, 330, 392],
+      [220, 262, 330],
+      [175, 220, 262],
+      [196, 247, 294],
+    ];
+    if (i % 16 === 0) {
+      const chord = chords[(i / 16) % chords.length]!;
+      for (const f of chord) this.tone(f * octave, 8.5, 'sine', 0.035, { attack: 2.5, out });
+      this.tone(chord[0]! * octave * 0.5, 8.5, 'triangle', 0.03, { attack: 2, out });
+    }
+    // la nuit, moins de notes : le village dort
+    if (Math.random() < (this.night > 0.5 ? 0.12 : 0.3)) {
+      const scale = [523, 587, 659, 784, 880, 1047];
+      const f = scale[Math.floor(Math.random() * scale.length)]! * octave;
+      this.tone(f, 1.6, 'triangle', 0.045, { attack: 0.04, out });
+      this.tone(f * 2, 0.8, 'sine', 0.012, { attack: 0.02, out });
+    }
   }
 
   beep(freq: number, dur = 0.2) {

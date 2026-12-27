@@ -15,6 +15,10 @@ services:
       TRUST_PROXY: "1"
       # Origines autorisées pour le WebSocket (recommandé en production), séparées par des virgules :
       # ALLOWED_ORIGINS: "https://votre-domaine.example"
+      # Modération : codes de récupération des administrateurs (commandes « / » dans le chat), séparés par des virgules
+      # ADMIN_TOKENS: "code-de-recuperation-de-l-admin"
+      # Supervision : clé de la route /admin/status (16 caractères minimum)
+      # ADMIN_KEY: "une-longue-cle-aleatoire"
 
 volumes:
   rivecourt-data:

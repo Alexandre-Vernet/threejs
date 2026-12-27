@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { encode, parseClientMessage, parseServerMessage } from './protocol';
+import { decodeSnap, encode, encodeSnap, parseClientMessage, parseServerMessage } from './protocol';
 
 const hello = { t: 'hello', v: 1, name: 'Alex', avatar: 3, token: 'abcdef123456' };
 
@@ -158,5 +158,20 @@ describe('messages sociaux', () => {
     assert.deepEqual(p({ t: 'race', op: 'join' }), { t: 'race', op: 'join' });
     assert.deepEqual(p({ t: 'race', op: 'leave' }), { t: 'race', op: 'leave' });
     assert.equal(p({ t: 'race', op: 'win' }), null);
+  });
+
+  it('encode les positions en format compact et les relit à l’identique (à 1 cm près)', () => {
+    const list = [
+      { id: 3, x: 61.234, y: 0.14, z: -48.111, yaw: 1.234, st: 'walk' as const },
+      { id: 9, x: -5, y: 2, z: 7, yaw: -3.1, st: 'ride' as const },
+    ];
+    const p = encodeSnap(list);
+    assert.equal(p.length, 12);
+    assert.deepEqual(decodeSnap(p), [
+      { id: 3, x: 61.23, y: 0.14, z: -48.11, yaw: 1.23, st: 'walk' },
+      { id: 9, x: -5, y: 2, z: 7, yaw: -3.1, st: 'ride' },
+    ]);
+    // nettement plus court que la liste d'objets
+    assert.ok(JSON.stringify(p).length < JSON.stringify(list).length / 2);
   });
 });

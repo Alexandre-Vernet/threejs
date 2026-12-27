@@ -28,6 +28,8 @@ export const REJECT_TEXT: Record<RejectReason, string> = {
   full: 'Le village est plein et la file d’attente aussi. Réessayez dans un moment.',
   'rate-limited': 'Trop de nouveaux profils ont été créés depuis votre connexion. Réessayez dans une heure.',
   protocol: 'Erreur de communication avec le serveur.',
+  banned: 'Vous avez été banni du village par la modération.',
+  kicked: 'Vous avez été expulsé du village par la modération.',
 };
 
 /** URL du WebSocket : même domaine que la page, chemin /ws (le proxy de nginx ou d'Angular fait suivre). */

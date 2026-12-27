@@ -66,6 +66,8 @@ export type RejectReason =
   | 'forbidden-nickname' // pseudo interdit (mots grossiers)
   | 'full' // village plein et file d'attente pleine
   | 'rate-limited' // trop de nouveaux profils créés depuis cette adresse
+  | 'banned' // profil ou adresse bannis par la modération (`detail` : fin et raison)
+  | 'kicked' // expulsé par la modération
   | 'protocol'; // message incompréhensible
 
 // ---------- client → serveur ----------
@@ -407,9 +409,37 @@ export interface LeaveMessage {
   id: number;
 }
 
+/**
+ * Positions des joueurs du voisinage, à 12 Hz : c'est l'essentiel du trafic. Format compact (voir `encodeSnap`) :
+ * six nombres par joueur à la suite, `[id, x, y, z, cap, état]`.
+ */
 export interface SnapMessage {
   t: 'snap';
-  players: PlayerSnap[];
+  p: number[];
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Positions → tableau plat de nombres (deux décimales suffisent : 1 cm, 0,01 rad). */
+export function encodeSnap(list: readonly PlayerSnap[]): number[] {
+  const out: number[] = [];
+  for (const s of list)
+    out.push(s.id, r2(s.x), r2(s.y), r2(s.z), r2(s.yaw), Math.max(0, PLAYER_STATES.indexOf(s.st)));
+  return out;
+}
+
+export function decodeSnap(p: readonly number[]): PlayerSnap[] {
+  const out: PlayerSnap[] = [];
+  for (let i = 0; i + 5 < p.length; i += 6)
+    out.push({
+      id: p[i]!,
+      x: p[i + 1]!,
+      y: p[i + 2]!,
+      z: p[i + 3]!,
+      yaw: p[i + 4]!,
+      st: PLAYER_STATES[p[i + 5]!] ?? 'idle',
+    });
+  return out;
 }
 
 export interface ChatBroadcast {

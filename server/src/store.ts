@@ -86,6 +86,8 @@ export interface ProfileStore {
   /** petit état global du village (projet communautaire…), en JSON */
   getState(key: string): string | undefined;
   setState(key: string, value: string): void;
+  /** Copie cohérente de la base dans `path` (SQLite seulement ; sans effet en mémoire). Renvoie `false` sans base. */
+  backup(path: string): boolean;
   close(): void;
 }
 
@@ -240,6 +242,10 @@ export class MemoryStore implements ProfileStore {
     if (this.exhibits.has(item)) return false;
     this.exhibits.set(item, donor);
     return true;
+  }
+
+  backup() {
+    return false;
   }
 
   close() {
@@ -610,6 +616,12 @@ export class SqliteStore implements ProfileStore {
       .prepare('INSERT OR IGNORE INTO museum (item, donor, donated_at) VALUES (?, ?, ?)')
       .run(item, donor, at);
     return Number(r.changes) > 0;
+  }
+
+  backup(path: string) {
+    // VACUUM INTO écrit une copie compacte et cohérente, même pendant que le serveur écrit
+    this.db.exec(`VACUUM INTO '${path.replace(/'/g, "''")}'`);
+    return true;
   }
 
   close() {

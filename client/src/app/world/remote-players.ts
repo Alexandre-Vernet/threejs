@@ -11,6 +11,10 @@ import { emojiTexture } from './emoji';
 const INTERP_DELAY_MS = 120;
 /** Sans nouvelle position depuis ce délai (ms), le joueur est considéré hors de portée et son avatar disparaît. */
 const STALE_MS = 1500;
+/** Niveau de détail : au-delà de ces distances (m), l'animation est mise à jour moins souvent, puis l'avatar caché. */
+const LOD_NEAR = 35;
+const LOD_MID = 80;
+const LOD_HIDE = 150;
 /** Un saut de position plus grand (m) entre deux échantillons est une téléportation (entrée d'un bâtiment…). */
 const TELEPORT_DIST = 25;
 /** hauteur de l'assise d'un banc, appliquée à l'avatar assis */
@@ -148,6 +152,8 @@ class RemotePlayer {
   private emoteFx?: { sprite: T.Sprite; until: number };
   /** dernier état affiché (animation, voiture) */
   private shownState: PlayerState = 'idle';
+  /** temps d'animation en attente (mise à jour espacée des avatars lointains) */
+  private animDt = 0;
   private lastSampleAt = 0;
   hidden = true;
   x = 0;
@@ -286,14 +292,21 @@ class RemotePlayer {
     this.obstacle.z = seated ? 1e6 : z;
     this.placeCar(st === 'car' ? { x, z, h: yaw } : undefined);
     this.applyState(st, yaw);
-    this.mixer.update(dt);
+    const d = Math.hypot(x - cam.x, y + 1.7 - cam.y, z - cam.z);
+    if (d > LOD_HIDE) this.model.visible = false;
+    // les avatars lointains s'animent à 15 puis 6 images par seconde : le squelette coûte cher, la différence ne se voit pas
+    this.animDt += dt;
+    const step = d < LOD_NEAR ? 0 : d < LOD_MID ? 1 / 15 : 1 / 6;
+    if (this.model.visible && this.animDt >= step) {
+      this.mixer.update(this.animDt);
+      this.animDt = 0;
+    }
     if (this.emoteFx) {
       if (now > this.emoteFx.until) this.endEmote();
       else this.emoteFollow(now);
     }
 
     // pseudo et bulle : s'estompent avec la distance
-    const d = Math.hypot(x - cam.x, y + 1.7 - cam.y, z - cam.z);
     const fade = Math.min(1, Math.max(0, (70 - d) / 25));
     (this.tag.material as T.SpriteMaterial).opacity = fade;
     this.tag.visible = fade > 0.02 && !this.ctx.hud.uiHidden;
