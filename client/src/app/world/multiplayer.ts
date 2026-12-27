@@ -183,6 +183,7 @@ export class Multiplayer {
         this.ui.setWallet(msg.money, msg.inventory);
         this.collection = new Set(msg.collection);
         this.ui.setCollection(msg.collection);
+        this.ctx.quests?.syncDone(msg.questsDone);
         this.ui.setRecoveryCode(this.profile.token);
         this.activities ??= new Activities(this.ctx, {
           send: (m) => this.net.send(m),

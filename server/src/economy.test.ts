@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { buy, collect, earn, spend } from './economy';
+import { QUEST_REWARDS } from '@rivecourt/shared';
+import { buy, claimQuest, collect, earn, spend } from './economy';
 import { newProfile, type Profile } from './store';
 
 let p: Profile;
@@ -26,9 +27,9 @@ describe('dépenses', () => {
 
 describe('récompenses', () => {
   it('accepte une source connue dans la limite de son plafond', () => {
-    assert.deepEqual(earn(p, 'quest:facteur', 5, 1000), { ok: true });
+    assert.deepEqual(earn(p, 'event:pluie', 5, 1000), { ok: true });
     assert.equal(p.money, 5);
-    assert.equal(earn(p, 'quest:autre', 21, 1000).ok, false);
+    assert.equal(earn(p, 'event:autre', 6, 1000).ok, false);
   });
 
   it('refuse une source inconnue', () => {
@@ -46,14 +47,50 @@ describe('récompenses', () => {
   it('plafonne les gains par heure glissante', () => {
     let now = 0;
     let total = 0;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 30; i++) {
       now += 1000;
-      if (earn(p, `quest:q${i}`, 20, now).ok) total += 20;
+      if (earn(p, `event:e${i}`, 5, now).ok) total += 5;
     }
     assert.equal(total, 120);
-    assert.deepEqual(earn(p, 'quest:encore', 1, now), { ok: false, error: 'limit' });
+    assert.deepEqual(earn(p, 'event:encore', 1, now), { ok: false, error: 'limit' });
     // une heure plus tard, c'est de nouveau possible
-    assert.equal(earn(p, 'quest:plus-tard', 1, now + 3600_000 + 1).ok, true);
+    assert.equal(earn(p, 'event:plus-tard', 1, now + 3600_000 + 1).ok, true);
+  });
+});
+
+describe('quêtes', () => {
+  it('verse la récompense de la table, une seule fois par profil', () => {
+    assert.deepEqual(earn(p, 'quest:pompier', 4, 0), { ok: true });
+    assert.equal(p.money, 4);
+    assert.deepEqual(p.questsDone, ['pompier']);
+    assert.deepEqual(earn(p, 'quest:pompier', 4, 10_000_000), { ok: false, error: 'duplicate' });
+    assert.equal(p.money, 4);
+  });
+
+  it('refuse un montant différent de la table et une quête inconnue', () => {
+    assert.deepEqual(earn(p, 'quest:pompier', 20, 0), { ok: false, error: 'unknown' });
+    assert.deepEqual(earn(p, 'quest:pompier', 1, 0), { ok: false, error: 'unknown' });
+    assert.deepEqual(earn(p, 'quest:inventee', 2, 0), { ok: false, error: 'unknown' });
+    assert.equal(p.money, 0);
+    assert.deepEqual(p.questsDone, []);
+  });
+
+  it('les quêtes ne comptent pas dans le plafond horaire des autres gains', () => {
+    for (const id of ['croissants', 'ordonnance', 'bouquet', 'gertrude'])
+      assert.equal(claimQuest(p, id).ok, true);
+    assert.equal(earn(p, 'event:x', 5, 0).ok, true);
+  });
+
+  it('le total de toutes les quêtes est borné', () => {
+    let total = 0;
+    for (const [id, reward] of Object.entries(QUEST_REWARDS)) {
+      assert.equal(claimQuest(p, id).ok, true);
+      total += reward;
+    }
+    assert.equal(p.money, total);
+    // une fois toutes terminées, plus rien à gagner de ce côté
+    for (const id of Object.keys(QUEST_REWARDS)) assert.equal(claimQuest(p, id).ok, false);
+    assert.ok(total <= 60);
   });
 });
 

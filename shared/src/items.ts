@@ -333,7 +333,6 @@ export interface EarnRule {
 
 /** Règles par type de source (début de l'identifiant, avant « : »). */
 export const EARN_RULES: Readonly<Record<string, EarnRule>> = {
-  quest: { cooldown: 0, max: 20 },
   event: { cooldown: 0, max: 5 },
   race: { cooldown: 45, max: 12 },
   npc: { cooldown: 24 * 3600, max: 1 },

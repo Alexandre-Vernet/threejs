@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { QUEST_REWARDS } from '@rivecourt/shared';
 import { QuestView } from '../ui/hud';
 import { Ctx, MinimapDot } from './context';
 import { NpcRef, Npcs } from './npcs';
@@ -191,6 +192,13 @@ export const QUESTS: QuestDef[] = [
 ];
 
 const BY_ID = new Map(QUESTS.map((q) => [q.id, q]));
+
+// Les récompenses viennent de la table partagée avec le serveur (lui seul verse les pièces, une fois par quête et par joueur).
+for (const q of QUESTS) {
+  const official = QUEST_REWARDS[q.id];
+  if (official === undefined) console.warn(`[quêtes] « ${q.id} » n'est pas dans QUEST_REWARDS : sa récompense ne sera pas versée en ligne`);
+  else q.coins = official;
+}
 
 interface State {
   id: string;
@@ -506,6 +514,24 @@ export class Quests {
       this.changed();
     }
     ctx.game.emit('item', id);
+  }
+
+  /**
+   * En ligne, le serveur fait foi pour les quêtes terminées (autre appareil, navigateur vidé…) : elles sont
+   * marquées comme faites ici aussi, et leur récompense ne sera pas versée une deuxième fois.
+   */
+  syncDone(ids: string[]) {
+    let changed = false;
+    for (const id of ids) {
+      if (!BY_ID.has(id) || this.done.has(id)) continue;
+      if (this.active.some((s) => s.id === id)) {
+        this.active = this.active.filter((s) => s.id !== id);
+        this.clearItems(id);
+      }
+      this.done.add(id);
+      changed = true;
+    }
+    if (changed) this.changed();
   }
 
   // ---------- sauvegarde ----------

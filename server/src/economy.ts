@@ -1,5 +1,6 @@
 import {
   COIN_IDS,
+  QUEST_REWARDS,
   EARN_CAP_PER_HOUR,
   INVENTORY_SLOTS,
   ITEMS,
@@ -35,6 +36,11 @@ export function spend(p: Profile, amount: number): EcoResult {
 
 /** Récompense réclamée par le client : types de source connus, montant, délai entre deux réclamations et plafond horaire. */
 export function earn(p: Profile, source: string, amount: number, now: number): EcoResult {
+  // quête : récompense fixée par la table du serveur, versée une seule fois
+  if (source.startsWith('quest:')) {
+    const id = source.slice('quest:'.length);
+    return QUEST_REWARDS[id] === amount ? claimQuest(p, id) : { ok: false, error: 'unknown' };
+  }
   const rule = earnRule(source);
   if (!rule || amount <= 0 || amount > rule.max) return { ok: false, error: 'unknown' };
   const last = p.claims[source];
@@ -52,6 +58,16 @@ export function earn(p: Profile, source: string, amount: number, now: number): E
   // on oublie les vieilles sources pour ne pas gonfler le profil
   for (const [s, at] of Object.entries(p.claims)) if (now - at > 25 * HOUR_MS) delete p.claims[s];
   p.money += amount;
+  return { ok: true };
+}
+
+/** Récompense d'une quête terminée : montant de la table du serveur, une seule fois par profil. */
+export function claimQuest(p: Profile, id: string): EcoResult {
+  const reward = QUEST_REWARDS[id];
+  if (reward === undefined) return { ok: false, error: 'unknown' };
+  if (p.questsDone.includes(id)) return { ok: false, error: 'duplicate' };
+  p.questsDone.push(id);
+  p.money += reward;
   return { ok: true };
 }
 

@@ -45,7 +45,7 @@ En ligne, le village a une vraie boucle de jeu. Le serveur décide de tout (dél
 * **Collection** : chaque nouvelle espèce trouvée ou plat cuisiné entre dans l'onglet « Collection ».
 
 Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion.
-Le serveur fait foi pour l'argent : les dépenses, achats et récompenses sont vérifiés (solde jamais négatif, pièce dorée ramassable une seule fois, récompenses plafonnées par source et par heure).
+Le serveur fait foi pour l'argent (les récompenses de quêtes sont versées une seule fois par profil, au montant d'une table du serveur) : les dépenses, achats et récompenses sont vérifiés (solde jamais négatif, pièce dorée ramassable une seule fois, récompenses plafonnées par source et par heure).
 Le serveur filtre les mots interdits, limite le débit du chat, et réduit au silence 10 minutes un joueur signalé par 3 autres.
 Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` (origines WebSocket autorisées, séparées par des virgules), `TRUST_PROXY=1` (derrière nginx), `MAX_PER_IP` (4), `DB_PATH` (fichier SQLite des profils ; sans lui, les profils sont gardés en mémoire seulement).
 

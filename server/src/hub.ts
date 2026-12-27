@@ -312,6 +312,7 @@ export class Hub {
       spawn: s.profile!.pos,
       depleted: this.spots.depleted(),
       collection: s.profile!.collection,
+      questsDone: s.profile!.questsDone,
     });
     this.broadcast({ t: 'join', player: info }, s);
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);

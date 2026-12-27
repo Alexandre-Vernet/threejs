@@ -182,6 +182,8 @@ export interface WelcomeMessage {
   depleted: number[];
   /** objets déjà trouvés (collection) */
   collection: string[];
+  /** quêtes déjà terminées (leur récompense est versée une seule fois par profil) */
+  questsDone: string[];
 }
 
 export interface QueuedMessage {

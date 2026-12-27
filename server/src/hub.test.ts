@@ -439,7 +439,8 @@ describe('économie', () => {
 
   it('relie la réponse d’un achat à sa demande et donne l’objet', () => {
     const a = join('Alice');
-    a.send({ t: 'earn', source: 'quest:test', amount: 3 });
+    a.send({ t: 'collect', coin: 0 });
+    a.send({ t: 'earn', source: 'quest:croissants', amount: 2 });
     a.send({ t: 'buy', shop: 'pizza', rid: 42 });
     const w = a.conn.last('wallet')!;
     assert.equal(w.rid, 42);
@@ -556,6 +557,41 @@ describe('activités', () => {
     assert.deepEqual(
       [a.conn.last('wallet')?.ok, a.conn.last('wallet')?.error, a.conn.last('wallet')?.rid],
       [false, 'far', 5],
+    );
+  });
+});
+
+describe('quêtes', () => {
+  it('versent la récompense une seule fois, et la mémorisent pour le profil', () => {
+    const store = new MemoryStore();
+    const h1 = new Hub({ now: () => now, store, starterKit: [] });
+    const conn = new FakeConn();
+    const handle = h1.connect(conn);
+    const send = (m: ClientMessage) => handle.receive(encode(m));
+    send(hello('Alice', 'token-alice-0001'));
+    assert.deepEqual(conn.last('welcome')?.questsDone, []);
+    send({ t: 'earn', source: 'quest:minou', amount: 3 });
+    assert.equal(conn.last('wallet')?.money, 3);
+    send({ t: 'earn', source: 'quest:minou', amount: 3 });
+    assert.equal(conn.last('wallet')?.error, 'duplicate');
+    assert.equal(conn.last('wallet')?.money, 3);
+    handle.close();
+
+    // autre appareil / autre session : la quête est déjà faite, pas de nouvelle récompense
+    const again = new FakeConn();
+    const h2 = new Hub({ now: () => now, store, starterKit: [] }).connect(again);
+    h2.receive(encode(hello('Alice', 'token-alice-0001')));
+    assert.deepEqual(again.last('welcome')?.questsDone, ['minou']);
+    h2.receive(encode({ t: 'earn', source: 'quest:minou', amount: 3 }));
+    assert.equal(again.last('wallet')?.money, 3);
+  });
+
+  it('refusent un montant truqué', () => {
+    const a = join('Alice');
+    a.send({ t: 'earn', source: 'quest:minou', amount: 20 });
+    assert.deepEqual(
+      [a.conn.last('wallet')?.ok, a.conn.last('wallet')?.error, a.conn.last('wallet')?.money],
+      [false, 'unknown', 0],
     );
   });
 });

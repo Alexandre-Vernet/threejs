@@ -152,7 +152,7 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 - [x] Pêche, cueillette, cuisine (la récolte à la ferme et le jardinage restent à faire)
 - [x] Régénération des ressources partagées (emplacements de cueillette communs à tous, repousse en 4 à 6 minutes)
 - [x] Marché à prix variables (cours du jour, même pour tous)
-- [ ] Quêtes de PNJ validées par le serveur (aujourd'hui calculées par le client, récompenses seulement plafonnées)
+- [x] Récompenses de quêtes validées par le serveur : montant fixé par une table, versé **une seule fois par profil**, quêtes terminées mémorisées (elles suivent le joueur sur un autre appareil). Limite assumée : le déroulement des étapes reste calculé par le client, un joueur qui triche peut donc réclamer une quête sans la faire, mais au plus une fois chacune (≈ 45 🪙 au total)
 - [x] Premières collections (onglet « Collection » : 18 espèces et plats)
 - [ ] Musée : exposer ses trouvailles dans le bâtiment du musée (intérieur déjà présent)
 - [ ] Récolte à la ferme et jardinage
