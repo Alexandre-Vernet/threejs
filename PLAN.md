@@ -116,10 +116,10 @@ importe `./quests` et `./events` qui n'existent pas encore. C'est le chantier de
 Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois la sortie atteinte.
 
 ### Phase 0 — Base saine
-- [ ] Terminer ou isoler `interiors`, `quests` et `events` ; commit propre
+- [x] Terminer ou isoler `interiors`, `quests` et `events` ; commit propre
 - [ ] Renommer le projet (`package.json`, README, titre de page, image Docker) — **en attente du choix du nom**, non bloquant
-- [ ] Découper le dépôt : `client/`, `server/`, `shared/` (workspaces npm)
-- [ ] Mettre en place lint, format et tests de base côté serveur
+- [x] Découper le dépôt : `client/`, `server/`, `shared/` (workspaces npm)
+- [x] Mettre en place lint, format et tests de base côté serveur (ESLint, Prettier, `node:test` + `tsx`)
 
 **Sortie :** `npm start` fonctionne, l'arborescence est prête, un commit propre sert de point de départ.
 

@@ -1,12 +1,25 @@
 {
-  "name": "threejs",
+  "name": "village",
   "version": "0.0.0",
+  "private": true,
+  "description": "Village cosy multijoueur en Three.js (Angular + Node/WebSocket)",
+  "workspaces": [
+    "shared",
+    "client",
+    "server"
+  ],
   "scripts": {
-    "ng": "ng",
-    "start": "ng serve",
-    "build": "ng build",
-    "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "start": "npm run start -w client",
+    "build": "npm run build -w client",
+    "test": "npm run test -w client",
+    "client": "npm run start -w client",
+    "server": "npm run dev -w server",
+    "test:server": "npm run test -w server && npm run test -w shared",
+    "lint": "eslint shared/src server/src",
+    "lint:fix": "eslint shared/src server/src --fix",
+    "format": "prettier --write \"{shared,server}/**/*.{ts,json}\"",
+    "format:check": "prettier --check \"{shared,server}/**/*.{ts,json}\"",
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w client"
   },
   "prettier": {
     "printWidth": 100,
@@ -20,31 +33,11 @@
       }
     ]
   },
-  "private": true,
-  "dependencies": {
-    "@angular/common": "^20.2.0",
-    "@angular/compiler": "^20.2.0",
-    "@angular/core": "^20.2.0",
-    "@angular/forms": "^20.2.0",
-    "@angular/platform-browser": "^20.2.0",
-    "@angular/router": "^20.2.0",
-    "rxjs": "~7.8.0",
-    "three": "^0.181.1",
-    "tslib": "^2.3.0",
-    "zone.js": "~0.15.0",
-    "@angular/build": "^20.2.0",
-    "@angular/cli": "^20.2.0",
-    "@angular/compiler-cli": "^20.2.0"
-  },
   "devDependencies": {
-    "@types/jasmine": "~5.1.0",
-    "@types/three": "^0.181.0",
-    "jasmine-core": "~5.9.0",
-    "karma": "~6.4.0",
-    "karma-chrome-launcher": "~3.2.0",
-    "karma-coverage": "~2.2.0",
-    "karma-jasmine": "~5.1.0",
-    "karma-jasmine-html-reporter": "~2.1.0",
-    "typescript": "~5.9.2"
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2",
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8.19.0"
   }
 }

@@ -2,12 +2,25 @@
 
 Un village low-poly explorable à la première personne : circulation qui respecte les priorités, habitants animés,
 commerces, place de Noël, parc, ferme, camping… le tout avec cycle jour/nuit et météo.
+Un mode multijoueur (un village public, 16 joueurs maximum) est en préparation : voir [PLAN.md](PLAN.md).
+
+Le dépôt est un monorepo npm (workspaces) :
+
+| Dossier | Contenu |
+| --- | --- |
+| `client/` | l'application Angular + Three.js (le village) |
+| `server/` | le serveur Node/TypeScript (multijoueur, en cours de construction) |
+| `shared/` | types et constantes partagés entre le client et le serveur |
 
 ```bash
-npm install
-npm start          # http://localhost:4200
-npm test           # tests unitaires (Karma / Jasmine)
-npm run build      # build de production dans dist/threejs/browser
+npm install        # installe les trois workspaces
+npm start          # client : http://localhost:4200
+npm run server     # serveur : http://localhost:3001/health
+npm test           # tests du client (Karma / Jasmine)
+npm run test:server  # tests du serveur et de shared (node:test)
+npm run lint       # ESLint (server + shared)
+npm run typecheck  # vérification des types des trois workspaces
+npm run build      # build de production dans client/dist/threejs/browser
 ```
 
 ## Commandes
@@ -50,7 +63,7 @@ URL utiles : `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?fre
 * **Pièces dorées** à trouver (21) ; avec 10 pièces, le maire offre un feu d'artifice.
 * Ciel dynamique (soleil, lune, étoiles, nuages), lampadaires, fenêtres des commerces et phares allumés la nuit, pluie, neige, lucioles.
 
-## Architecture (`src/app`)
+## Architecture du client (`client/src/app`)
 
 ```
 app.ts / app.html / app.scss   composant Angular : canvas + interface 2D (la boucle de rendu tourne hors zone Angular)

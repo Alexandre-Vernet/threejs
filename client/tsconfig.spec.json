@@ -9,6 +9,10 @@
     ]
   },
   "include": [
-    "src/**/*.ts"
+    "src/**/*.ts",
+    "../shared/src/**/*.ts"
+  ],
+  "exclude": [
+    "../shared/src/**/*.test.ts"
   ]
 }

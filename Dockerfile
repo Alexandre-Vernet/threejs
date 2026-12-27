@@ -2,9 +2,13 @@ FROM node:alpine AS build
 
 WORKDIR /app
 
+# Dépendances (workspaces : client, server, shared)
 COPY package*.json ./
+COPY client/package.json client/
+COPY server/package.json server/
+COPY shared/package.json shared/
 
-RUN npm install --production
+RUN npm ci
 
 COPY . .
 
@@ -15,6 +19,6 @@ FROM nginx:alpine
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-COPY --from=build /app/dist/threejs/browser /usr/share/nginx/html
+COPY --from=build /app/client/dist/threejs/browser /usr/share/nginx/html
 
 EXPOSE 80
