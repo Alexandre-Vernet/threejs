@@ -7,7 +7,7 @@ const fmt = (ms: number) => {
 };
 
 /**
- * Fêtes du village et saison : petit panneau en haut de l'écran pendant une fête (temps restant, classement,
+ * Fêtes du village et saison : petit panneau dans la colonne de droite pendant une fête (temps restant, classement,
  * mon score), annonces de début et de fin, et rappel de la saison à l'arrivée.
  */
 export class FestivalUi {
@@ -22,7 +22,8 @@ export class FestivalUi {
   constructor(private hud: Hud) {
     this.el.className = 'festival-panel';
     this.el.hidden = true;
-    (document.querySelector('.hud') ?? document.body).append(this.el);
+    // dans la colonne de droite (course, quêtes, guide) : au centre, il chevauchait les bandeaux d'annonce
+    (document.querySelector('.hud .side') ?? document.querySelector('.hud') ?? document.body).prepend(this.el);
   }
 
   /** La saison a changé (ou on vient d'arriver) : annonce. Renvoie `true` si elle est nouvelle. */
