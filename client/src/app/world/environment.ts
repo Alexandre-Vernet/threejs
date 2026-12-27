@@ -294,7 +294,7 @@ export class Environment {
     this.night = smoothstep(0.08, -0.14, e);
 
     // Couleurs du ciel selon l'élévation
-    const night = { top: c(0x050b24), hor: c(0x111c3f) };
+    const night = { top: c(0x0a1538), hor: c(0x1e2f60) };
     const twi = { top: c(0x2a3a78), hor: c(0xf08a4b) };
     const day = { top: c(0x2f78d2), hor: c(0xa9d0f5) };
     const t1 = smoothstep(-0.22, 0.0, e), t2 = smoothstep(0.0, 0.32, e);
@@ -330,10 +330,10 @@ export class Environment {
     const useSun = e > -0.02;
     const dirV = useSun ? this.sunDir : this.sunDir.clone().negate();
     const sunI = 3.4 * smoothstep(-0.02, 0.22, e);
-    const moonI = 0.55 * smoothstep(0.02, -0.14, e);
+    const moonI = 1.6 * smoothstep(0.02, -0.14, e);
     this.sunLight.intensity = Math.max(sunI, moonI) * lerp(1, 0.35, grey);
     const warm = c(0xff8a3c).lerp(c(0xfff1dc), smoothstep(0.02, 0.4, e));
-    this.sunLight.color.copy(useSun ? warm : c(0x8fa8ff));
+    this.sunLight.color.copy(useSun ? warm : c(0xa9bdff));
     // Ombres : la carte d'ombre suit le joueur. Pour qu'elles ne « nagent » pas quand on avance (bords qui scintillent,
     // textures qui clignotent), le centre de la carte est aligné sur la grille de texels *dans le repère de la lumière*
     // (l'ancien arrondi à 0,5 m dans le repère monde ne tombait jamais sur un multiple de la taille d'un texel).
@@ -349,13 +349,15 @@ export class Environment {
     this.sunLight.target.position.set(fx, 0, fz);
     this.sunLight.position.set(fx + ld.x * 200, ld.y * 200, fz + ld.z * 200);
 
-    this.hemi.color.copy(top).lerp(c(0xffffff), 0.35);
-    this.hemi.groundColor.set(0x4d6a3a).multiplyScalar(lerp(0.25, 1, 1 - this.night));
-    this.hemi.intensity = lerp(0.35, 1.5, 1 - this.night) * lerp(1, 0.85, grey);
-    this.renderer.toneMappingExposure = lerp(1.15, 1, 1 - this.night);
+    // La nuit, la lumière ambiante reste d'un bleu lunaire clair (et non celui, presque noir, du zénith) pour que l'on
+    // distingue encore l'herbe, les murs et les arbres loin des lampadaires.
+    this.hemi.color.copy(top).lerp(c(0xffffff), 0.35).lerp(c(0x8da2e0), this.night * 0.75);
+    this.hemi.groundColor.set(0x4d6a3a).multiplyScalar(lerp(0.6, 1, 1 - this.night));
+    this.hemi.intensity = lerp(1.05, 1.5, 1 - this.night) * lerp(1, 0.85, grey);
+    this.renderer.toneMappingExposure = lerp(1.4, 1, 1 - this.night);
 
     // Nuages : dérivent avec le vent, plus sombres la nuit / sous la pluie
-    const cloudLight = lerp(0.035, 1, 1 - this.night) * lerp(1, 0.6, grey);
+    const cloudLight = lerp(0.1, 1, 1 - this.night) * lerp(1, 0.6, grey);
     this.cloudMat.color.setRGB(cloudLight * 0.98, cloudLight, cloudLight * lerp(1, 1.08, this.night));
     for (const cl of this.clouds) {
       cl.position.x += this.wind.x * dt * 2.2;
