@@ -64,6 +64,29 @@ suite('stockage SQLite', () => {
   };
 });
 
+describe('musée', () => {
+  for (const [name, make] of [
+    ['mémoire', () => new MemoryStore()],
+    ['SQLite', () => new SqliteStore(':memory:')],
+  ] as const) {
+    it(`${name} : une vitrine ne se garnit qu'une fois`, () => {
+      const s = make();
+      assert.deepEqual(s.museum(), []);
+      assert.equal(s.addExhibit('carpe', 'Alice', 1), true);
+      assert.equal(s.addExhibit('carpe', 'Bob', 2), false);
+      assert.equal(s.addExhibit('cepe', 'Bob', 3), true);
+      assert.deepEqual(
+        s.museum().sort((a, b) => a.item.localeCompare(b.item)),
+        [
+          { item: 'carpe', donor: 'Alice' },
+          { item: 'cepe', donor: 'Bob' },
+        ],
+      );
+      s.close();
+    });
+  }
+});
+
 describe('SQLite : persistance entre deux ouvertures', () => {
   it('retrouve les données après fermeture et réouverture du fichier', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rivecourt-'));

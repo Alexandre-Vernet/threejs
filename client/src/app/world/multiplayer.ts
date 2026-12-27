@@ -1,6 +1,7 @@
 import {
   GOODS_PRICE,
   ITEMS,
+  MUSEUM_ITEMS,
   RECIPES,
   SHOP_BUYS,
   SHOP_GOODS,
@@ -57,6 +58,8 @@ export class Multiplayer {
   private rid = 0;
   private spawned = false;
   private activities?: Activities;
+  /** demandes de don au musée en cours (rid) : leur réponse s'annonce autrement qu'une vente */
+  private donations = new Map<number, string>();
   /** poches du joueur (copie de celles du serveur) */
   private inventory: ItemStack[] = [];
 
@@ -66,6 +69,7 @@ export class Multiplayer {
     canvas: HTMLCanvasElement,
   ) {
     this.remote = new RemotePlayers(ctx);
+    ctx.game.museum.owned = (item) => countItem(this.inventory, item);
     this.remote.muted = (name) => this.muted.has(muteKey(name));
     this.ui = new OnlineUi(canvas);
     this.net = new NetClient(defaultUrl(), {
@@ -184,6 +188,7 @@ export class Multiplayer {
         this.collection = new Set(msg.collection);
         this.ui.setCollection(msg.collection);
         this.ctx.quests?.syncDone(msg.questsDone);
+        this.setExhibits(msg.museum);
         this.ui.setRecoveryCode(this.profile.token);
         this.activities ??= new Activities(this.ctx, {
           send: (m) => this.net.send(m),
@@ -237,6 +242,9 @@ export class Multiplayer {
         break;
       case 'wallet':
         this.onWallet(msg);
+        break;
+      case 'museum':
+        this.onMuseum(msg.exhibits);
         break;
       case 'fishing':
         this.activities?.onFishing(msg);
@@ -307,6 +315,12 @@ export class Multiplayer {
       this.net.send({ t: 'sell', shop, rid });
       return true;
     };
+    g.museum.donate = (item) => {
+      if (!this.net.online) return;
+      const rid = ++this.rid;
+      this.donations.set(rid, item);
+      this.net.send({ t: 'donate', item, rid });
+    };
     g.buyGoods = (shop, done) => {
       if (!SHOP_GOODS[shop]) return false;
       if (!this.net.online) {
@@ -344,6 +358,7 @@ export class Multiplayer {
     g.spendCoins = o.spend;
     g.buyGoods = o.buy;
     g.sellGoods = undefined;
+    g.museum.donate = undefined;
     g.sellValue = undefined;
     this.orig = undefined;
     for (const p of this.pending.values()) clearTimeout(p.timer);
@@ -352,12 +367,44 @@ export class Multiplayer {
     if (admin) admin.style.display = '';
   }
 
+  private setExhibits(list: { item: string; donor: string }[]) {
+    const m = this.ctx.game.museum.exhibits;
+    m.clear();
+    for (const e of list) m.set(e.item, e.donor);
+    this.ctx.game.emit('museum');
+  }
+
+  /** Une vitrine du musée vient d'être garnie (par nous ou par un autre joueur). */
+  private onMuseum(list: { item: string; donor: string }[]) {
+    const before = new Set(this.ctx.game.museum.exhibits.keys());
+    this.setExhibits(list);
+    for (const e of list) {
+      if (before.has(e.item)) continue;
+      const def = itemDef(e.item);
+      this.ui.addChat({ name: '', text: `🏛️ ${e.donor} a offert ${def?.icon ?? ''} ${def?.name ?? e.item} au musée (${list.length}/${MUSEUM_ITEMS.length})`, system: true });
+    }
+  }
+
   private onWallet(m: WalletMessage) {
     const hud = this.ctx.hud;
     this.ctx.game.setCoins(m.money);
     this.inventory = m.inventory;
     this.ui.setWallet(m.money, m.inventory);
     this.ui.refreshMenu();
+    // don au musée : annonce dédiée
+    const gift = m.rid !== undefined ? this.donations.get(m.rid) : undefined;
+    if (gift !== undefined && m.rid !== undefined) {
+      this.donations.delete(m.rid);
+      const def = itemDef(gift);
+      if (m.ok) {
+        hud.banner('🏛️ Merci pour votre don !', `${def?.icon ?? ''} ${def?.name ?? gift} est exposé au musée · +${m.gained ?? 0} 🪙`, 4200);
+        this.ctx.sfx.melody([523, 659, 784, 1047], 0.12);
+        this.ctx.effects.sparkleBurst(this.ctx.player.pos.clone().setY(1.5), 0xffd23f, 30);
+      } else if (m.error === 'duplicate') {
+        hud.toast(`🏛️ Quelqu'un a déjà offert ${def?.name ?? gift} au musée : vous le gardez.`, 3200);
+      } else hud.toast('🏛️ Le musée ne peut pas recevoir cet objet.', 2600);
+      return;
+    }
     if (m.rid !== undefined) {
       const p = this.pending.get(m.rid);
       if (p) {

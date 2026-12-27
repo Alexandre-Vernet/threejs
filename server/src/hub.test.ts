@@ -595,3 +595,63 @@ describe('quêtes', () => {
     );
   });
 });
+
+describe('musée', () => {
+  const withItems = (items: { id: string; qty: number }[]) => {
+    const store = new MemoryStore();
+    const h = new Hub({ now: () => now, store, starterKit: items });
+    const open = (name: string, token: string) => {
+      const conn = new FakeConn();
+      const handle = h.connect(conn);
+      const send = (m: ClientMessage) => handle.receive(encode(m));
+      send(hello(name, token));
+      return { conn, send, handle };
+    };
+    return { h, open, store };
+  };
+
+  it('expose le spécimen pour tous, cite le donateur et verse la récompense', () => {
+    const { open } = withItems([{ id: 'carpe', qty: 2 }]);
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    assert.deepEqual(a.conn.last('welcome')?.museum, []);
+    a.send({ t: 'donate', item: 'carpe', rid: 7 });
+    const w = a.conn.last('wallet')!;
+    assert.deepEqual([w.ok, w.rid, w.gained, w.money], [true, 7, 6, 6]);
+    assert.deepEqual(w.inventory, [{ id: 'carpe', qty: 1 }]);
+    assert.deepEqual(b.conn.last('museum')?.exhibits, [{ item: 'carpe', donor: 'Alice' }]);
+    assert.deepEqual(open('Claire', 'token-claire-0003').conn.last('welcome')?.museum, [
+      { item: 'carpe', donor: 'Alice' },
+    ]);
+  });
+
+  it('refuse une vitrine déjà garnie sans prendre l’objet du deuxième joueur', () => {
+    const { open } = withItems([{ id: 'carpe', qty: 1 }]);
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'donate', item: 'carpe', rid: 1 });
+    b.send({ t: 'donate', item: 'carpe', rid: 2 });
+    const w = b.conn.last('wallet')!;
+    assert.deepEqual([w.ok, w.error, w.money], [false, 'duplicate', 0]);
+    assert.deepEqual(w.inventory, [{ id: 'carpe', qty: 1 }]);
+  });
+
+  it('garde les vitrines après un redémarrage du serveur', () => {
+    const { open, store } = withItems([{ id: 'cepe', qty: 1 }]);
+    open('Alice', 'token-alice-0001').send({ t: 'donate', item: 'cepe', rid: 1 });
+    const again = new Hub({ now: () => now, store });
+    const conn = new FakeConn();
+    again.connect(conn).receive(encode(hello('Bobby', 'token-bobby-0002')));
+    assert.deepEqual(conn.last('welcome')?.museum, [{ item: 'cepe', donor: 'Alice' }]);
+  });
+
+  it('refuse un objet qu’on n’a pas ou qui ne s’expose pas', () => {
+    const { open } = withItems([{ id: 'botte', qty: 1 }]);
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'donate', item: 'carpe', rid: 1 });
+    assert.equal(a.conn.last('wallet')?.error, 'nothing');
+    a.send({ t: 'donate', item: 'botte', rid: 2 });
+    assert.equal(a.conn.last('wallet')?.error, 'unknown');
+    assert.equal(a.conn.of('museum').length, 0);
+  });
+});

@@ -43,6 +43,7 @@ En ligne, le village a une vraie boucle de jeu. Le serveur décide de tout (dél
 * **Cuisine** à la marmite du feu de camp : brochettes, compote, friture, bouquet sauvage (un plat vaut plus que ses ingrédients).
 * **Vente** : poissonnerie et sushi (poissons), épicerie (fruits, champignons), fleuriste (fleurs), salon de thé et crêperie (plats). Le cours change chaque jour (de ×0,7 à ×1,5), le même pour tous ; il est affiché dans l'onglet « Cours du jour » (`K`).
 * **Collection** : chaque nouvelle espèce trouvée ou plat cuisiné entre dans l'onglet « Collection ».
+* **Musée** : sa galerie des trouvailles compte 18 vitrines (poissons, cueillette, plats), **une par espèce pour tout le village**. En face d'une vitrine vide, `E` offre le spécimen que vous avez en poche : il est exposé pour tous avec votre nom sur le cartel, et vous touchez une récompense. Un message annonce chaque don à tous les joueurs.
 
 Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion.
 Le serveur fait foi pour l'argent (les récompenses de quêtes sont versées une seule fois par profil, au montant d'une table du serveur) : les dépenses, achats et récompenses sont vérifiés (solde jamais négatif, pièce dorée ramassable une seule fois, récompenses plafonnées par source et par heure).

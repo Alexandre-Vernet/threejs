@@ -5,6 +5,7 @@ import {
   screenMat, shelfUnit, sofa, tv,
 } from './furniture';
 import { FloorKind, RoomKit, RoomSpec } from './interiors';
+import { buildGallery } from './museum';
 
 /** Intérieurs des maisons, des appartements et des bâtiments publics. */
 
@@ -233,6 +234,7 @@ function buildMuseum(k: RoomKit, ctx: Ctx) {
   for (const sx of [-0.3, 0.3]) k.box(0.09, 1.0, 0.09, 0xf4efe3, sx, 0.6, 0.4, dino, false);
   k.solidAt(0, -3.2, 1.2, 5.2);
   k.npc({ x: 6, z: -2, yaw: -0.4, name: 'Gardien Roch', role: 'Gardien', anim: 'idle', radius: 5, lines: ['Ne touchez pas aux œuvres, même avec des gants de neige.', 'Le squelette s\'appelle Gertrude II. Il paraît qu\'il bouge la nuit.', 'Cette toile représente… un rond-point. Je crois.'] });
+  buildGallery(k, ctx);
   k.act(0, 3.4, 3.4, () => 'Admirer les tableaux', note(ctx, '🖼️ Cartel', '« Rond-point sous la neige », huile sur toile. Artiste inconnu — probablement un habitant pressé.'));
 }
 

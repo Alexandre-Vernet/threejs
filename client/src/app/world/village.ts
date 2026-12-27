@@ -137,6 +137,7 @@ export class Village {
       game: {
         coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, setCoins: () => undefined, restoreCollected: () => undefined, visit: () => undefined,
         visited: new Set<string>(),
+        museum: { exhibits: new Map<string, string>(), owned: () => 0 },
         emit: (event, arg) => {
           for (const fn of listeners.get(event) ?? []) fn(arg);
         },

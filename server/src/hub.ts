@@ -4,6 +4,7 @@ import {
   INTEREST_RADIUS,
   MAX_PLAYERS,
   MAX_QUEUE,
+  MUSEUM_ITEMS,
   PROTOCOL_VERSION,
   ROD_DURABILITY,
   dayIndex,
@@ -117,6 +118,8 @@ export class Hub {
   private readonly starterKit: ItemStack[];
   /** emplacements de cueillette, communs à tous les joueurs */
   private spots: activities.Spots;
+  /** vitrines du musée : objet → pseudo du donateur (communes à tous les joueurs) */
+  private exhibits = new Map<string, string>();
   /** créations de profils récentes par adresse IP (anti-abus) */
   private creations = new Map<string, number[]>();
 
@@ -131,6 +134,7 @@ export class Hub {
     this.rng = opts.rng ?? Math.random;
     this.starterKit = opts.starterKit ?? [{ id: 'rod', qty: 1, dur: ROD_DURABILITY }];
     this.spots = new activities.Spots(this.now);
+    for (const e of this.store.museum()) this.exhibits.set(e.item, e.donor);
   }
 
   get online(): number {
@@ -205,6 +209,8 @@ export class Hub {
           return this.wallet(s, { ok: false, error: 'far' }, msg.rid);
         return this.wallet(s, economy.cook(s.profile!, msg.recipe), msg.rid);
       }
+      case 'donate':
+        return this.onDonate(s, msg.item, msg.rid);
       case 'fish':
         return this.onFish(s, msg.op);
       case 'chat':
@@ -313,6 +319,7 @@ export class Hub {
       depleted: this.spots.depleted(),
       collection: s.profile!.collection,
       questsDone: s.profile!.questsDone,
+      museum: this.exhibitList(),
     });
     this.broadcast({ t: 'join', player: info }, s);
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
@@ -430,6 +437,29 @@ export class Hub {
     if (result.ok && result.broken) msg.broken = true;
     if (!result.ok) msg.error = result.error;
     s.conn.send(msg);
+  }
+
+  private exhibitList() {
+    return [...this.exhibits].map(([item, donor]) => ({ item, donor }));
+  }
+
+  /** Don au musée : la vitrine doit être vide ; le donateur est cité sur le cartel et touche une récompense. */
+  private onDonate(s: Session, item: string, rid: number) {
+    if (this.exhibits.has(item)) return this.wallet(s, { ok: false, error: 'duplicate' }, rid);
+    const result = economy.donate(s.profile!, item);
+    if (!result.ok) return this.wallet(s, result, rid);
+    this.exhibits.set(item, s.name);
+    this.store.addExhibit(item, s.name, this.now());
+    this.log(
+      `🏛️ ${s.name} offre « ${item} » au musée (${this.exhibits.size}/${MUSEUM_ITEMS.length})`,
+    );
+    this.wallet(s, { ...result, item }, rid);
+    this.broadcast({ t: 'museum', exhibits: this.exhibitList() });
+    if (this.exhibits.size === MUSEUM_ITEMS.length)
+      this.broadcast({
+        t: 'notice',
+        text: '🏛️ Toutes les vitrines du musée sont garnies : bravo à tous les habitants !',
+      });
   }
 
   /** Une session en cours de partie, vue des activités (position, profil, pêche). */

@@ -141,6 +141,13 @@ export interface CookMessage {
   rid: number;
 }
 
+/** Offre un spécimen au musée du village : exposé pour tous si la vitrine est encore vide (récompense à la clé). */
+export interface DonateMessage {
+  t: 'donate';
+  item: string;
+  rid: number;
+}
+
 export type ClientMessage =
   | HelloMessage
   | MoveMessage
@@ -154,7 +161,8 @@ export type ClientMessage =
   | GatherMessage
   | FishMessage
   | SellMessage
-  | CookMessage;
+  | CookMessage
+  | DonateMessage;
 
 // ---------- serveur → client ----------
 
@@ -182,6 +190,8 @@ export interface WelcomeMessage {
   depleted: number[];
   /** objets déjà trouvés (collection) */
   collection: string[];
+  /** vitrines du musée déjà garnies */
+  museum: Exhibit[];
   /** quêtes déjà terminées (leur récompense est versée une seule fois par profil) */
   questsDone: string[];
 }
@@ -225,6 +235,12 @@ export interface TimeMessage {
   hour: number;
   hps: number;
   weather: Weather;
+}
+
+/** Une vitrine garnie du musée : l'objet exposé et le joueur qui l'a offert. */
+export interface Exhibit {
+  item: string;
+  donor: string;
 }
 
 export type WalletError =
@@ -271,6 +287,12 @@ export interface SpotsMessage {
   depleted: number[];
 }
 
+/** Vitrines garnies du musée (diffusé à tous quand un joueur offre un spécimen). */
+export interface MuseumMessage {
+  t: 'museum';
+  exhibits: Exhibit[];
+}
+
 export interface NoticeMessage {
   t: 'notice';
   text: string;
@@ -293,6 +315,7 @@ export type ServerMessage =
   | WalletMessage
   | FishingMessage
   | SpotsMessage
+  | MuseumMessage
   | NoticeMessage
   | PongMessage;
 
@@ -386,6 +409,11 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       const { recipe, rid } = data;
       if (!isString(recipe, 40) || recipe.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
       return { t: 'cook', recipe, rid };
+    }
+    case 'donate': {
+      const { item, rid } = data;
+      if (!isString(item, 40) || item.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
+      return { t: 'donate', item, rid };
     }
     case 'ping': {
       const { n } = data;

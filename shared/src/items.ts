@@ -347,3 +347,14 @@ export const EARN_CAP_PER_HOUR = 120;
 export function earnRule(source: string): EarnRule | undefined {
   return EARN_RULES[source.split(':')[0] ?? ''];
 }
+
+// ---------- musée ----------
+
+/** Espèces et plats que le musée peut exposer (une vitrine chacun, partagée par tous les joueurs). */
+export const MUSEUM_ITEMS: readonly ItemDef[] = Object.values(ITEMS).filter((d) => d.collectible);
+
+/** Récompense (pièces) pour le premier joueur qui offre un spécimen au musée. */
+export function museumReward(id: string): number {
+  const sell = ITEMS[id]?.sell ?? 0;
+  return Math.max(3, sell * 2);
+}

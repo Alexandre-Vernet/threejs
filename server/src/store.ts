@@ -34,6 +34,10 @@ export interface ProfileStore {
   /** crée le profil ; renvoie `false` si le pseudo est pris entre-temps */
   create(profile: Profile): boolean;
   save(profile: Profile): void;
+  /** vitrines du musée (communes à tous les joueurs) */
+  museum(): { item: string; donor: string }[];
+  /** garnit une vitrine ; renvoie `false` si elle l'est déjà */
+  addExhibit(item: string, donor: string, at: number): boolean;
   close(): void;
 }
 
@@ -90,6 +94,18 @@ export class MemoryStore implements ProfileStore {
 
   save(profile: Profile) {
     if (this.byHash.has(profile.tokenHash)) this.byHash.set(profile.tokenHash, clone(profile));
+  }
+
+  private exhibits = new Map<string, string>();
+
+  museum() {
+    return [...this.exhibits].map(([item, donor]) => ({ item, donor }));
+  }
+
+  addExhibit(item: string, donor: string) {
+    if (this.exhibits.has(item)) return false;
+    this.exhibits.set(item, donor);
+    return true;
   }
 
   close() {
@@ -149,6 +165,11 @@ export class SqliteStore implements ProfileStore {
         x REAL, y REAL, z REAL, yaw REAL,
         created_at INTEGER NOT NULL,
         last_seen  INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS museum (
+        item TEXT PRIMARY KEY,
+        donor TEXT NOT NULL,
+        donated_at INTEGER NOT NULL
       );
     `);
     // bases créées avant l'ajout de la collection
@@ -251,6 +272,20 @@ export class SqliteStore implements ProfileStore {
         p.lastSeen,
         p.tokenHash,
       );
+  }
+
+  museum() {
+    const rows = this.db
+      .prepare('SELECT item, donor FROM museum ORDER BY donated_at')
+      .all() as unknown as { item: string; donor: string }[];
+    return rows.map((r) => ({ item: r.item, donor: r.donor }));
+  }
+
+  addExhibit(item: string, donor: string, at: number) {
+    const r = this.db
+      .prepare('INSERT OR IGNORE INTO museum (item, donor, donated_at) VALUES (?, ?, ?)')
+      .run(item, donor, at);
+    return Number(r.changes) > 0;
   }
 
   close() {

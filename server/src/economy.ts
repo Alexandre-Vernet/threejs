@@ -4,7 +4,10 @@ import {
   EARN_CAP_PER_HOUR,
   INVENTORY_SLOTS,
   ITEMS,
+  MUSEUM_ITEMS,
   RECIPES,
+  countItem,
+  museumReward,
   SHOP_BUYS,
   addToInventory,
   earnRule,
@@ -148,6 +151,17 @@ export function keepCatch(p: Profile, item: string): EcoResult {
   if (!inventory) return { ok: false, error: 'full' };
   p.inventory = inventory;
   return { ok: true, item, isNew: discover(p, item) };
+}
+
+/** Offre un spécimen au musée : l'objet quitte les poches (la vitrine doit être libre, vérifié par l'appelant) et rapporte une récompense. */
+export function donate(p: Profile, itemId: string): EcoResult {
+  if (!MUSEUM_ITEMS.some((d) => d.id === itemId)) return { ok: false, error: 'unknown' };
+  const inventory = removeFromInventory(p.inventory, itemId, 1);
+  if (!inventory || countItem(p.inventory, itemId) < 1) return { ok: false, error: 'nothing' };
+  const gained = museumReward(itemId);
+  p.inventory = inventory;
+  p.money += gained;
+  return { ok: true, gained };
 }
 
 /** Cuisine une recette : consomme les ingrédients, donne le plat. */

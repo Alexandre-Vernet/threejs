@@ -154,7 +154,7 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 - [x] Marché à prix variables (cours du jour, même pour tous)
 - [x] Récompenses de quêtes validées par le serveur : montant fixé par une table, versé **une seule fois par profil**, quêtes terminées mémorisées (elles suivent le joueur sur un autre appareil). Limite assumée : le déroulement des étapes reste calculé par le client, un joueur qui triche peut donc réclamer une quête sans la faire, mais au plus une fois chacune (≈ 45 🪙 au total)
 - [x] Premières collections (onglet « Collection » : 18 espèces et plats)
-- [ ] Musée : exposer ses trouvailles dans le bâtiment du musée (intérieur déjà présent)
+- [x] Musée : « galerie des trouvailles » de 18 vitrines partagées par tout le village ; le premier qui offre un spécimen y voit son nom sur le cartel et touche une récompense (3 🪙 minimum, 20 🪙 en tout pour un poisson doré)
 - [ ] Récolte à la ferme et jardinage
 - [ ] Insectes et fossiles
 

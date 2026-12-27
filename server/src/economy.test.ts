@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { QUEST_REWARDS } from '@rivecourt/shared';
-import { buy, claimQuest, collect, earn, spend } from './economy';
+import { buy, claimQuest, collect, donate, earn, spend } from './economy';
 import { newProfile, type Profile } from './store';
 
 let p: Profile;
@@ -119,5 +119,33 @@ describe('achats', () => {
     p.inventory = Array.from({ length: 20 }, (_, i) => ({ id: `autre${i}`, qty: 1 }));
     assert.deepEqual(buy(p, 'pizza'), { ok: false, error: 'full' });
     assert.equal(p.money, 5);
+  });
+});
+
+describe('musée', () => {
+  it('retire le spécimen des poches et verse la récompense', () => {
+    p.inventory = [{ id: 'carpe', qty: 2 }];
+    assert.deepEqual(donate(p, 'carpe'), { ok: true, gained: 6 }); // carpe : 3 × 2
+    assert.deepEqual(p.inventory, [{ id: 'carpe', qty: 1 }]);
+    assert.equal(p.money, 6);
+  });
+
+  it('la récompense minimale est de 3 pièces', () => {
+    p.inventory = [{ id: 'mure', qty: 1 }]; // mûre : 1 × 2 = 2 → 3
+    assert.deepEqual(donate(p, 'mure'), { ok: true, gained: 3 });
+    assert.deepEqual(p.inventory, []);
+  });
+
+  it('refuse ce que l’on n’a pas, ce qui ne s’expose pas et ce qui n’existe pas', () => {
+    assert.deepEqual(donate(p, 'carpe'), { ok: false, error: 'nothing' });
+    p.inventory = [
+      { id: 'baguette', qty: 1 },
+      { id: 'rod', qty: 1, dur: 5 },
+      { id: 'botte', qty: 1 },
+    ];
+    for (const id of ['baguette', 'rod', 'botte', 'inconnu'])
+      assert.deepEqual(donate(p, id), { ok: false, error: 'unknown' }, id);
+    assert.equal(p.money, 0);
+    assert.equal(p.inventory.length, 3);
   });
 });
