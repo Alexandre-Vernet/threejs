@@ -174,8 +174,91 @@ describe('cueillette partagée', () => {
   });
 
   it('les emplacements du village sont valides et uniques', () => {
-    assert.equal(SPOTS.length, 26);
+    assert.equal(SPOTS.length, 63);
     assert.equal(new Set(SPOTS.map((s) => s.id)).size, SPOTS.length);
-    assert.deepEqual(new Set(SPOTS.map((s) => s.kind)), new Set(['flower', 'fruit', 'mushroom']));
+    assert.deepEqual(
+      new Set(SPOTS.map((s) => s.kind)),
+      new Set([
+        'flower',
+        'fruit',
+        'mushroom',
+        'insect',
+        'fossil',
+        'egg',
+        'milk',
+        'cabbage',
+        'sunflower',
+        'wheat',
+      ]),
+    );
+  });
+});
+
+describe('outils et récoltes variées', () => {
+  const spotOf = (kind: string) => SPOTS.find((s) => s.kind === kind)!;
+  const put = (spot: { x: number; z: number }) => {
+    a.pos = { x: spot.x, z: spot.z };
+  };
+
+  it('le filet est nécessaire pour les insectes, la pelle pour les fossiles', () => {
+    const spots = new Spots(() => now);
+    for (const [kind, tool] of [
+      ['insect', 'net'],
+      ['fossil', 'shovel'],
+    ] as const) {
+      const spot = spotOf(kind);
+      put(spot);
+      a.profile.inventory = [];
+      assert.deepEqual(gather(a, spots, spot.id, 0), { ok: false, error: 'tool' }, kind);
+      assert.equal(spots.isReady(spot.id), true, 'un essai sans outil ne vide pas l’emplacement');
+      a.profile.inventory = [{ id: tool, qty: 1, dur: 15 }];
+      assert.equal(gather(a, spots, spot.id, 0).ok, true, kind);
+    }
+  });
+
+  it('l’outil s’use à chaque récolte et disparaît quand il casse', () => {
+    const spots = new Spots(() => now);
+    const spot = spotOf('fossil');
+    put(spot);
+    a.profile.inventory = [{ id: 'shovel', qty: 1, dur: 1 }];
+    const r = gather(a, spots, spot.id, 0);
+    assert.equal(r.ok && r.broken, true);
+    assert.equal(r.ok && r.tool, 'shovel');
+    assert.equal(
+      a.profile.inventory.some((s) => s.id === 'shovel'),
+      false,
+    );
+  });
+
+  it('les insectes dépendent de l’heure et de la météo', () => {
+    const spots = new Spots(() => now);
+    const spot = spotOf('insect');
+    put(spot);
+    const catchAt = (hour: number, weather: 'clear' | 'rain', r: number) => {
+      a.profile.inventory = [{ id: 'net', qty: 1, dur: 15 }];
+      const res = gather(a, new Spots(() => now), spot.id, r, hour, weather);
+      return res.ok ? res.item : res.error;
+    };
+    void spots;
+    assert.equal(catchAt(12, 'clear', 0), 'papillon');
+    assert.equal(catchAt(23, 'clear', 0), 'luciole');
+    assert.equal(catchAt(12, 'rain', 0.999), 'escargot');
+  });
+
+  it('les produits de la ferme se récoltent à mains nues et repoussent', () => {
+    const spots = new Spots(() => now);
+    for (const [kind, item] of [
+      ['egg', 'oeuf'],
+      ['milk', 'lait'],
+      ['cabbage', 'chou'],
+      ['sunflower', 'tournesol'],
+      ['wheat', 'ble'],
+    ] as const) {
+      const spot = spotOf(kind);
+      put(spot);
+      a.profile.inventory = [];
+      const res = gather(a, spots, spot.id, 0.5);
+      assert.deepEqual(res.ok && res.item, item);
+    }
   });
 });

@@ -198,12 +198,22 @@ export class Hub {
       case 'collect':
         return this.wallet(s, economy.collect(s.profile!, msg.coin));
       case 'buy':
-        return this.wallet(s, economy.buy(s.profile!, msg.shop), msg.rid);
+        return this.wallet(s, economy.buy(s.profile!, msg.shop, msg.item), msg.rid);
       case 'sell':
         return this.wallet(s, economy.sell(s.profile!, msg.shop, dayIndex(this.now())), msg.rid);
       case 'gather':
         if (!s.gatherBucket.take()) return;
-        return this.wallet(s, activities.gather(this.actor(s), this.spots, msg.spot, this.rng()));
+        return this.wallet(
+          s,
+          activities.gather(
+            this.actor(s),
+            this.spots,
+            msg.spot,
+            this.rng(),
+            this.clock.hour(),
+            this.clock.weather,
+          ),
+        );
       case 'cook': {
         if (!activities.nearCampfire(this.actor(s)))
           return this.wallet(s, { ok: false, error: 'far' }, msg.rid);
@@ -434,7 +444,10 @@ export class Hub {
     if (result.ok && result.item) msg.item = result.item;
     if (result.ok && result.gained !== undefined) msg.gained = result.gained;
     if (result.ok && result.isNew) msg.isNew = true;
-    if (result.ok && result.broken) msg.broken = true;
+    if (result.ok && result.broken) {
+      msg.broken = true;
+      if (result.tool) msg.tool = result.tool;
+    }
     if (!result.ok) msg.error = result.error;
     s.conn.send(msg);
   }

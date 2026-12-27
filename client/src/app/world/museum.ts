@@ -2,25 +2,8 @@ import * as T from 'three';
 import { MUSEUM_ITEMS, museumReward, type ItemDef } from '@rivecourt/shared';
 import type { Ctx } from './context';
 import type { RoomKit } from './interiors';
-import { canvasTex, signTexture } from './kit';
-
-const emojiCache = new Map<string, T.CanvasTexture>();
-function emojiTexture(icon: string): T.CanvasTexture {
-  let t = emojiCache.get(icon);
-  if (!t) {
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const g = c.getContext('2d')!;
-    g.font = '96px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(icon, 64, 72);
-    t = new T.CanvasTexture(c);
-    t.colorSpace = T.SRGBColorSpace;
-    emojiCache.set(icon, t);
-  }
-  return t;
-}
+import { emojiTexture } from './emoji';
+import { canvasTex } from './kit';
 
 /** Cartel de vitrine : nom de l'objet et, dessous, une ligne de précision (donateur…). */
 function plaqueTexture(name: string, sub: string) {
@@ -51,17 +34,31 @@ const HINT: Record<ItemDef['category'], string> = {
   fruit: 'À cueillir dans le parc.',
   flower: 'À cueillir dans le parc.',
   dish: 'À cuisiner à la marmite du feu de camp.',
+  insect: 'À attraper au filet dans le parc et au camping (selon l’heure et la météo).',
+  fossil: 'À déterrer à la pelle, sur le terrain vague au sud-ouest du village.',
+  farm: '',
   good: '',
   tool: '',
   junk: '',
 };
 
-/** Les trois ailes de la galerie : (titre, objets exposés, mur, positions). */
-const WINGS: { title: string; filter: (d: ItemDef) => boolean; wall: 'left' | 'back' | 'right'; positions: number[] }[] = [
-  { title: 'POISSONS DE L’ÉTANG', filter: (d) => d.category === 'fish', wall: 'left', positions: [-6, -3.8, -1.6, 0.6, 2.8, 5] },
-  { title: 'CUEILLETTE DU VILLAGE', filter: (d) => ['mushroom', 'fruit', 'flower'].includes(d.category), wall: 'back', positions: [-9.1, -6.5, -3.9, -1.3, 1.3, 3.9, 6.5, 9.1] },
-  { title: 'CUISINE DU FEU DE CAMP', filter: (d) => d.category === 'dish', wall: 'right', positions: [-4, -1.6, 0.8, 3.2] },
+type Wall = 'left' | 'right' | 'back' | 'frontL' | 'frontR';
+
+/** Les ailes de la galerie : titre, objets exposés et mur. */
+const WINGS: { title: string; filter: (d: ItemDef) => boolean; wall: Wall }[] = [
+  { title: 'POISSONS DE L’ÉTANG', filter: (d) => d.category === 'fish', wall: 'left' },
+  { title: 'INSECTES DU VILLAGE', filter: (d) => d.category === 'insect', wall: 'right' },
+  { title: 'CUEILLETTE DU VILLAGE', filter: (d) => ['mushroom', 'fruit', 'flower'].includes(d.category), wall: 'back' },
+  { title: 'FOSSILES', filter: (d) => d.category === 'fossil', wall: 'frontL' },
+  { title: 'CUISINE DU FEU DE CAMP', filter: (d) => d.category === 'dish', wall: 'frontR' },
 ];
+
+/** Répartit `n` vitrines au milieu de l'intervalle [lo, hi] (espacement de 2,3 m au plus). */
+function spread(n: number, lo: number, hi: number): number[] {
+  const step = Math.min(2.3, (hi - lo) / n);
+  const start = (lo + hi) / 2 - (step * (n - 1)) / 2;
+  return Array.from({ length: n }, (_, i) => start + i * step);
+}
 
 /**
  * « Galerie des trouvailles » du musée : une vitrine par espèce ou plat, partagée par tous les joueurs.
@@ -77,17 +74,25 @@ export function buildGallery(k: RoomKit, ctx: Ctx) {
 
   for (const wing of WINGS) {
     const defs = MUSEUM_ITEMS.filter(wing.filter);
-    // les vitrines regardent vers le centre de la salle ; la porte est au milieu du mur sud
-    const rot = wing.wall === 'left' ? Math.PI / 2 : wing.wall === 'right' ? -Math.PI / 2 : 0;
-    // titre de l'aile
-    if (wing.wall === 'back') k.label(wing.title, '#3a2a1a', '#f4e4b8', 6, 0.7, 0, 3.35, -d / 2 + 0.07);
-    else k.label(wing.title, '#3a2a1a', '#f4e4b8', 5, 0.6, wing.wall === 'left' ? -w / 2 + 0.07 : w / 2 - 0.07, 3.2, 0, rot);
+    // intervalle utilisable le long du mur (la porte est au milieu du mur sud)
+    const range: [number, number] =
+      wing.wall === 'left' || wing.wall === 'right' ? [-d / 2 + 1.6, d / 2 - 1.6]
+      : wing.wall === 'back' ? [-w / 2 + 1.6, w / 2 - 1.6]
+      : wing.wall === 'frontL' ? [-w / 2 + 1.6, -2.6]
+      : [2.6, w / 2 - 1.6];
+    const along = spread(defs.length, range[0], range[1]);
+    // les vitrines regardent vers le centre de la salle
+    const rot = wing.wall === 'left' ? Math.PI / 2 : wing.wall === 'right' ? -Math.PI / 2 : wing.wall === 'back' ? 0 : Math.PI;
+    const mid = (range[0] + range[1]) / 2;
+    if (wing.wall === 'left') k.label(wing.title, '#3a2a1a', '#f4e4b8', 5, 0.6, -w / 2 + 0.07, 3.2, mid, rot);
+    else if (wing.wall === 'right') k.label(wing.title, '#3a2a1a', '#f4e4b8', 5, 0.6, w / 2 - 0.07, 3.2, mid, rot);
+    else if (wing.wall === 'back') k.label(wing.title, '#3a2a1a', '#f4e4b8', 6, 0.7, mid, 3.35, -d / 2 + 0.07);
+    else k.label(wing.title, '#3a2a1a', '#f4e4b8', 5, 0.6, mid, 3.2, d / 2 - 0.07, rot);
 
     defs.forEach((def, i) => {
-      const p = wing.positions[i];
-      if (p === undefined) return;
+      const p = along[i]!;
       const x = wing.wall === 'left' ? -w / 2 + 1.0 : wing.wall === 'right' ? w / 2 - 1.0 : p;
-      const z = wing.wall === 'back' ? -d / 2 + 0.9 : p;
+      const z = wing.wall === 'back' ? -d / 2 + 0.9 : wing.wall === 'frontL' || wing.wall === 'frontR' ? d / 2 - 0.9 : p;
       const g = k.grp(x, z, rot);
       k.box(0.9, 0.9, 0.9, 0xefe8d8, 0, 0.45, 0, g);
       k.box(0.96, 0.06, 0.96, 0xb08968, 0, 0.93, 0, g, false);
@@ -125,7 +130,7 @@ export function buildGallery(k: RoomKit, ctx: Ctx) {
   }
 
   // panneau de la galerie : avancement
-  k.act(w / 2 - 3.5, d / 2 - 3.2, 2.6, () => 'Lire le panneau de la galerie', () => {
+  k.act(-6, d / 2 - 3.4, 2.4, () => 'Lire le panneau de la galerie', () => {
     const n = MUSEUM_ITEMS.filter((it) => museum.exhibits.has(it.id)).length;
     ctx.hud.say('Galerie des trouvailles', `${n} vitrine${n > 1 ? 's' : ''} garnie${n > 1 ? 's' : ''} sur ${MUSEUM_ITEMS.length}. Chaque habitant peut offrir une espèce du village : le premier à le faire voit son nom sur le cartel.`, 6500);
   });

@@ -11,18 +11,16 @@ import {
   SHOP_BUYS,
   addToInventory,
   earnRule,
-  pickSpotLoot,
   removeFromInventory,
   sellPrice,
   shopGood,
-  type Spot,
   type WalletError,
 } from '@rivecourt/shared';
 import type { Profile } from './store';
 
 /** Résultat d'une opération économique : le profil n'est modifié que si `ok` est vrai. */
 export type EcoResult =
-  | { ok: true; item?: string; gained?: number; isNew?: boolean; broken?: boolean }
+  | { ok: true; item?: string; gained?: number; isNew?: boolean; broken?: boolean; tool?: string }
   | { ok: false; error: WalletError };
 
 const HOUR_MS = 3_600_000;
@@ -92,8 +90,8 @@ export function discover(p: Profile, itemId: string): boolean {
 }
 
 /** Achat de l'article d'un commerce : prix du catalogue, poches limitées. */
-export function buy(p: Profile, shop: string): EcoResult {
-  const good = shopGood(shop);
+export function buy(p: Profile, shop: string, itemId?: string): EcoResult {
+  const good = shopGood(shop, itemId);
   if (!good) return { ok: false, error: 'unknown' };
   if (p.money < good.price) return { ok: false, error: 'funds' };
   const inventory = addToInventory(p.inventory, good.item.id, 1, INVENTORY_SLOTS);
@@ -121,29 +119,26 @@ export function sell(p: Profile, shop: string, day: number): EcoResult {
 }
 
 /** Cueillette : l'emplacement doit être prêt et à portée (vérifiés par l'appelant) ; `r` est un tirage dans [0, 1). */
-export function gather(p: Profile, spot: Spot, r: number): EcoResult {
-  const item = pickSpotLoot(spot.kind, r);
-  const inventory = addToInventory(p.inventory, item, 1, INVENTORY_SLOTS);
-  if (!inventory) return { ok: false, error: 'full' };
-  p.inventory = inventory;
-  return { ok: true, item, isNew: discover(p, item) };
-}
 
 /** Indice de la canne utilisable dans les poches (durabilité restante), ou -1. */
-export function findRod(p: Profile): number {
-  return p.inventory.findIndex((s) => s.id === 'rod' && (s.dur ?? 0) > 0);
+export function findTool(p: Profile, id: string): number {
+  return p.inventory.findIndex((s) => s.id === id && (s.dur ?? 0) > 0);
 }
 
+export const findRod = (p: Profile): number => findTool(p, 'rod');
+
 /** Use un point de durabilité de la canne ; renvoie vrai si elle vient de se casser (elle disparaît des poches). */
-export function wearRod(p: Profile): boolean {
-  const i = findRod(p);
+export function wearTool(p: Profile, id: string): boolean {
+  const i = findTool(p, id);
   if (i < 0) return false;
-  const rod = p.inventory[i]!;
-  rod.dur = (rod.dur ?? 1) - 1;
-  if (rod.dur > 0) return false;
+  const tool = p.inventory[i]!;
+  tool.dur = (tool.dur ?? 1) - 1;
+  if (tool.dur > 0) return false;
   p.inventory = p.inventory.filter((_, k) => k !== i);
   return true;
 }
+
+export const wearRod = (p: Profile): boolean => wearTool(p, 'rod');
 
 /** Range une prise dans les poches (et la collection). Les poches pleines : la prise est perdue. */
 export function keepCatch(p: Profile, item: string): EcoResult {

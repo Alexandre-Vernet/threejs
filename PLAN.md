@@ -154,11 +154,13 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 - [x] Marché à prix variables (cours du jour, même pour tous)
 - [x] Récompenses de quêtes validées par le serveur : montant fixé par une table, versé **une seule fois par profil**, quêtes terminées mémorisées (elles suivent le joueur sur un autre appareil). Limite assumée : le déroulement des étapes reste calculé par le client, un joueur qui triche peut donc réclamer une quête sans la faire, mais au plus une fois chacune (≈ 45 🪙 au total)
 - [x] Premières collections (onglet « Collection » : 18 espèces et plats)
-- [x] Musée : « galerie des trouvailles » de 18 vitrines partagées par tout le village ; le premier qui offre un spécimen y voit son nom sur le cartel et touche une récompense (3 🪙 minimum, 20 🪙 en tout pour un poisson doré)
-- [ ] Récolte à la ferme et jardinage
-- [ ] Insectes et fossiles
+- [x] Musée : « galerie des trouvailles » de 32 vitrines partagées par tout le village ; le premier qui offre un spécimen y voit son nom sur le cartel et touche une récompense (3 🪙 minimum, 20 🪙 en tout pour un poisson doré)
+- [x] Récolte à la ferme : œufs, lait, choux, tournesols et blé (37 emplacements partagés qui repoussent). Le **jardinage** (semer, arroser, voir pousser) est reporté à la phase 4 : il se fera dans le jardin de la parcelle de chaque joueur
+- [x] Insectes (filet) et fossiles (pelle) : 6 insectes qui dépendent de l'heure et de la météo, 5 fossiles ; outils vendus à la quincaillerie (menu à plusieurs articles)
 
 **Sortie :** une session de 20 minutes est agréable, même seul, et les ressources ne se vident pas à plusieurs.
+
+> Phase 3 terminée : 63 emplacements partagés, 3 outils, 7 recettes, 32 vitrines au musée.
 
 ### Phase 4 — Maison et décoration
 - [ ] Parcelles, attribution et libération

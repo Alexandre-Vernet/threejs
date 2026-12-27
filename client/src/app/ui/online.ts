@@ -415,6 +415,9 @@ export class OnlineUi {
       ['mushroom', '🍄 Champignons', 'épicerie'],
       ['flower', '🌷 Fleurs', 'fleuriste'],
       ['dish', '🍢 Plats cuisinés', 'salon de thé, crêperie'],
+      ['insect', '🦋 Insectes', 'animalerie'],
+      ['fossil', '🦴 Fossiles', 'antiquités'],
+      ['farm', '🥚 Produits de la ferme', 'épicerie'],
     ];
     const list = h('div', 'rv-market');
     for (const [cat, label, where] of rows) {

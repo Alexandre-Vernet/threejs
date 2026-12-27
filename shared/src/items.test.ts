@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   ITEMS,
+  MUSEUM_ITEMS,
   SHOP_BUYS,
   SHOP_GOODS,
   addToInventory,
@@ -14,6 +15,7 @@ import {
   sellPrice,
   sellableIn,
   shopGood,
+  shopOffers,
 } from './items';
 import { RECIPES, SPOTS, fishTable, pickFish } from './activities';
 
@@ -135,6 +137,50 @@ describe('marché', () => {
   });
 });
 
+describe('boutiques à plusieurs articles', () => {
+  it('la quincaillerie vend la canne, le filet et la pelle', () => {
+    assert.deepEqual(shopOffers('hardware'), ['rod', 'net', 'shovel']);
+    assert.equal(shopGood('hardware')?.item.id, 'rod');
+    assert.deepEqual(
+      [
+        shopGood('hardware', 'net')?.price,
+        shopGood('hardware', 'shovel')?.price,
+        shopGood('hardware', 'rod')?.price,
+      ],
+      [3, 3, 4],
+    );
+  });
+
+  it('refuse un article que le commerce ne vend pas', () => {
+    assert.equal(shopGood('hardware', 'pizza'), undefined);
+    assert.equal(shopGood('bakery', 'rod'), undefined);
+    assert.equal(shopGood('bakery', 'baguette')?.price, 1);
+  });
+
+  it('les outils ont une durabilité et ne s’empilent pas', () => {
+    for (const id of ['rod', 'net', 'shovel']) assert.ok(ITEMS[id]!.durability && ITEMS[id]!.price);
+  });
+
+  it('chaque famille rapportée au village a un acheteur', () => {
+    const bought = new Set(Object.values(SHOP_BUYS).flat());
+    for (const cat of [
+      'fish',
+      'fruit',
+      'mushroom',
+      'flower',
+      'dish',
+      'insect',
+      'fossil',
+      'farm',
+    ] as const)
+      assert.ok(bought.has(cat), cat);
+  });
+
+  it('le musée expose 32 espèces et plats', () => {
+    assert.equal(MUSEUM_ITEMS.length, 32);
+  });
+});
+
 describe('pêche', () => {
   it('les anguilles ne mordent que la nuit, les brochets abondent sous la pluie', () => {
     assert.ok(!fishTable(12, 'clear').some((f) => f.item === 'anguille'));
@@ -153,7 +199,11 @@ describe('pêche', () => {
 
 describe('emplacements de cueillette', () => {
   it('sont déterministes et loin de l’étang', () => {
-    assert.equal(SPOTS.length, 26);
-    for (const s of SPOTS) assert.ok(Math.hypot(s.x + 80, s.z + 62) > 17 || s.kind === 'mushroom');
+    assert.equal(SPOTS.length, 63);
+    for (const s of SPOTS.filter(
+      (s) => ['flower', 'fruit', 'insect'].includes(s.kind) && s.x < -30 && s.z < 0,
+    )) {
+      assert.ok(Math.hypot(s.x + 80, s.z + 62) > 17, `${s.kind} ${s.id} dans l'étang`);
+    }
   });
 });

@@ -9,7 +9,9 @@ import {
   REEL_WINDOW_MS,
   RESPAWN_MS,
   SPOTS,
+  SPOT_TOOL,
   pickFish,
+  pickSpotLoot,
   type FishingMessage,
   type Weather,
 } from '@rivecourt/shared';
@@ -75,14 +77,26 @@ export class Spots {
 }
 
 /** Cueillette : emplacement existant, prêt et à portée du joueur. */
-export function gather(a: Actor, spots: Spots, spotId: number, r: number): economy.EcoResult {
+export function gather(
+  a: Actor,
+  spots: Spots,
+  spotId: number,
+  r: number,
+  hour = 12,
+  weather: Weather = 'clear',
+): economy.EcoResult {
   const spot = SPOTS[spotId];
   if (!spot) return { ok: false, error: 'unknown' };
   if (!a.pos || distance(a.pos, spot.x, spot.z) > GATHER_RANGE) return { ok: false, error: 'far' };
   if (!spots.isReady(spotId)) return { ok: false, error: 'depleted' };
-  const result = economy.gather(a.profile, spot, r);
-  if (result.ok) spots.deplete(spotId);
-  return result;
+  // certains emplacements exigent un outil en bon état (filet, pelle)
+  const tool = SPOT_TOOL[spot.kind];
+  if (tool && economy.findTool(a.profile, tool) < 0) return { ok: false, error: 'tool' };
+  const result = economy.keepCatch(a.profile, pickSpotLoot(spot.kind, r, hour, weather));
+  if (!result.ok) return result;
+  spots.deplete(spotId);
+  const broken = tool ? economy.wearTool(a.profile, tool) : false;
+  return broken ? { ...result, broken, tool } : result;
 }
 
 /** Lance la ligne : exige une canne en état et d'être près de l'étang. Le poisson mordra dans quelques secondes. */
@@ -130,5 +144,8 @@ export function reel(a: Actor, hour: number, weather: Weather, rnd: () => number
   if (!kept.ok) return { message: { t: 'fishing', state: 'lost', reason: 'full' }, result: kept };
   // la canne perd un point à chaque prise
   const broken = economy.wearRod(a.profile);
-  return { message: { t: 'fishing', state: 'idle' }, result: { ...kept, broken } };
+  return {
+    message: { t: 'fishing', state: 'idle' },
+    result: broken ? { ...kept, broken, tool: 'rod' } : { ...kept, broken },
+  };
 }

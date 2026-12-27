@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { SHOP_BUYS } from '@rivecourt/shared';
+import { SHOP_BUYS, shopOffers } from '@rivecourt/shared';
 import { ShopDef } from './buildings';
 import { pay } from './civic';
 import { Ctx } from './context';
@@ -107,7 +107,7 @@ function buildShop(k: RoomKit, ctx: Ctx, def: ShopDef, theme: Theme, buy: Purcha
   const at = counter(k, 0, -2.2, 6, theme.counter, theme.showcase ? STOCKS[theme.showcase] : undefined);
   void at;
   k.npc({ x: 0, z: -3.3, yaw: 0, name: def.keeper, role: def.role, lines: def.lines, anim: 'idle', radius: 5.5 });
-  const buyLabel = () => (buy.price ? `${buy.label} (${buy.price} 🪙)` : buy.label);
+  const buyLabel = () => (shopOffers(def.id).length > 1 && ctx.game.openShop ? 'Voir les articles en vente' : buy.price ? `${buy.label} (${buy.price} 🪙)` : buy.label);
   if (SHOP_BUYS[def.id]) {
     // ce commerce rachète aussi des trouvailles : deux actions côte à côte sur le comptoir
     k.act(-1.9, -0.6, 2.6, buyLabel, () => purchase(ctx, k, def, buy));
@@ -138,6 +138,11 @@ function sellFinds(ctx: Ctx, k: RoomKit, def: ShopDef) {
 }
 
 function purchase(ctx: Ctx, k: RoomKit, def: ShopDef, b: Purchase) {
+  // plusieurs articles (outils de la quincaillerie) : en ligne, on choisit dans un menu
+  if (shopOffers(def.id).length > 1 && ctx.game.openShop) {
+    ctx.game.openShop(def.id, def.keeper);
+    return;
+  }
   const serve = () => {
     const at = k.world(0, 1.6, -0.6);
     if (b.fx === 'melody') ctx.sfx.melody(b.notes ?? [523, 659, 784], 0.16);

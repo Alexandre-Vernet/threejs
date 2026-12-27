@@ -392,7 +392,7 @@ export function registerCivicRooms(ctx: Ctx) {
   reg('school', { title: 'Salle de classe', icon: '🏫', w: 22, d: 14, floor: 'wood', wall: 0xf6e7c1, accent: 0xc0392b, hours: [8, 18] }, buildSchool);
   reg('hospital', { title: 'Hôpital', icon: '🏥', w: 22, d: 14, floor: 'lino', wall: 0xf8f9fa, accent: 0x74c0fc }, buildHospital);
   reg('police', { title: 'Commissariat', icon: '🚓', w: 18, d: 12, floor: 'concrete', wall: 0xdbe4ee, accent: 0x1d3557 }, buildPolice);
-  reg('museum', { title: 'Musée', icon: '🖼️', w: 24, d: 16, floor: 'marble', wall: 0xeee4cf, accent: 0xb08968, hours: [9, 19] }, buildMuseum);
+  reg('museum', { title: 'Musée', icon: '🖼️', w: 30, d: 20, floor: 'marble', wall: 0xeee4cf, accent: 0xb08968, hours: [9, 19] }, buildMuseum);
   reg('concert', { title: 'Salle de concert', icon: '🎵', w: 24, d: 18, floor: 'darkwood', wall: 0x5a3b6e, accent: 0xffd23f }, buildConcert);
   reg('supermarket', { title: 'Supermarché', icon: '🛒', w: 24, d: 14, floor: 'tile', wall: 0xf1f3f5, accent: 0x2b8a3e, hours: [7, 22] }, buildSupermarket);
   reg('library', { title: 'Médiathèque', icon: '📚', w: 22, d: 14, floor: 'carpet', wall: 0xe9ecef, accent: 0x495057, hours: [9, 20] }, buildLibrary);

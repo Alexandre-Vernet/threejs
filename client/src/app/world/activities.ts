@@ -1,12 +1,24 @@
 import * as T from 'three';
-import { CAMPFIRE, POND, SPOTS, type ClientMessage, type FishingMessage, type Spot, type SpotKind } from '@rivecourt/shared';
+import {
+  CAMPFIRE,
+  ITEMS,
+  POND,
+  SPOTS,
+  SPOT_TOOL,
+  type ClientMessage,
+  type FishingMessage,
+  type Spot,
+  type SpotKind,
+} from '@rivecourt/shared';
 import { Ctx, groundHeightAt } from './context';
+import { emojiTexture } from './emoji';
 
 /** Ce dont les activités ont besoin du mode en ligne. */
 export interface ActivityHost {
   send(msg: ClientMessage): void;
   online(): boolean;
-  hasRod(): boolean;
+  /** vrai si le joueur a cet outil en bon état */
+  hasTool(id: string): boolean;
   /** ouvre le menu des recettes (feu de camp) */
   openCooking(): void;
 }
@@ -15,6 +27,26 @@ const KIND_LABEL: Record<SpotKind, string> = {
   flower: 'Cueillir des fleurs',
   fruit: 'Cueillir des fruits',
   mushroom: 'Ramasser des champignons',
+  insect: 'Attraper avec le filet',
+  fossil: 'Creuser à la pelle',
+  egg: 'Ramasser des œufs',
+  milk: 'Traire la vache (seau de lait)',
+  cabbage: 'Cueillir un chou',
+  sunflower: 'Couper un tournesol',
+  wheat: 'Moissonner le blé',
+};
+
+const MINIMAP_COLOR: Record<SpotKind, string> = {
+  flower: '#ff7aa8',
+  fruit: '#e63946',
+  mushroom: '#c79a5a',
+  insect: '#7bd88f',
+  fossil: '#b8a98a',
+  egg: '#fff3c4',
+  milk: '#e8f4ff',
+  cabbage: '#8bc34a',
+  sunflower: '#ffd23f',
+  wheat: '#d4a72c',
 };
 
 const FLOWER_COLORS = [0xff5a7a, 0xffd23f, 0xb86bff, 0xffffff, 0xff8a3c, 0x4cc9f0];
@@ -59,6 +91,85 @@ function buildSpotModel(spot: Spot): T.Group {
       top.position.set(x, 0.22 * s, z);
       g.add(st, top);
     }
+  } else if (spot.kind === 'insect') {
+    // un insecte qui vole en rond au-dessus de l'herbe (animé par Activities.update)
+    const icon = ['🦋', '🐝', '🐞'][spot.id % 3]!;
+    const s = new T.Sprite(new T.SpriteMaterial({ map: emojiTexture(icon), transparent: true, fog: false, depthWrite: false }));
+    s.scale.setScalar(0.5);
+    s.position.y = 1.1;
+    s.name = 'floater';
+    g.add(s);
+  } else if (spot.kind === 'fossil') {
+    // terre fraîchement retournée, avec quelques fissures et un morceau d'os qui dépasse
+    const dirt = new T.Mesh(new T.CircleGeometry(0.6, 14), mat(0x5a4330));
+    dirt.rotation.x = -Math.PI / 2;
+    dirt.position.y = 0.03;
+    g.add(dirt);
+    for (let i = 0; i < 4; i++) {
+      const crack = new T.Mesh(new T.BoxGeometry(0.05, 0.02, 0.7), mat(0x2f2318));
+      crack.position.y = 0.045;
+      crack.rotation.y = (i / 4) * Math.PI + r() * 0.4;
+      g.add(crack);
+    }
+    const bone = mat(0xf1e6d0);
+    const shaft = new T.Mesh(new T.CylinderGeometry(0.04, 0.04, 0.34, 6), bone);
+    shaft.rotation.z = 1.2;
+    shaft.position.set(0.1, 0.12, 0.05);
+    const knob = new T.Mesh(new T.SphereGeometry(0.07, 6, 5), bone);
+    knob.position.set(-0.05, 0.16, 0);
+    g.add(shaft, knob);
+  } else if (spot.kind === 'egg') {
+    const nest = new T.Mesh(new T.TorusGeometry(0.34, 0.1, 6, 12), mat(0xc9a14a));
+    nest.rotation.x = Math.PI / 2;
+    nest.position.y = 0.1;
+    g.add(nest);
+    const egg = mat(0xfff3dc);
+    for (let i = 0; i < 3; i++) {
+      const e = new T.Mesh(new T.SphereGeometry(0.1, 8, 6), egg);
+      e.scale.y = 1.3;
+      e.position.set(Math.cos(i * 2.1) * 0.12, 0.17, Math.sin(i * 2.1) * 0.12);
+      g.add(e);
+    }
+  } else if (spot.kind === 'milk') {
+    const bucket = new T.Mesh(new T.CylinderGeometry(0.28, 0.22, 0.42, 12), new T.MeshStandardMaterial({ color: 0xb8bec6, metalness: 0.6, roughness: 0.4 }));
+    bucket.position.y = 0.21;
+    const milk = new T.Mesh(new T.CircleGeometry(0.26, 12), mat(0xf6fbff));
+    milk.rotation.x = -Math.PI / 2;
+    milk.position.y = 0.4;
+    const handle = new T.Mesh(new T.TorusGeometry(0.26, 0.02, 5, 12, Math.PI), mat(0x6f7681));
+    handle.position.y = 0.42;
+    g.add(bucket, milk, handle);
+  } else if (spot.kind === 'cabbage') {
+    for (let i = 0; i < 3; i++) {
+      const c = new T.Mesh(new T.SphereGeometry(0.28, 9, 7), mat(i % 2 ? 0x8bc34a : 0x7cb342));
+      c.position.set(Math.cos(i * 2.1) * 0.35, 0.26, Math.sin(i * 2.1) * 0.35);
+      c.scale.y = 0.85;
+      g.add(c);
+    }
+  } else if (spot.kind === 'sunflower') {
+    for (let i = 0; i < 3; i++) {
+      const x = Math.cos(i * 2.1) * 0.4, z = Math.sin(i * 2.1) * 0.4, h = 1.2 + r() * 0.4;
+      const stem = new T.Mesh(new T.CylinderGeometry(0.03, 0.04, h, 5), stemMat);
+      stem.position.set(x, h / 2, z);
+      const head = new T.Mesh(new T.CylinderGeometry(0.24, 0.24, 0.05, 12), mat(0xffd23f));
+      head.rotation.x = Math.PI / 2.4;
+      head.position.set(x, h, z);
+      const heart = new T.Mesh(new T.CylinderGeometry(0.11, 0.11, 0.06, 10), mat(0x5a3b24));
+      heart.rotation.x = Math.PI / 2.4;
+      heart.position.set(x, h + 0.01, z + 0.02);
+      g.add(stem, head, heart);
+    }
+  } else if (spot.kind === 'wheat') {
+    const gold = mat(0xd4a72c);
+    for (let i = 0; i < 12; i++) {
+      const a = r() * Math.PI * 2, d = r() * 0.5, h = 0.7 + r() * 0.25;
+      const stalk = new T.Mesh(new T.CylinderGeometry(0.012, 0.015, h, 4), gold);
+      stalk.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d);
+      const ear = new T.Mesh(new T.SphereGeometry(0.035, 5, 4), gold);
+      ear.scale.y = 3;
+      ear.position.set(stalk.position.x, h + 0.04, stalk.position.z);
+      g.add(stalk, ear);
+    }
   } else {
     const bush = new T.Mesh(new T.SphereGeometry(0.62, 10, 8), mat(0x2f7d32));
     bush.position.y = 0.5;
@@ -82,6 +193,7 @@ function buildSpotModel(spot: Spot): T.Group {
  */
 export class Activities {
   private spotGroups = new Map<number, T.Group>();
+  private floaters: T.Group[] = [];
   private depleted = new Set<number>();
   private fishState: 'idle' | 'waiting' | 'bite' = 'idle';
   private bobber = new T.Group();
@@ -162,10 +274,16 @@ export class Activities {
       g.userData['dynamic'] = true;
       ctx.scene.add(g);
       this.spotGroups.set(spot.id, g);
+      if (spot.kind === 'insect') this.floaters.push(g);
       ctx.interactables.push({
         pos: g.position,
         radius: 2.6,
-        label: () => (this.host.online() && !this.depleted.has(spot.id) ? KIND_LABEL[spot.kind] : null),
+        label: () => {
+          if (!this.host.online() || this.depleted.has(spot.id)) return null;
+          const tool = SPOT_TOOL[spot.kind];
+          if (tool && !this.host.hasTool(tool)) return `${KIND_LABEL[spot.kind]} (il vous faut : ${ITEMS[tool]?.name.toLowerCase()})`;
+          return KIND_LABEL[spot.kind];
+        },
         action: () => this.host.send({ t: 'gather', spot: spot.id }),
       });
     }
@@ -173,7 +291,7 @@ export class Activities {
       SPOTS.filter((s) => this.host.online() && !this.depleted.has(s.id)).map((s) => ({
         x: s.x,
         z: s.z,
-        color: s.kind === 'flower' ? '#ff7aa8' : s.kind === 'fruit' ? '#e63946' : '#c79a5a',
+        color: MINIMAP_COLOR[s.kind],
         size: 1.6,
       })),
     );
@@ -208,14 +326,14 @@ export class Activities {
     if (!this.host.online()) return null;
     if (this.fishState === 'bite') return '❗ Ferrer !';
     if (this.fishState === 'waiting') return 'Rentrer la ligne (patientez : ça va mordre)';
-    return this.host.hasRod() ? 'Pêcher' : 'Pêcher (il vous faut une canne : quincaillerie)';
+    return this.host.hasTool('rod') ? 'Pêcher' : 'Pêcher (il vous faut une canne : quincaillerie)';
   }
 
   private fishAction() {
     if (!this.host.online()) return;
     if (this.fishState === 'bite') this.host.send({ t: 'fish', op: 'reel' });
     else if (this.fishState === 'waiting') this.host.send({ t: 'fish', op: 'cancel' });
-    else if (!this.host.hasRod()) this.ctx.hud.toast('🎣 Il vous faut une canne à pêche : la quincaillerie en vend.', 3200);
+    else if (!this.host.hasTool('rod')) this.ctx.hud.toast('🎣 Il vous faut une canne à pêche : la quincaillerie en vend.', 3200);
     else {
       this.aimBobber();
       this.host.send({ t: 'fish', op: 'cast' });
@@ -274,6 +392,12 @@ export class Activities {
   }
 
   private update(_dt: number, t: number) {
+    // insectes : vol en rond
+    for (const g of this.floaters) {
+      const s = g.getObjectByName('floater')!;
+      const k = t * 1.3 + g.position.x;
+      s.position.set(Math.cos(k) * 0.5, 1.1 + Math.sin(k * 2.1) * 0.18, Math.sin(k) * 0.5);
+    }
     if (this.fishState === 'idle') return;
     // le joueur s'éloigne de l'étang : on range la canne (le fil ne doit pas rester tendu à travers le village)
     const pp = this.ctx.player.pos;

@@ -2,7 +2,17 @@ import { INVENTORY_SLOTS, STACK_MAX } from './constants';
 
 /** Familles d'objets : les commerces n'achètent que certaines familles, et le cours du marché varie par famille. */
 export type ItemCategory =
-  'good' | 'fish' | 'mushroom' | 'fruit' | 'flower' | 'dish' | 'tool' | 'junk';
+  | 'good'
+  | 'fish'
+  | 'mushroom'
+  | 'fruit'
+  | 'flower'
+  | 'dish'
+  | 'insect'
+  | 'fossil'
+  | 'farm'
+  | 'tool'
+  | 'junk';
 
 /** Un objet du jeu. Le catalogue vit dans `shared/` : le serveur s'y réfère pour valider prix et contenu des poches. */
 export interface ItemDef {
@@ -37,8 +47,145 @@ const def = (d: ItemDef): ItemDef => d;
 const good = (id: string, name: string, icon: string): ItemDef =>
   def({ id, name, icon, category: 'good', price: GOODS_PRICE });
 
+/** Objets ajoutés avec la ferme, les insectes et les fossiles. */
+const EXTRA_ITEMS: ItemDef[] = [
+  // outils
+  def({
+    id: 'net',
+    name: 'Filet à papillons',
+    icon: '🥅',
+    category: 'tool',
+    price: 3,
+    durability: 15,
+  }),
+  def({ id: 'shovel', name: 'Pelle', icon: '⛏️', category: 'tool', price: 3, durability: 15 }),
+  // insectes (selon l'heure et la météo)
+  def({
+    id: 'papillon',
+    name: 'Papillon',
+    icon: '🦋',
+    category: 'insect',
+    sell: 3,
+    collectible: true,
+  }),
+  def({
+    id: 'abeille',
+    name: 'Abeille',
+    icon: '🐝',
+    category: 'insect',
+    sell: 2,
+    collectible: true,
+  }),
+  def({
+    id: 'coccinelle',
+    name: 'Coccinelle',
+    icon: '🐞',
+    category: 'insect',
+    sell: 2,
+    collectible: true,
+  }),
+  def({
+    id: 'escargot',
+    name: 'Escargot',
+    icon: '🐌',
+    category: 'insect',
+    sell: 1,
+    collectible: true,
+  }),
+  def({
+    id: 'luciole',
+    name: 'Luciole',
+    icon: '🌟',
+    category: 'insect',
+    sell: 4,
+    collectible: true,
+  }),
+  def({
+    id: 'scarabee',
+    name: 'Scarabée',
+    icon: '🪲',
+    category: 'insect',
+    sell: 5,
+    collectible: true,
+  }),
+  // fossiles (à déterrer à la pelle)
+  def({
+    id: 'ammonite',
+    name: 'Ammonite',
+    icon: '🐚',
+    category: 'fossil',
+    sell: 8,
+    collectible: true,
+  }),
+  def({
+    id: 'fougere_fossile',
+    name: 'Fougère fossile',
+    icon: '🍃',
+    category: 'fossil',
+    sell: 6,
+    collectible: true,
+  }),
+  def({
+    id: 'trilobite',
+    name: 'Trilobite',
+    icon: '🦂',
+    category: 'fossil',
+    sell: 7,
+    collectible: true,
+  }),
+  def({
+    id: 'dent_requin',
+    name: 'Dent de requin',
+    icon: '🦷',
+    category: 'fossil',
+    sell: 10,
+    collectible: true,
+  }),
+  def({
+    id: 'os_dino',
+    name: 'Os de dinosaure',
+    icon: '🦴',
+    category: 'fossil',
+    sell: 15,
+    collectible: true,
+  }),
+  def({ id: 'caillou', name: 'Caillou', icon: '🪨', category: 'junk' }),
+  // produits de la ferme
+  def({ id: 'oeuf', name: 'Œuf', icon: '🥚', category: 'farm', sell: 2 }),
+  def({ id: 'lait', name: 'Lait', icon: '🥛', category: 'farm', sell: 3 }),
+  def({ id: 'chou', name: 'Chou', icon: '🥬', category: 'farm', sell: 2 }),
+  def({ id: 'tournesol', name: 'Tournesol', icon: '🌻', category: 'farm', sell: 2 }),
+  def({ id: 'ble', name: 'Gerbe de blé', icon: '🌾', category: 'farm', sell: 1 }),
+  // plats de la ferme
+  def({
+    id: 'omelette',
+    name: 'Omelette',
+    icon: '🍳',
+    category: 'dish',
+    sell: 7,
+    collectible: true,
+  }),
+  def({
+    id: 'soupe_chou',
+    name: 'Soupe au chou',
+    icon: '🍲',
+    category: 'dish',
+    sell: 12,
+    collectible: true,
+  }),
+  def({
+    id: 'galette',
+    name: 'Galette de blé',
+    icon: '🫓',
+    category: 'dish',
+    sell: 9,
+    collectible: true,
+  }),
+];
+
 export const ITEMS: Readonly<Record<string, ItemDef>> = Object.fromEntries(
   [
+    ...EXTRA_ITEMS,
     // outils
     def({
       id: 'rod',
@@ -196,7 +343,9 @@ export const SHOP_GOODS: Readonly<Record<string, string>> = {
 export const SHOP_BUYS: Readonly<Record<string, readonly ItemCategory[]>> = {
   fish: ['fish'],
   sushi: ['fish'],
-  grocery: ['fruit', 'mushroom'],
+  grocery: ['fruit', 'mushroom', 'farm'],
+  pets: ['insect'],
+  antiques: ['fossil'],
   florist: ['flower'],
   tea: ['dish'],
   crepes: ['dish'],
@@ -207,9 +356,25 @@ export function itemDef(id: string): ItemDef | undefined {
 }
 
 /** Article vendu par un commerce, avec son prix. */
-export function shopGood(shop: string): { item: ItemDef; price: number } | undefined {
-  const id = SHOP_GOODS[shop];
-  const item = id ? ITEMS[id] : undefined;
+/** Articles supplémentaires vendus par un commerce (la quincaillerie propose plusieurs outils). */
+export const SHOP_EXTRA: Readonly<Record<string, readonly string[]>> = {
+  hardware: ['net', 'shovel'],
+};
+
+/** Identifiants de tous les articles vendus par un commerce (le premier est celui du comptoir). */
+export function shopOffers(shop: string): string[] {
+  const main = SHOP_GOODS[shop];
+  return main ? [main, ...(SHOP_EXTRA[shop] ?? [])] : [];
+}
+
+/** Article d'un commerce avec son prix ; `itemId` choisit parmi plusieurs articles (le premier par défaut). */
+export function shopGood(
+  shop: string,
+  itemId?: string,
+): { item: ItemDef; price: number } | undefined {
+  const offers = shopOffers(shop);
+  const id = itemId ?? offers[0];
+  const item = id && offers.includes(id) ? ITEMS[id] : undefined;
   return item ? { item, price: item.price ?? GOODS_PRICE } : undefined;
 }
 

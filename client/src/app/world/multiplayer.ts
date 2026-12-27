@@ -10,6 +10,7 @@ import {
   itemDef,
   sellableIn,
   shopGood,
+  shopOffers,
   validateNickname,
   type ItemStack,
   type PlayerInfo,
@@ -193,7 +194,7 @@ export class Multiplayer {
         this.activities ??= new Activities(this.ctx, {
           send: (m) => this.net.send(m),
           online: () => this.net.online,
-          hasRod: () => this.inventory.some((s) => s.id === 'rod' && (s.dur ?? 0) > 0),
+          hasTool: (id) => this.inventory.some((s) => s.id === id && (s.dur ?? 0) > 0),
           openCooking: () => this.openCooking(),
         });
         this.activities.setDepleted(msg.depleted);
@@ -321,14 +322,14 @@ export class Multiplayer {
       this.donations.set(rid, item);
       this.net.send({ t: 'donate', item, rid });
     };
-    g.buyGoods = (shop, done) => {
-      if (!SHOP_GOODS[shop]) return false;
+    g.buyGoods = (shop, done, item) => {
+      if (!shopGood(shop, item)) return false;
       if (!this.net.online) {
         this.ctx.hud.toast('📡 Connexion perdue : achat impossible pour le moment.', 2500);
         done(false);
         return true;
       }
-      const price = shopGood(shop)?.price ?? GOODS_PRICE;
+      const price = shopGood(shop, item)?.price ?? GOODS_PRICE;
       if (g.coins < price) {
         this.ctx.hud.toast(`🪙 Il vous faut ${price} pièce${price > 1 ? 's' : ''} dorée${price > 1 ? 's' : ''} (trouvez-en dans le village !)`, 2800);
         this.ctx.sfx.beep(220, 0.25);
@@ -342,9 +343,10 @@ export class Multiplayer {
         done(false);
       }, 5000);
       this.pending.set(rid, { done, timer });
-      this.net.send({ t: 'buy', shop, rid });
+      this.net.send(item ? { t: 'buy', shop, rid, item } : { t: 'buy', shop, rid });
       return true;
     };
+    g.openShop = (shop, keeper) => this.openShop(shop, keeper);
     const admin = document.getElementById('admin');
     if (admin) admin.style.display = 'none'; // le bouton « +20 pièces » n'a pas sa place en ligne
   }
@@ -422,7 +424,7 @@ export class Multiplayer {
       depleted: '🌿 Quelqu’un est déjà passé par là : ça repousse !',
       far: '📍 Vous êtes trop loin.',
       nothing: '🛒 Rien à vendre ici, ou il vous manque des ingrédients.',
-      tool: '🎣 Il vous faut une canne à pêche en bon état.',
+      tool: '🧰 Il vous faut le bon outil, en bon état (la quincaillerie en vend).',
     };
     const text = m.error ? errors[m.error] : undefined;
     if (text) hud.toast(text, 2600);
@@ -440,6 +442,9 @@ export class Multiplayer {
         fruit: `🧺 Vous avez cueilli : ${def.name}`,
         flower: `🧺 Vous avez cueilli : ${def.name}`,
         dish: `🍳 C'est prêt : ${def.name} !`,
+        insect: `🦋 Vous avez attrapé : ${def.name} !`,
+        fossil: `⛏️ Vous avez déterré : ${def.name} !`,
+        farm: `🧺 Vous avez récolté : ${def.name}`,
       };
       hud.toast(text[def.category] ?? `${def.icon} ${def.name} rangé dans vos poches (K)`, 2600);
       if (def.category === 'fish') this.activities?.celebrateCatch();
@@ -450,7 +455,10 @@ export class Multiplayer {
       this.ui.setCollection(this.collectionIds());
       hud.banner('✨ Nouvelle découverte !', def ? `${def.icon} ${def.name} entre dans votre collection` : '', 3800);
     }
-    if (m.broken) hud.toast('🎣 Votre canne s’est cassée ! Une neuve coûte 4 🪙 à la quincaillerie.', 4200);
+    if (m.broken) {
+      const tool = m.tool ? itemDef(m.tool) : undefined;
+      hud.toast(`${tool?.icon ?? '🧰'} ${tool?.name ?? 'Votre outil'} s’est cassé(e) ! Une neuve coûte ${tool?.price ?? 4} 🪙 à la quincaillerie.`, 4200);
+    }
     if (m.gained !== undefined) hud.toast(`💰 Vente conclue : +${m.gained} 🪙`, 2800);
   }
 
@@ -458,6 +466,25 @@ export class Multiplayer {
 
   private collectionIds(): string[] {
     return [...this.collection];
+  }
+
+  /** Menu d'un commerce qui vend plusieurs articles (outils de la quincaillerie). */
+  private openShop(shop: string, keeper: string) {
+    if (!this.net.online) return;
+    this.ui.openMenu(() => ({
+      title: `🛒 ${keeper} — articles en vente`,
+      hint: 'Les outils s’usent à chaque utilisation. Échap pour fermer.',
+      rows: shopOffers(shop).map((id) => {
+        const def = ITEMS[id]!;
+        const price = def.price ?? GOODS_PRICE;
+        return {
+          label: `${def.icon} ${def.name} — ${price} 🪙`,
+          sub: def.durability ? `${def.durability} utilisations${countItem(this.inventory, id) ? ` · vous en avez ${countItem(this.inventory, id)}` : ''}` : undefined,
+          enabled: this.ctx.game.coins >= price,
+          onPick: () => this.ctx.game.buyGoods?.(shop, () => undefined, id),
+        };
+      }),
+    }));
   }
 
   /** Menu des recettes du feu de camp. */

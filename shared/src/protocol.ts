@@ -113,6 +113,8 @@ export interface BuyMessage {
   t: 'buy';
   shop: string;
   rid: number;
+  /** article choisi quand le commerce en propose plusieurs (la quincaillerie) ; sinon celui du comptoir */
+  item?: string;
 }
 
 /** Cueillette d'un emplacement du village (champignons, fruits, fleurs) : partagé, il repousse avec le temps. */
@@ -270,8 +272,10 @@ export interface WalletMessage {
   gained?: number;
   /** première fois que l'objet est obtenu : il entre dans la collection */
   isNew?: boolean;
-  /** la canne s'est cassée */
+  /** un outil s'est cassé (il disparaît des poches) */
   broken?: boolean;
+  /** identifiant de l'outil cassé */
+  tool?: string;
 }
 
 /** Étape de la pêche : en attente d'une touche, ça mord (il faut ferrer vite), poisson perdu, ou terminé. */
@@ -386,9 +390,11 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return { t: 'collect', coin };
     }
     case 'buy': {
-      const { shop, rid } = data;
+      const { shop, rid, item } = data;
       if (!isString(shop, 40) || shop.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
-      return { t: 'buy', shop, rid };
+      if (item === undefined) return { t: 'buy', shop, rid };
+      if (!isString(item, 40) || item.length === 0) return null;
+      return { t: 'buy', shop, rid, item };
     }
     case 'gather': {
       const { spot } = data;
