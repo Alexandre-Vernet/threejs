@@ -6,12 +6,13 @@ import {
   PROTOCOL_VERSION,
   SPOTS,
   encode,
+  nicknameKey,
   type ClientMessage,
   type ServerMessage,
 } from '@rivecourt/shared';
 import { WorldClock } from './clock';
 import { Hub, type Connection, type Handle } from './hub';
-import { MemoryStore, hashToken } from './store';
+import { MemoryStore, hashToken, newProfile, type Profile } from './store';
 
 class FakeConn implements Connection {
   received: ServerMessage[] = [];
@@ -884,5 +885,251 @@ describe('voitures', () => {
     a.send({ t: 'move', x: 99, y: 0, z: 99, yaw: 0, st: 'walk' });
     a.handle.close();
     assert.deepEqual(open('Alice', 'token-alice-0001').conn.last('welcome')?.car, CAR_SLOTS[0]);
+  });
+});
+
+describe('vie sociale', () => {
+  const village = (kit: { id: string; qty: number }[] = []) => {
+    const store = new MemoryStore();
+    const h = new Hub({ now: () => now, store, starterKit: kit });
+    const open = (name: string, token: string) => {
+      const conn = new FakeConn();
+      const handle = h.connect(conn);
+      const send = (m: ClientMessage) => handle.receive(encode(m));
+      send(hello(name, token));
+      return { conn, send, handle, token };
+    };
+    const profile = (token: string) => store.findByToken(hashToken(token))!;
+    /** crée un profil à l'avance (le Hub le retrouve à la connexion) */
+    const seed = (name: string, token: string, patch: Partial<Profile>) =>
+      store.create({
+        ...newProfile(hashToken(token), name, nicknameKey(name), 0, now),
+        ...patch,
+      });
+    return { h, open, store, profile, seed };
+  };
+  const stand = (c: { send(m: ClientMessage): void }, x: number, z: number) => c.send(move(x, z));
+  const befriend = (
+    a: ReturnType<ReturnType<typeof village>['open']>,
+    b: typeof a,
+    nameB: string,
+    nameA: string,
+  ) => {
+    a.send({ t: 'friend', op: 'request', name: nameB });
+    b.send({ t: 'friend', op: 'accept', name: nameA });
+  };
+
+  it('demande d’ami : l’autre est prévenu en direct, puis la liste est mise à jour des deux côtés', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'friend', op: 'request', name: 'bobby' });
+    assert.deepEqual(b.conn.last('friends')?.state.requests, ['Alice']);
+    assert.deepEqual(a.conn.last('friends')?.state.sent, ['Bobby']);
+    assert.match(b.conn.last('notice')!.text, /Alice/);
+    b.send({ t: 'friend', op: 'accept', name: 'Alice' });
+    assert.deepEqual(a.conn.last('friends')?.state.friends, [
+      { name: 'Bobby', online: true, id: 2 },
+    ]);
+    assert.deepEqual(b.conn.last('friends')?.state.friends, [
+      { name: 'Alice', online: true, id: 1 },
+    ]);
+  });
+
+  it('renvoie l’erreur quand la demande échoue', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'friend', op: 'request', name: 'Personne' });
+    assert.deepEqual(a.conn.last('friendResult'), {
+      t: 'friendResult',
+      op: 'request',
+      ok: false,
+      error: 'unknown',
+      name: 'Personne',
+    });
+  });
+
+  it('la présence des amis suit leur arrivée et leur départ', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    befriend(a, b, 'Bobby', 'Alice');
+    b.handle.close();
+    assert.equal(a.conn.last('friends')?.state.friends[0]?.online, false);
+    const b2 = open('Bobby', 'token-bobby-0002');
+    assert.equal(a.conn.last('friends')?.state.friends[0]?.online, true);
+    assert.match(a.conn.last('notice')!.text, /Bobby est en ligne/);
+    assert.equal(b2.conn.last('welcome')?.friends.friends[0]?.name, 'Alice');
+  });
+
+  it('rejoindre un ami : téléportation à côté de lui, refusée s’il n’est pas ami ou s’il est dans un bâtiment', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    const c = open('Claire', 'token-claire-0003');
+    stand(a, 0, 0);
+    stand(b, 40, 25);
+    stand(c, 5, 5);
+    a.send({ t: 'tpfriend', id: 2 });
+    assert.equal(a.conn.last('friendResult')?.error, 'offline', 'pas encore amis');
+    befriend(a, b, 'Bobby', 'Alice');
+    a.send({ t: 'tpfriend', id: 2 });
+    const tp = a.conn.last('teleport')!;
+    assert.ok(Math.hypot(tp.x - 40, tp.z - 25) < 3);
+    assert.equal(a.conn.last('friendResult')?.ok, true);
+    stand(b, 3000, 3000); // Bobby est entré dans un bâtiment
+    a.send({ t: 'tpfriend', id: 2 });
+    assert.equal(a.conn.last('friendResult')?.error, 'far');
+    a.send({ t: 'tpfriend', id: 3 });
+    assert.equal(a.conn.last('friendResult')?.error, 'offline');
+  });
+
+  it('la maison réglée sur « amis » accueille les amis du propriétaire sans les inscrire', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'claim', plot: 2 });
+    a.send({ t: 'settings', perm: 'friends', allowed: [] });
+    b.send({ t: 'visit', plot: 2 });
+    assert.equal(b.conn.last('homeResult')?.error, 'locked');
+    befriend(a, b, 'Bobby', 'Alice');
+    b.send({ t: 'visit', plot: 2 });
+    assert.equal(b.conn.last('home')?.view.plot, 2);
+  });
+
+  it('émote : diffusée à tous, avec une cadence limitée et des noms connus seulement', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'emote', name: 'wave' });
+    assert.deepEqual(b.conn.last('emote'), { t: 'emote', id: 1, name: 'wave' });
+    a.send({ t: 'emote', name: 'wave' });
+    a.send({ t: 'emote', name: 'wave' });
+    a.send({ t: 'emote', name: 'wave' });
+    assert.equal(b.conn.of('emote').length, 2, 'rafale de 2 puis limite');
+    a.send({ t: 'emote', name: 'inconnue' });
+    assert.equal(a.conn.closed, true, 'une émote inconnue est un message invalide');
+    assert.equal(b.conn.of('emote').length, 2);
+  });
+
+  const tradeSetup = () => {
+    const v = village();
+    v.seed('Alice', 'token-alice-0001', { money: 20, inventory: [{ id: 'carpe', qty: 3 }] });
+    v.seed('Bobby', 'token-bobby-0002', { money: 0 });
+    const a = v.open('Alice', 'token-alice-0001');
+    const b = v.open('Bobby', 'token-bobby-0002');
+    stand(a, 10, 10);
+    stand(b, 12, 10);
+    return { ...v, a, b };
+  };
+
+  it('échange complet : invitation, offres, double confirmation, poches et pièces mises à jour', () => {
+    const { a, b, profile } = tradeSetup();
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    assert.equal(a.conn.last('tradeState')?.state?.incoming, false);
+    assert.equal(b.conn.last('tradeState')?.state?.incoming, true);
+    b.send({ t: 'trade', op: 'accept' });
+    assert.equal(a.conn.last('tradeState')?.state?.phase, 'open');
+    a.send({ t: 'offer', items: [{ id: 'carpe', qty: 2 }], coins: 5 });
+    assert.deepEqual(b.conn.last('tradeState')?.state?.theirs.items, [{ id: 'carpe', qty: 2 }]);
+    a.send({ t: 'trade', op: 'confirm' });
+    assert.equal(b.conn.last('tradeState')?.state?.theirs.confirmed, true);
+    b.send({ t: 'trade', op: 'confirm' });
+    assert.equal(a.conn.last('tradeState')?.event, 'done');
+    assert.equal(b.conn.last('tradeState')?.state, null);
+    assert.equal(profile(a.token).money, 15);
+    assert.equal(profile(b.token).money, 5);
+    assert.equal(b.conn.last('wallet')?.inventory.find((s) => s.id === 'carpe')?.qty, 2);
+    assert.equal(a.conn.last('wallet')?.inventory.find((s) => s.id === 'carpe')?.qty, 1);
+  });
+
+  it('refuse d’inviter quelqu’un de trop loin ; le refus et l’annulation préviennent l’autre', () => {
+    const { a, b } = tradeSetup();
+    stand(b, 200, 10);
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    assert.equal(a.conn.last('tradeState')?.event, 'far');
+    stand(b, 12, 10);
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    b.send({ t: 'trade', op: 'decline' });
+    assert.equal(a.conn.last('tradeState')?.event, 'declined');
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    b.send({ t: 'trade', op: 'accept' });
+    a.send({ t: 'trade', op: 'cancel' });
+    assert.equal(b.conn.last('tradeState')?.event, 'cancelled');
+    assert.equal(b.conn.last('tradeState')?.state, null);
+  });
+
+  it('un offre impossible est refusée sans fermer l’échange ; rien ne bouge', () => {
+    const { a, b, profile } = tradeSetup();
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    b.send({ t: 'trade', op: 'accept' });
+    a.send({ t: 'offer', items: [{ id: 'carpe', qty: 50 }], coins: 0 });
+    const st = a.conn.last('tradeState')!;
+    assert.equal(st.event, 'missing');
+    assert.equal(st.state?.phase, 'open');
+    a.send({ t: 'offer', items: [], coins: 999 });
+    assert.equal(a.conn.last('tradeState')?.event, 'missing');
+    assert.equal(profile(a.token).money, 20);
+  });
+
+  it('un joueur qui s’éloigne ou se déconnecte met fin à l’échange', () => {
+    const { h, a, b } = tradeSetup();
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    b.send({ t: 'trade', op: 'accept' });
+    stand(b, 300, 10);
+    h.tick();
+    assert.equal(a.conn.last('tradeState')?.event, 'far');
+    stand(b, 12, 10);
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    b.send({ t: 'trade', op: 'accept' });
+    b.handle.close();
+    assert.equal(a.conn.last('tradeState')?.event, 'cancelled');
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    assert.equal(a.conn.last('tradeState')?.event, 'unknown');
+  });
+
+  it('les invitations sans réponse expirent', () => {
+    const { h, a } = tradeSetup();
+    a.send({ t: 'trade', op: 'invite', id: 2 });
+    now += 31_000;
+    h.tick();
+    assert.equal(a.conn.last('tradeState')?.event, 'expired');
+  });
+
+  it('projet du village : dons débités, annoncés à tous, puis projet suivant', () => {
+    const v = village();
+    v.seed('Alice', 'token-alice-0001', { money: 500 });
+    v.seed('Bobby', 'token-bobby-0002', { money: 3 });
+    const a = v.open('Alice', 'token-alice-0001');
+    const b = v.open('Bobby', 'token-bobby-0002');
+    const profile = v.profile;
+    a.send({ t: 'fund', amount: 100 });
+    assert.equal(profile(a.token).money, 400);
+    assert.deepEqual(b.conn.last('project')?.donor, { name: 'Alice', amount: 100 });
+    assert.equal(b.conn.last('project')?.state.current?.funded, 100);
+    a.send({ t: 'fund', amount: 100 });
+    assert.match(b.conn.last('notice')!.text, /Kiosque/);
+    assert.deepEqual(b.conn.last('project')?.state.done, ['kiosque']);
+    assert.equal(b.conn.last('project')?.state.current?.id, 'guirlandes');
+    // pas assez d'argent
+    b.send({ t: 'fund', amount: 10 });
+    assert.equal(b.conn.last('wallet')?.error, 'funds');
+    assert.equal(profile(b.token).money, 3);
+  });
+
+  it('les amis et le projet survivent à un redémarrage du serveur', () => {
+    const { open, store, seed } = village();
+    seed('Alice', 'token-alice-0001', { money: 100 });
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    befriend(a, b, 'Bobby', 'Alice');
+    a.send({ t: 'fund', amount: 40 });
+    const h2 = new Hub({ now: () => now, store, starterKit: [] });
+    const conn = new FakeConn();
+    const hd = h2.connect(conn);
+    hd.receive(encode(hello('Alice', 'token-alice-0001')));
+    const w = conn.last('welcome')!;
+    assert.equal(w.friends.friends[0]?.name, 'Bobby');
+    assert.equal(w.project.current?.funded, 40);
   });
 });

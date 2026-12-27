@@ -89,6 +89,8 @@ export class OnlineUi {
   onSend: (text: string) => void = () => undefined;
   onReport: (id: number, name: string) => void = () => undefined;
   onToggleMute: (name: string) => void = () => undefined;
+  onFriendRequest: (name: string) => void = () => undefined;
+  onTradeInvite: (id: number) => void = () => undefined;
 
   constructor(private canvas: HTMLCanvasElement) {
     const hud = document.querySelector('.hud') as HTMLElement;
@@ -507,6 +509,17 @@ export class OnlineUi {
       name.style.color = nameColor(r.name);
       row.append(name);
       if (!r.self) {
+        const friend = h('button', '', '🤝');
+        friend.type = 'button';
+        friend.title = 'Demander en ami';
+        friend.onclick = () => this.onFriendRequest(r.name);
+        const trade = h('button', '', '🔄');
+        trade.type = 'button';
+        trade.title = 'Proposer un échange (restez proches)';
+        trade.onclick = () => {
+          this.togglePanel(false);
+          this.onTradeInvite(r.id);
+        };
         const mute = h('button', r.muted ? 'on' : '', r.muted ? '🔇' : '🔈');
         mute.type = 'button';
         mute.title = r.muted ? 'Réactiver ce joueur' : 'Masquer ses messages';
@@ -515,7 +528,7 @@ export class OnlineUi {
         report.type = 'button';
         report.title = 'Signaler ce joueur';
         report.onclick = () => this.onReport(r.id, r.name);
-        row.append(mute, report);
+        row.append(friend, trade, mute, report);
       }
       this.panel.append(row);
     }
@@ -531,6 +544,6 @@ export class OnlineUi {
       box.append(code, copy, h('div', 'rv-recovery-hint', 'Gardez-le : il permet de retrouver votre village sur un autre appareil.'));
       this.panel.append(box);
     }
-    this.panel.append(h('div', 'rv-players-hint', 'Tab ou Échap pour fermer'));
+    this.panel.append(h('div', 'rv-players-hint', 'Tab ou Échap pour fermer · G émotes · L amis'));
   }
 }

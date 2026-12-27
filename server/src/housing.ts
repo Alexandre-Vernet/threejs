@@ -49,6 +49,8 @@ export class Housing {
   constructor(
     private store: ProfileStore,
     private now: () => number,
+    /** les amis du propriétaire entrent aussi dans une maison réglée sur « amis » */
+    private areFriends: (a: string, b: string) => boolean = () => false,
   ) {
     for (const h of store.homes()) this.homes.set(h.plot, h);
   }
@@ -94,6 +96,7 @@ export class Housing {
   canVisit(home: HomeRecord, visitorHash: string, visitorName: string): boolean {
     if (home.ownerHash === visitorHash || home.perm === 'open') return true;
     if (home.perm === 'closed') return false;
+    if (this.areFriends(home.ownerHash, visitorHash)) return true;
     const key = nicknameKey(visitorName);
     return home.allowed.some((n) => nicknameKey(n) === key);
   }

@@ -85,3 +85,47 @@ describe('protocole : économie', () => {
     assert.equal(parseClientMessage('{"t":"buy","shop":"","rid":5}'), null);
   });
 });
+
+describe('messages sociaux', () => {
+  const p = (m: object) => parseClientMessage(JSON.stringify(m));
+
+  it('valide les ordres d’amis', () => {
+    assert.deepEqual(p({ t: 'friend', op: 'request', name: 'Bob' }), {
+      t: 'friend',
+      op: 'request',
+      name: 'Bob',
+    });
+    assert.equal(p({ t: 'friend', op: 'ban', name: 'Bob' }), null);
+    assert.equal(p({ t: 'friend', op: 'request', name: '' }), null);
+    assert.equal(p({ t: 'friend', op: 'request', name: 'x'.repeat(40) }), null);
+    assert.deepEqual(p({ t: 'tpfriend', id: 3 }), { t: 'tpfriend', id: 3 });
+    assert.equal(p({ t: 'tpfriend', id: 0 }), null);
+  });
+
+  it('valide les émotes (noms connus seulement)', () => {
+    assert.deepEqual(p({ t: 'emote', name: 'wave' }), { t: 'emote', name: 'wave' });
+    assert.equal(p({ t: 'emote', name: 'danse-interdite' }), null);
+  });
+
+  it('valide les échanges et les offres', () => {
+    assert.deepEqual(p({ t: 'trade', op: 'invite', id: 2 }), { t: 'trade', op: 'invite', id: 2 });
+    assert.deepEqual(p({ t: 'trade', op: 'confirm' }), { t: 'trade', op: 'confirm' });
+    assert.equal(p({ t: 'trade', op: 'steal' }), null);
+    assert.deepEqual(p({ t: 'offer', items: [{ id: 'carpe', qty: 2 }], coins: 5 }), {
+      t: 'offer',
+      items: [{ id: 'carpe', qty: 2 }],
+      coins: 5,
+    });
+    assert.equal(p({ t: 'offer', items: [{ id: 'carpe', qty: 0 }], coins: 0 }), null);
+    assert.equal(p({ t: 'offer', items: [], coins: -1 }), null);
+    assert.equal(p({ t: 'offer', items: Array(9).fill({ id: 'carpe', qty: 1 }), coins: 0 }), null);
+    assert.equal(p({ t: 'offer', items: 'x', coins: 0 }), null);
+  });
+
+  it('valide les dons au projet', () => {
+    assert.deepEqual(p({ t: 'fund', amount: 25 }), { t: 'fund', amount: 25 });
+    assert.equal(p({ t: 'fund', amount: 0 }), null);
+    assert.equal(p({ t: 'fund', amount: 101 }), null);
+    assert.equal(p({ t: 'fund', amount: 1.5 }), null);
+  });
+});

@@ -1084,3 +1084,266 @@ body.touch {
   text-align: center;
   font-weight: 600;
 }
+
+/* ---------- Vie sociale : émotes, amis, échanges, projet du village ---------- */
+.hud .rv-emotes {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: rgba(20, 28, 44, 0.92);
+  pointer-events: auto;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.hud .rv-emote {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 210, 63, 0.3);
+  }
+
+  small {
+    position: absolute;
+    right: 5px;
+    bottom: 2px;
+    font-size: 11px;
+    color: #fff;
+    opacity: 0.6;
+  }
+}
+
+.hud .rv-emote-icon {
+  font-size: 28px;
+}
+
+.hud .rv-friends-add {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 9px;
+    border: 2px solid #4a8fe0;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.96);
+    color: #1d2433;
+    font: inherit;
+    font-size: 14px;
+  }
+
+  button {
+    border: 0;
+    border-radius: 10px;
+    background: #ffd23f;
+    color: #3a2d00;
+    font-weight: 600;
+    padding: 0 12px;
+    cursor: pointer;
+  }
+}
+
+.hud .rv-friends-sub {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+
+.hud .rv-friends-sent,
+.hud .rv-friends-off {
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.hud .rv-friends-sent {
+  margin-top: 8px;
+}
+
+.hud .rv-dot {
+  font-size: 11px;
+  color: #6b7488;
+
+  &.on {
+    color: #5cdb7c;
+  }
+}
+
+.hud .rv-player button.ok {
+  background: rgba(92, 219, 124, 0.35);
+}
+
+.hud .rv-trade-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.hud .rv-trade-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+
+  small {
+    opacity: 0.7;
+  }
+}
+
+.hud .rv-trade-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 5px;
+  border-radius: 8px;
+  font-size: 13px;
+
+  &.on {
+    background: rgba(255, 210, 63, 0.22);
+  }
+
+  button {
+    width: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    cursor: pointer;
+  }
+}
+
+.hud .rv-trade-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud .rv-trade-qty {
+  min-width: 34px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud .rv-trade-coins {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+
+  input {
+    width: 64px;
+    padding: 4px 6px;
+    border: 2px solid #4a8fe0;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.96);
+    color: #1d2433;
+    font: inherit;
+  }
+}
+
+.hud .rv-trade-ok {
+  color: #7be08f;
+  opacity: 1 !important;
+}
+
+.hud .rv-trade-note {
+  display: block;
+  margin-top: 6px;
+  opacity: 0.7;
+}
+
+.hud .rv-project-done {
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(92, 219, 124, 0.2);
+  font-size: 13px;
+}
+
+.hud .rv-project-name {
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.hud .rv-project-desc {
+  margin: 2px 0 10px;
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+.hud .rv-project-bar {
+  height: 16px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+
+  i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #5cdb7c, #b8f07a);
+    transition: width 0.4s ease;
+  }
+}
+
+.hud .rv-project-count {
+  margin: 4px 0 8px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.hud .rv-project-give {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  button {
+    flex: 1;
+    min-width: 56px;
+    padding: 8px 6px;
+    border: 0;
+    border-radius: 10px;
+    background: rgba(255, 210, 63, 0.3);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    &:not(:disabled):hover {
+      background: rgba(255, 210, 63, 0.55);
+    }
+  }
+}
+
+.hud .rv-project-top {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 0;
+  font-size: 14px;
+}

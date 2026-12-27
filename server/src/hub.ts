@@ -24,7 +24,10 @@ import {
   type PlayerState,
   type RejectReason,
   type ServerMessage,
+  type FriendError,
+  type FriendOp,
   type HomeError,
+  type TradeError,
   type WalletMessage,
 } from '@rivecourt/shared';
 import * as activities from './activities';
@@ -33,6 +36,7 @@ import * as economy from './economy';
 import { Housing, type HomeResult } from './housing';
 import { containsBannedWord, maskBannedWords } from './profanity';
 import { TokenBucket } from './ratelimit';
+import { Friends, Trades, VillageProject, type Trader } from './social';
 import {
   MemoryStore,
   hashToken,
@@ -96,6 +100,11 @@ interface Session {
   gatherBucket: TokenBucket;
   /** courrier : une lettre toutes les 30 s (2 en rafale) */
   mailBucket: TokenBucket;
+  /** amis, émotes et échanges : limités pour qu'un client ne puisse pas inonder les autres joueurs */
+  socialBucket: TokenBucket;
+  emoteBucket: TokenBucket;
+  /** modifications d'une offre d'échange (le client les groupe, mais un script pourrait en envoyer des centaines) */
+  offerBucket: TokenBucket;
   /** voiture du joueur : où elle est garée (ou roule), et la place de parking qui lui a été attribuée */
   car?: CarPose;
   carSlot?: number;
@@ -140,6 +149,9 @@ export class Hub {
   /** vitrines du musée : objet → pseudo du donateur (communes à tous les joueurs) */
   private exhibits = new Map<string, string>();
   private housing: Housing;
+  private friends: Friends;
+  private trades: Trades;
+  private project: VillageProject;
   /** créations de profils récentes par adresse IP (anti-abus) */
   private creations = new Map<string, number[]>();
 
@@ -155,7 +167,10 @@ export class Hub {
     this.starterKit = opts.starterKit ?? [{ id: 'rod', qty: 1, dur: ROD_DURABILITY }];
     this.spots = new activities.Spots(this.now);
     for (const e of this.store.museum()) this.exhibits.set(e.item, e.donor);
-    this.housing = new Housing(this.store, this.now);
+    this.friends = new Friends(this.store);
+    this.housing = new Housing(this.store, this.now, (a, b) => this.friends.areFriends(a, b));
+    this.trades = new Trades(this.now);
+    this.project = new VillageProject(this.store);
   }
 
   get online(): number {
@@ -182,6 +197,9 @@ export class Hub {
       chatBucket: new TokenBucket(3, 1 / 1.5, this.now),
       gatherBucket: new TokenBucket(4, 1.5, this.now),
       mailBucket: new TokenBucket(2, 1 / 30, this.now),
+      socialBucket: new TokenBucket(6, 1 / 2, this.now),
+      emoteBucket: new TokenBucket(2, 1 / 2, this.now),
+      offerBucket: new TokenBucket(8, 2, this.now),
       lastChat: null,
       mutedUntil: 0,
     };
@@ -293,6 +311,19 @@ export class Hub {
         if (!r.ok) return this.homeResult(s, 'mailDelete', r);
         return this.pushMailbox(s.profile!.tokenHash);
       }
+      case 'friend':
+        return this.onFriend(s, msg.op, msg.name);
+      case 'tpfriend':
+        return this.onTpFriend(s, msg.id);
+      case 'emote':
+        if (!s.emoteBucket.take()) return;
+        return this.broadcast({ t: 'emote', id: s.id, name: msg.name });
+      case 'trade':
+        return this.onTrade(s, msg.op, msg.id);
+      case 'offer':
+        return this.onOffer(s, msg.items, msg.coins);
+      case 'fund':
+        return this.onFund(s, msg.amount);
       case 'fish':
         return this.onFish(s, msg.op);
       case 'chat':
@@ -421,9 +452,12 @@ export class Hub {
       cars: [...this.players.values()]
         .filter((p) => p !== s && p.car)
         .map((p) => ({ id: p.id, ...p.car! })),
+      friends: this.friendsState(s),
+      project: this.project.state(),
     });
     this.broadcast({ t: 'join', player: info }, s);
     this.broadcast({ t: 'car', car: { id: s.id, ...s.car } }, s);
+    this.presenceChanged(s, 'arrive');
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
   }
 
@@ -494,6 +528,8 @@ export class Hub {
       this.reports.delete(s.id);
       for (const byReporter of this.reports.values()) byReporter.delete(s.id);
       this.broadcast({ t: 'leave', id: s.id });
+      this.endTrade(s.id, 'cancelled');
+      this.presenceChanged(s, 'leave');
       this.log(`- ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
       this.admitNext();
     }
@@ -637,6 +673,192 @@ export class Hub {
     this.homeResult(s, 'mail', r, plot);
   }
 
+  // ---------- amis, échanges, projet du village ----------
+
+  private playerByHash(hash: string): Session | undefined {
+    for (const p of this.players.values()) if (p.profile?.tokenHash === hash) return p;
+    return undefined;
+  }
+
+  private friendsState(s: Session) {
+    return this.friends.state(s.profile!.tokenHash, (h) => this.playerByHash(h)?.id);
+  }
+
+  private pushFriends(s: Session | undefined) {
+    if (s) s.conn.send({ t: 'friends', state: this.friendsState(s) });
+  }
+
+  /** Un joueur arrive ou part : ses amis en ligne voient leur liste se mettre à jour. */
+  private presenceChanged(s: Session, what: 'arrive' | 'leave') {
+    for (const h of this.friends.friendHashes(s.profile!.tokenHash)) {
+      const f = this.playerByHash(h);
+      if (!f || f === s) continue;
+      this.pushFriends(f);
+      if (what === 'arrive') this.notice(f, `👋 ${s.name} est en ligne.`);
+    }
+  }
+
+  private friendResult(
+    s: Session,
+    op: FriendOp | 'tp',
+    r: { ok: boolean; error?: FriendError },
+    name?: string,
+  ) {
+    s.conn.send({
+      t: 'friendResult',
+      op,
+      ok: r.ok,
+      ...(r.ok ? {} : { error: r.error }),
+      ...(name !== undefined ? { name } : {}),
+    });
+  }
+
+  private onFriend(s: Session, op: FriendOp, name: string) {
+    if (!s.socialBucket.take()) return this.notice(s, 'Doucement !');
+    const me = s.profile!;
+    const r =
+      op === 'request'
+        ? this.friends.request(me, name)
+        : op === 'accept'
+          ? this.friends.accept(me, name)
+          : op === 'decline'
+            ? this.friends.decline(me, name)
+            : this.friends.remove(me, name);
+    if (!r.ok) return this.friendResult(s, op, r, name);
+    const other = this.playerByHash(r.other.tokenHash);
+    this.friendResult(s, op, r, r.other.name);
+    this.pushFriends(s);
+    this.pushFriends(other);
+    if (other) {
+      if (op === 'request' && !r.accepted) this.notice(other, `🤝 ${s.name} vous demande en ami.`);
+      else if (r.accepted) this.notice(other, `🤝 ${s.name} et vous êtes maintenant amis !`);
+      else if (op === 'remove') this.notice(other, `${s.name} vous a retiré de sa liste d'amis.`);
+    }
+  }
+
+  /** Rejoindre un ami en ligne : il doit être dehors, comme vous (les bâtiments sont loin de la carte). */
+  private onTpFriend(s: Session, id: number) {
+    if (!s.socialBucket.take()) return this.notice(s, 'Doucement !');
+    const f = this.players.get(id);
+    if (!f || f === s || !this.friends.areFriends(s.profile!.tokenHash, f.profile!.tokenHash))
+      return this.friendResult(s, 'tp', { ok: false, error: 'offline' });
+    const outdoors = (p: Session) =>
+      !!p.pos && Math.abs(p.pos.x) < 1000 && Math.abs(p.pos.z) < 1000 && p.viewing === undefined;
+    if (!outdoors(f) || !outdoors(s))
+      return this.friendResult(s, 'tp', { ok: false, error: 'far' });
+    const fp = f.pos!;
+    const x = fp.x + 1.6,
+      z = fp.z + 1.6;
+    s.pos = { id: s.id, x, y: fp.y, z, yaw: fp.yaw, st: 'idle' as PlayerState };
+    s.conn.send({ t: 'teleport', x, y: fp.y, z, yaw: fp.yaw });
+    this.friendResult(s, 'tp', { ok: true }, f.name);
+  }
+
+  private trader(s: Session): Trader {
+    // la position est lue à chaque fois : l'échange suit les déplacements des joueurs
+    return {
+      id: s.id,
+      name: s.name,
+      profile: s.profile!,
+      get pos() {
+        return s.pos;
+      },
+    };
+  }
+
+  private pushTrade(a: Session | undefined, b: Session | undefined, event?: 'done' | TradeError) {
+    for (const p of [a, b]) {
+      if (!p) continue;
+      const t = this.trades.tradeOf(p.id);
+      p.conn.send({
+        t: 'tradeState',
+        state: t ? this.trades.view(t, p.id) : null,
+        ...(event ? { event } : {}),
+      });
+    }
+  }
+
+  /** Termine l'échange de `id` (s'il en a un) et prévient l'autre joueur. */
+  private endTrade(id: number, event: TradeError) {
+    const t = this.trades.close(id);
+    if (!t) return;
+    const other = this.players.get(t.a.id === id ? t.b.id : t.a.id);
+    other?.conn.send({ t: 'tradeState', state: null, event });
+  }
+
+  private onTrade(
+    s: Session,
+    op: 'invite' | 'accept' | 'decline' | 'cancel' | 'confirm',
+    id?: number,
+  ) {
+    if (!s.socialBucket.take()) return this.notice(s, 'Doucement !');
+    const fail = (error: TradeError) => s.conn.send({ t: 'tradeState', state: null, event: error });
+    switch (op) {
+      case 'invite': {
+        const other = id !== undefined ? this.players.get(id) : undefined;
+        if (!other) return fail('unknown');
+        const r = this.trades.invite(this.trader(s), this.trader(other));
+        if (!r.ok) return fail(r.error);
+        return this.pushTrade(s, other);
+      }
+      case 'accept': {
+        const r = this.trades.accept(this.trader(s));
+        if (!r.ok) {
+          // l'invitation a pu disparaître (trop loin) : on prévient aussi l'invitant
+          this.endTrade(s.id, r.error);
+          return fail(r.error);
+        }
+        return this.pushTrade(this.players.get(r.trade.a.id), this.players.get(r.trade.b.id));
+      }
+      case 'decline':
+      case 'cancel': {
+        const t = this.trades.tradeOf(s.id);
+        if (!t) return fail('unknown');
+        this.endTrade(s.id, op === 'decline' ? 'declined' : 'cancelled');
+        return s.conn.send({ t: 'tradeState', state: null });
+      }
+      case 'confirm': {
+        const before = this.trades.tradeOf(s.id);
+        const r = this.trades.confirm(this.trader(s));
+        const a = before && this.players.get(before.a.id);
+        const b = before && this.players.get(before.b.id);
+        if (!r.ok) return this.pushTrade(a, b, r.error === 'unknown' ? undefined : r.error);
+        if (!r.done) return this.pushTrade(a, b);
+        // échange conclu : poches et pièces de chacun à jour, sauvegardées
+        for (const p of [a, b]) if (p) this.wallet(p, { ok: true });
+        this.log(`🤝 échange conclu : ${before!.a.name} ↔ ${before!.b.name}`);
+        return this.pushTrade(a, b, 'done');
+      }
+    }
+  }
+
+  private onOffer(s: Session, items: { id: string; qty: number }[], coins: number) {
+    if (!s.offerBucket.take()) return;
+    const t = this.trades.tradeOf(s.id);
+    const r = this.trades.offer(this.trader(s), items, coins);
+    if (!t) return;
+    this.pushTrade(this.players.get(t.a.id), this.players.get(t.b.id), r.ok ? undefined : r.error);
+  }
+
+  private onFund(s: Session, amount: number) {
+    if (!s.socialBucket.take()) return;
+    const r = this.project.fund(s.profile!, amount);
+    if (!r.ok) return this.wallet(s, { ok: false, error: r.error });
+    this.wallet(s, { ok: true });
+    this.broadcast({
+      t: 'project',
+      state: this.project.state(),
+      donor: { name: s.name, amount: r.given },
+    });
+    if (r.completed) {
+      this.log(`🎪 projet terminé : ${r.completed.name}`);
+      this.broadcast({
+        t: 'notice',
+        text: `${r.completed.icon} ${r.completed.name} : le village l'a financé, merci à tous !`,
+      });
+    }
+  }
+
   private exhibitList() {
     return [...this.exhibits].map(([item, donor]) => ({ item, donor }));
   }
@@ -705,6 +927,11 @@ export class Hub {
     for (const s of this.players.values()) {
       const msg = activities.fishTick(this.actor(s), now);
       if (msg) s.conn.send(msg);
+    }
+    for (const t of this.trades.expire()) {
+      const err: TradeError = t.phase === 'invited' ? 'expired' : 'far';
+      for (const who of [t.a, t.b])
+        this.players.get(who.id)?.conn.send({ t: 'tradeState', state: null, event: err });
     }
     const depleted = this.spots.changes();
     if (depleted) this.broadcast({ t: 'spots', depleted });

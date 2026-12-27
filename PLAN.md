@@ -173,13 +173,18 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 > Reporté : le **jardinage** (semer, arroser, voir pousser) n'a pas de place dans cette version, car les parcelles sont des maisons du village sans jardin privé. Il pourrait venir avec des pots de plantes dans la maison. Les **échanges** et la **voiture partagée** restent en phase 5. Les profils inactifs ne libèrent pas encore leur maison (phase 6).
 
 ### Phase 5 — Vie sociale et événements
-- [ ] Amis, téléportation vers un ami, émotes
-- [ ] Voiture partagée
-- [ ] Échanges entre joueurs
-- [ ] Projet communautaire, saisons, événements
-- [ ] Mini-jeux multijoueurs (course, foot)
+- [x] **Une voiture par joueur** (demande en cours de route) : chaque joueur a sa propre voiture, peinte d'une couleur tirée de son pseudo, garée sur une des 16 places du parking public à sa première connexion, puis là où il l'a laissée. Les autres joueurs la voient, elle est solide et gêne la circulation
+- [x] **Amis** : demande par pseudo (ou depuis la liste des joueurs), acceptation ou refus, jusqu'à 30 amis, présence en ligne et notification d'arrivée, **téléportation vers un ami** (touche `L`), maison « amis » ouverte aux amis du propriétaire sans les inscrire un par un
+- [x] **Émotes** (touche `G`, ou `1` à `5`) : saluer, approuver, refuser, se réjouir, envoyer un cœur ; geste du personnage et icône flottante, visibles des autres joueurs
+- [x] **Échanges entre joueurs** : objets et pièces des deux côtés, **double confirmation**, annulée dès qu'une offre change, conditions revérifiées à l'exécution (tout ou rien : objets toujours en poche, place suffisante, solde suffisant), joueurs à 12 m au plus ; les outils ne s'échangent pas
+- [x] **Projet communautaire** : le panneau de la place du marché finance deux projets l'un après l'autre grâce aux dons de tous (kiosque à musique 200 🪙, guirlandes lumineuses 300 🪙). Le kiosque s'élève poteau par poteau, les guirlandes s'allument segment par segment ; classement des plus généreux ; état conservé dans la base
+- [ ] Voiture partagée (conducteur et passagers) — **reportée** : elle demande que le serveur arbitre le volant, que les passagers suivent la voiture et que le conducteur soit synchronisé, soit un chantier à part
+- [ ] Saisons et événements du village — **non commencés**
+- [ ] Mini-jeux multijoueurs (course, foot) — **non commencés**
 
 **Sortie :** une communauté de 5 à 10 personnes a des raisons de revenir chaque jour.
+
+> Phase 5 en grande partie faite : il reste la voiture partagée, les saisons et événements, et les mini-jeux. Limite assumée de la téléportation : elle ne fonctionne que dehors (les bâtiments sont construits loin de la carte).
 
 ### Phase 6 — Finition et ouverture
 - [ ] Outils d'administration et de modération complets

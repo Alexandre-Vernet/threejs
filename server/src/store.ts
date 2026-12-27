@@ -72,6 +72,20 @@ export interface ProfileStore {
   addMail(mail: Omit<MailRecord, 'id'>): MailRecord;
   /** supprime la lettre si elle est bien à ce destinataire ; renvoie la lettre supprimée */
   deleteMail(id: number, toHash: string): MailRecord | undefined;
+  /** profil par pseudo normalisé (`nicknameKey`) */
+  findByName(nameKey: string): Profile | undefined;
+  /** amis (identifiants de profil) */
+  friendsOf(hash: string): string[];
+  addFriends(a: string, b: string): void;
+  removeFriends(a: string, b: string): void;
+  /** demandes d'ami en attente : reçues par `hash`, et envoyées par `hash` */
+  requestsTo(hash: string): string[];
+  requestsFrom(hash: string): string[];
+  addRequest(from: string, to: string): void;
+  deleteRequest(from: string, to: string): void;
+  /** petit état global du village (projet communautaire…), en JSON */
+  getState(key: string): string | undefined;
+  setState(key: string, value: string): void;
   close(): void;
 }
 
@@ -129,6 +143,60 @@ export class MemoryStore implements ProfileStore {
 
   save(profile: Profile) {
     if (this.byHash.has(profile.tokenHash)) this.byHash.set(profile.tokenHash, clone(profile));
+  }
+
+  private friendMap = new Map<string, Set<string>>();
+  private requestList: [string, string][] = [];
+  private stateMap = new Map<string, string>();
+
+  findByName(nameKey: string) {
+    for (const p of this.byHash.values()) if (p.nameKey === nameKey) return clone(p);
+    return undefined;
+  }
+
+  friendsOf(hash: string) {
+    return [...(this.friendMap.get(hash) ?? [])];
+  }
+
+  addFriends(a: string, b: string) {
+    for (const [x, y] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const set = this.friendMap.get(x) ?? new Set<string>();
+      set.add(y);
+      this.friendMap.set(x, set);
+    }
+  }
+
+  removeFriends(a: string, b: string) {
+    this.friendMap.get(a)?.delete(b);
+    this.friendMap.get(b)?.delete(a);
+  }
+
+  requestsTo(hash: string) {
+    return this.requestList.filter(([, to]) => to === hash).map(([from]) => from);
+  }
+
+  requestsFrom(hash: string) {
+    return this.requestList.filter(([from]) => from === hash).map(([, to]) => to);
+  }
+
+  addRequest(from: string, to: string) {
+    if (!this.requestList.some(([f, t]) => f === from && t === to))
+      this.requestList.push([from, to]);
+  }
+
+  deleteRequest(from: string, to: string) {
+    this.requestList = this.requestList.filter(([f, t]) => !(f === from && t === to));
+  }
+
+  getState(key: string) {
+    return this.stateMap.get(key);
+  }
+
+  setState(key: string, value: string) {
+    this.stateMap.set(key, value);
   }
 
   private homeMap = new Map<number, HomeRecord>();
@@ -251,6 +319,20 @@ export class SqliteStore implements ProfileStore {
         text TEXT NOT NULL,
         item TEXT,
         at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS friends (
+        a TEXT NOT NULL,
+        b TEXT NOT NULL,
+        PRIMARY KEY (a, b)
+      );
+      CREATE TABLE IF NOT EXISTS friend_requests (
+        from_hash TEXT NOT NULL,
+        to_hash TEXT NOT NULL,
+        PRIMARY KEY (from_hash, to_hash)
+      );
+      CREATE TABLE IF NOT EXISTS village_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS museum (
         item TEXT PRIMARY KEY,
@@ -446,6 +528,74 @@ export class SqliteStore implements ProfileStore {
     if (!found) return undefined;
     this.db.prepare('DELETE FROM mail WHERE id = ? AND to_hash = ?').run(id, toHash);
     return found;
+  }
+
+  findByName(nameKey: string) {
+    const row = this.db
+      .prepare('SELECT token_hash FROM profiles WHERE name_key = ?')
+      .get(nameKey) as unknown as { token_hash: string } | undefined;
+    return row ? this.findByToken(row.token_hash) : undefined;
+  }
+
+  friendsOf(hash: string) {
+    return (
+      this.db.prepare('SELECT b FROM friends WHERE a = ?').all(hash) as unknown as { b: string }[]
+    ).map((r) => r.b);
+  }
+
+  addFriends(a: string, b: string) {
+    const ins = this.db.prepare('INSERT OR IGNORE INTO friends (a, b) VALUES (?, ?)');
+    ins.run(a, b);
+    ins.run(b, a);
+  }
+
+  removeFriends(a: string, b: string) {
+    this.db
+      .prepare('DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)')
+      .run(a, b, b, a);
+  }
+
+  requestsTo(hash: string) {
+    return (
+      this.db
+        .prepare('SELECT from_hash FROM friend_requests WHERE to_hash = ?')
+        .all(hash) as unknown as { from_hash: string }[]
+    ).map((r) => r.from_hash);
+  }
+
+  requestsFrom(hash: string) {
+    return (
+      this.db
+        .prepare('SELECT to_hash FROM friend_requests WHERE from_hash = ?')
+        .all(hash) as unknown as { to_hash: string }[]
+    ).map((r) => r.to_hash);
+  }
+
+  addRequest(from: string, to: string) {
+    this.db
+      .prepare('INSERT OR IGNORE INTO friend_requests (from_hash, to_hash) VALUES (?, ?)')
+      .run(from, to);
+  }
+
+  deleteRequest(from: string, to: string) {
+    this.db
+      .prepare('DELETE FROM friend_requests WHERE from_hash = ? AND to_hash = ?')
+      .run(from, to);
+  }
+
+  getState(key: string) {
+    const row = this.db
+      .prepare('SELECT value FROM village_state WHERE key = ?')
+      .get(key) as unknown as { value: string } | undefined;
+    return row?.value;
+  }
+
+  setState(key: string, value: string) {
+    this.db
+      .prepare(
+        'INSERT INTO village_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      )
+      .run(key, value);
   }
 
   museum() {

@@ -1,5 +1,14 @@
 import { AVATAR_COUNT, CHAT_MAX_LENGTH, COIN_IDS, MAX_COORD } from './constants';
 import type { CarInfo, CarPose } from './cars';
+import { FRIEND_OPS, FUND_MAX, TRADE_MAX_STACKS, emoteDef } from './social';
+import type {
+  FriendError,
+  FriendOp,
+  FriendsState,
+  ProjectState,
+  TradeError,
+  TradeView,
+} from './social';
 import { HOME_D, HOME_PERMS, HOME_W, MAIL_MAX_LENGTH, MAX_ALLOWED, PLOT_COUNT } from './housing';
 import type { HomeError, HomePerm, HomeSummary, HomeView, MailInfo } from './housing';
 import type { ItemStack } from './items';
@@ -231,6 +240,44 @@ export interface ParkMessage {
   h: number;
 }
 
+/** Gestion des amis : demander, accepter, refuser, retirer (par pseudo). */
+export interface FriendMessage {
+  t: 'friend';
+  op: FriendOp;
+  name: string;
+}
+
+/** Rejoindre un ami en ligne (il doit se trouver dans le village, pas dans un bâtiment). */
+export interface TpFriendMessage {
+  t: 'tpfriend';
+  id: number;
+}
+
+export interface EmoteMessage {
+  t: 'emote';
+  name: string;
+}
+
+/** Invitation et suivi d'un échange (`id` : l'autre joueur, pour inviter). */
+export interface TradeMessage {
+  t: 'trade';
+  op: 'invite' | 'accept' | 'decline' | 'cancel' | 'confirm';
+  id?: number;
+}
+
+/** Ce que je propose dans l'échange en cours (modifier l'offre annule les confirmations). */
+export interface TradeOfferMessage {
+  t: 'offer';
+  items: { id: string; qty: number }[];
+  coins: number;
+}
+
+/** Don de pièces au projet du village. */
+export interface FundMessage {
+  t: 'fund';
+  amount: number;
+}
+
 export type ClientMessage =
   | HelloMessage
   | MoveMessage
@@ -257,7 +304,13 @@ export type ClientMessage =
   | MailSendMessage
   | MailTakeMessage
   | MailDeleteMessage
-  | ParkMessage;
+  | ParkMessage
+  | FriendMessage
+  | TpFriendMessage
+  | EmoteMessage
+  | TradeMessage
+  | TradeOfferMessage
+  | FundMessage;
 
 // ---------- serveur → client ----------
 
@@ -297,6 +350,8 @@ export interface WelcomeMessage {
   car: CarPose;
   /** voitures des autres joueurs présents */
   cars: CarInfo[];
+  friends: FriendsState;
+  project: ProjectState;
   /** quêtes déjà terminées (leur récompense est versée une seule fois par profil) */
   questsDone: string[];
 }
@@ -434,6 +489,50 @@ export interface CarMessage {
   car: CarInfo;
 }
 
+/** Liste d'amis (avec leur présence), demandes reçues et envoyées. */
+export interface FriendsMessage {
+  t: 'friends';
+  state: FriendsState;
+}
+
+export interface FriendResultMessage {
+  t: 'friendResult';
+  op: FriendOp | 'tp';
+  ok: boolean;
+  error?: FriendError;
+  name?: string;
+}
+
+/** Téléportation vers un ami. */
+export interface TeleportMessage {
+  t: 'teleport';
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/** Un joueur fait une émote (diffusé à tous). */
+export interface EmoteBroadcast {
+  t: 'emote';
+  id: number;
+  name: string;
+}
+
+/** État de mon échange (null : aucun) ; `event` : fin ou refus, pour l'afficher. */
+export interface TradeStateMessage {
+  t: 'tradeState';
+  state: TradeView | null;
+  event?: 'done' | TradeError;
+}
+
+export interface ProjectMessage {
+  t: 'project';
+  state: ProjectState;
+  /** pseudo du dernier donateur et montant (pour l'annonce) */
+  donor?: { name: string; amount: number };
+}
+
 export interface NoticeMessage {
   t: 'notice';
   text: string;
@@ -462,6 +561,12 @@ export type ServerMessage =
   | HomeResultMessage
   | MailboxMessage
   | CarMessage
+  | FriendsMessage
+  | FriendResultMessage
+  | TeleportMessage
+  | EmoteBroadcast
+  | TradeStateMessage
+  | ProjectMessage
   | NoticeMessage
   | PongMessage;
 
@@ -631,6 +736,57 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       )
         return null;
       return { t: 'park', x, z, h };
+    }
+    case 'friend': {
+      const { op, name } = data;
+      if (
+        typeof op !== 'string' ||
+        !(FRIEND_OPS as readonly string[]).includes(op) ||
+        !isString(name, 32) ||
+        name.length === 0
+      )
+        return null;
+      return { t: 'friend', op: op as FriendOp, name };
+    }
+    case 'tpfriend': {
+      const { id } = data;
+      if (!isInt(id, 1, 1_000_000_000)) return null;
+      return { t: 'tpfriend', id };
+    }
+    case 'emote': {
+      const { name } = data;
+      if (!isString(name, 16) || !emoteDef(name)) return null;
+      return { t: 'emote', name };
+    }
+    case 'trade': {
+      const { op, id } = data;
+      if (
+        op !== 'invite' &&
+        op !== 'accept' &&
+        op !== 'decline' &&
+        op !== 'cancel' &&
+        op !== 'confirm'
+      )
+        return null;
+      if (id === undefined) return { t: 'trade', op };
+      if (!isInt(id, 1, 1_000_000_000)) return null;
+      return { t: 'trade', op, id };
+    }
+    case 'offer': {
+      const { items, coins } = data;
+      if (!Array.isArray(items) || items.length > TRADE_MAX_STACKS || !isInt(coins, 0, 1_000_000))
+        return null;
+      const list: { id: string; qty: number }[] = [];
+      for (const it of items) {
+        if (!isObject(it) || !isString(it['id'], 40) || !isInt(it['qty'], 1, 99)) return null;
+        list.push({ id: it['id'], qty: it['qty'] });
+      }
+      return { t: 'offer', items: list, coins };
+    }
+    case 'fund': {
+      const { amount } = data;
+      if (!isInt(amount, 1, FUND_MAX)) return null;
+      return { t: 'fund', amount };
     }
     case 'ping': {
       const { n } = data;

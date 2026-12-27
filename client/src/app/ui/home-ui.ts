@@ -32,7 +32,7 @@ export interface DecorState {
 
 const PERM_LABEL: Record<HomePerm, string> = {
   open: '🔓 Ouverte à tous',
-  friends: '👥 Sur invitation (liste de pseudos)',
+  friends: '👥 Mes amis et la liste de pseudos',
   closed: '🔒 Fermée',
 };
 

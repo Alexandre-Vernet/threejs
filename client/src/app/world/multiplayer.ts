@@ -30,6 +30,7 @@ import { OnlineUi } from '../ui/online';
 import type { Ctx } from './context';
 import type { Player } from './player';
 import { RemotePlayers } from './remote-players';
+import { SocialSystem } from './social';
 
 const SEND_INTERVAL = 1 / 12;
 /** même sans mouvement, on se manifeste de temps en temps (le serveur oublie les joueurs muets de ses instantanés) */
@@ -70,6 +71,8 @@ export class Multiplayer {
 
   /** maisons des joueurs (écriteaux, intérieurs, décoration, courrier) */
   readonly homes: HomeSystem;
+  /** amis, émotes, échanges, projets du village */
+  readonly social: SocialSystem;
 
   constructor(
     private ctx: Ctx,
@@ -92,7 +95,10 @@ export class Multiplayer {
       input,
     );
     this.remote.muted = (name) => this.muted.has(muteKey(name));
+    this.social = new SocialSystem(ctx, player, { send: (m) => this.net.send(m), online: () => this.net.online, remote: this.remote });
     this.ui = new OnlineUi(canvas);
+    this.ui.onFriendRequest = (name) => this.social.requestFriend(name);
+    this.ui.onTradeInvite = (id) => this.social.inviteTrade(id);
     this.net = new NetClient(defaultUrl(), {
       status: (s, d) => this.onStatus(s, d),
       rejected: (reason) => this.onRejected(reason),
@@ -200,6 +206,7 @@ export class Multiplayer {
     this.remote.clear();
     this.roster = [];
     this.ui.enableChat(false);
+    this.social.onLeave();
   }
 
   private onMessage(msg: ServerMessage) {
@@ -225,6 +232,8 @@ export class Multiplayer {
         this.homes.setSummaries(msg.homes, msg.myHome);
         this.homes.setMailbox(msg.mailbox);
         this.ui.setRecoveryCode(this.profile.token);
+        this.social.onWelcome(msg.id, msg.name, msg.friends, msg.project);
+        this.social.setWallet(msg.money, msg.inventory);
         this.activities ??= new Activities(this.ctx, {
           send: (m) => this.net.send(m),
           online: () => this.net.online,
@@ -307,6 +316,7 @@ export class Multiplayer {
         this.ui.addChat({ name: '', text: msg.text, system: true });
         break;
       default:
+        this.social.onMessage(msg);
         break;
     }
   }
@@ -441,6 +451,7 @@ export class Multiplayer {
     this.ctx.game.setCoins(m.money);
     this.inventory = m.inventory;
     this.ui.setWallet(m.money, m.inventory);
+    this.social.setWallet(m.money, m.inventory);
     this.ui.refreshMenu();
     this.homes.onInventory();
     // don au musée : annonce dédiée

@@ -33,6 +33,8 @@ En ligne, le temps et la météo sont communs à tous (les touches `T` `Y` `R` s
 | `Entrée` | écrire dans le chat (`Entrée` envoie, `Échap` annule) ; les messages apparaissent aussi en bulle au-dessus du joueur |
 | `Tab` | liste des joueurs : masquer (🔇) ou signaler (🚩) quelqu'un ; affiche aussi votre **code de récupération** |
 | `K` | affaires : poches, collection des espèces découvertes, cours du jour |
+| `L` | liste d'amis : demandes, présence, **rejoindre un ami** (🚶), proposer un échange (🔄) |
+| `G` | émotes : saluer, approuver, refuser, se réjouir, envoyer un cœur (puis `1` à `5`, ou un clic) |
 | `F` | mode décoration (dans sa propre maison) : clic pour poser un meuble, `R` pour le tourner |
 
 ### Activités
@@ -48,12 +50,19 @@ En ligne, le village a une vraie boucle de jeu. Le serveur décide de tout (dél
 * **Collection** : chaque nouvelle espèce trouvée ou plat cuisiné entre dans l'onglet « Collection ».
 * **Musée** : sa galerie des trouvailles compte 32 vitrines (poissons, insectes, cueillette, fossiles, plats), **une par espèce pour tout le village**. En face d'une vitrine vide, `E` offre le spécimen que vous avez en poche : il est exposé pour tous avec votre nom sur le cartel, et vous touchez une récompense. Un message annonce chaque don à tous les joueurs.
 
+### Vie sociale
+
+* **Votre voiture** : chaque joueur a la sienne, peinte d'une couleur propre à son pseudo. Elle est garée sur le parking public au sud-ouest du village à la première connexion, puis là où vous la laissez. Les autres la voient et la contournent.
+* **Amis** : demandez quelqu'un en ami par pseudo (`L`) ou depuis la liste des joueurs (`Tab`, 🤝). Quand l'autre accepte, vous voyez s'il est en ligne, vous pouvez le **rejoindre** d'un clic (si vous êtes tous les deux dehors) et il peut entrer chez vous si votre maison est réglée sur « amis ».
+* **Échanges** : 🔄 dans la liste des joueurs ou d'amis (à moins de 12 m). Chacun choisit des objets et des pièces ; modifier son offre annule les confirmations ; l'échange n'a lieu que si **les deux** confirment, et rien ne bouge si une poche est pleine ou si un objet a disparu.
+* **Projets du village** : le panneau à l'ouest de la place du marché (`E`) permet de donner des pièces. Quand le kiosque à musique (200 🪙), puis les guirlandes lumineuses (300 🪙), sont financés par tous, ils apparaissent sur la place pour tout le monde. Les dons sont définitifs et conservés avec le reste du village.
+
 ### Votre maison
 
 * **Emménager** : devant chaque maison libre, une pancarte « À LOUER » : `E` pour emménager (gratuit, une seule maison par joueur). Vous recevez un kit de meubles et une lettre du maire.
 * **Décorer** (`F` dans sa maison) : choisissez un meuble dans la liste, visez le sol et cliquez pour le poser (vert = possible, rouge = impossible), `R` pour le tourner, « Ranger un meuble » pour le reprendre. 14 meubles : chez l'antiquaire (chaise, table, canapé, lit, bibliothèque, armoire, télévision, tapis), le fleuriste (plante), la quincaillerie (lampadaire). On s'assoit sur les chaises et canapés avec `E`.
 * **Établi** (coin de la pièce) : fabrique un aquarium, une lampe à lucioles, un vase fleuri ou une vitrine à fossiles à partir de vos trouvailles.
-* **Accès** (tableau « MAISON » au mur) : ouverte à tous, réservée à une liste de pseudos, ou fermée. C'est aussi là qu'on quitte sa maison.
+* **Accès** (tableau « MAISON » au mur) : ouverte à tous, ouverte aux amis et à une liste de pseudos, ou fermée. C'est aussi là qu'on quitte sa maison.
 * **Boîte aux lettres** : devant votre maison, elle reçoit les lettres (avec un cadeau en pièce jointe) des autres joueurs, qui peuvent vous écrire depuis celle de votre maison. L'écriteau au-dessus de la porte affiche votre nom.
 
 Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion.
@@ -97,7 +106,7 @@ URL utiles : `?offline` (pas de connexion au serveur),  `?hour=21` (heure), `?we
 * **Événements aléatoires** (toutes les 2 à 3 minutes, annoncés par un bandeau) : pluie d'étoiles filantes, lâcher de ballons à crever à la boule de neige, voleur de sacs en fuite, arc-en-ciel et son trésor, départ de feu, pluie de pièces, soucoupe volante.
 * **Télescope** de l'observatoire : on se place derrière l'oculaire (viseur circulaire, champ resserré, aide à la visée vers la planète la nuit) ; `E` ou une touche de déplacement pour quitter.
 * **Lieux visités** : chaque lieu découvert ajoute un badge sous l'horloge ; les points d'intérêt sont sur la minimap.
-* **Votre voiture** (garée sur l'îlot sud-ouest du rond-point) : `E` pour conduire.
+* **Votre voiture** (hors ligne : garée sur l'îlot sud-ouest du rond-point ; en ligne : sur le parking public, voir « Vie sociale ») : `E` pour conduire.
 * **Pièces dorées** à trouver (21) ; avec 10 pièces, le maire offre un feu d'artifice.
 * Ciel dynamique (soleil, lune, étoiles, nuages), lampadaires, fenêtres des commerces et phares allumés la nuit, pluie, neige, lucioles.
 

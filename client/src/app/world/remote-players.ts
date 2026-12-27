@@ -1,10 +1,11 @@
 import * as T from 'three';
-import { carColor, type CarInfo, type CarPose, type PlayerInfo, type PlayerSnap, type PlayerState } from '@rivecourt/shared';
+import { carColor, emoteDef, type CarInfo, type CarPose, type PlayerInfo, type PlayerSnap, type PlayerState } from '@rivecourt/shared';
 import type { BoxCollider } from '../core/colliders';
 import { CHARACTER_MODELS } from '../core/assets';
 import { angleDiff } from '../core/rng';
 import type { Ctx, DynamicObstacle } from './context';
 import { CarModel, makeCar, tintCar } from './vehicle';
+import { emojiTexture } from './emoji';
 
 /** Les positions sont affichées avec ce retard (ms) pour pouvoir les interpoler sans à-coups. */
 const INTERP_DELAY_MS = 120;
@@ -15,6 +16,7 @@ const TELEPORT_DIST = 25;
 /** hauteur de l'assise d'un banc, appliquée à l'avatar assis */
 const SIT_LIFT = 0.42;
 const BUBBLE_MS = 6500;
+const EMOTE_MS = 2600;
 
 const ANIM_FOR: Record<PlayerState, string> = {
   idle: 'idle',
@@ -139,6 +141,8 @@ class RemotePlayer {
   readonly carObstacle: DynamicObstacle = { x: 1e6, z: 1e6, radius: 2.2 };
   private parked?: CarPose;
   private bubble?: { sprite: T.Sprite; until: number; height: number };
+  /** émote en cours : icône flottante au-dessus de la tête, et animation du personnage (sauf en voiture) */
+  private emoteFx?: { sprite: T.Sprite; until: number };
   /** dernier état affiché (animation, voiture) */
   private shownState: PlayerState = 'idle';
   private lastSampleAt = 0;
@@ -278,6 +282,10 @@ class RemotePlayer {
     this.placeCar(st === 'car' ? { x, z, h: yaw } : undefined);
     this.applyState(st, yaw);
     this.mixer.update(dt);
+    if (this.emoteFx) {
+      if (now > this.emoteFx.until) this.endEmote();
+      else this.emoteFollow(now);
+    }
 
     // pseudo et bulle : s'estompent avec la distance
     const d = Math.hypot(x - cam.x, y + 1.7 - cam.y, z - cam.z);
@@ -314,6 +322,48 @@ class RemotePlayer {
     this.bubbleFollow();
   }
 
+  /** Le joueur fait une émote : icône qui s'élève au-dessus de sa tête et geste (s'il ne conduit pas). */
+  emote(id: string, now: number) {
+    const def = emoteDef(id);
+    if (!def) return;
+    this.clearEmote();
+    const sprite = new T.Sprite(new T.SpriteMaterial({ map: emojiTexture(def.icon), transparent: true, depthWrite: false, fog: false }));
+    sprite.scale.setScalar(0.7);
+    this.root.add(sprite);
+    this.emoteFx = { sprite, until: now + EMOTE_MS };
+    if (this.shownState !== 'car' && this.shownState !== 'sit') {
+      this.current = ''; // rejoue le geste même s'il était déjà en cours
+      this.play(def.clip, 0.15);
+    }
+    this.emoteFollow(now);
+  }
+
+  private emoteFollow(now: number) {
+    const e = this.emoteFx;
+    if (!e) return;
+    const left = Math.max(0, e.until - now) / EMOTE_MS;
+    // l'icône monte doucement puis s'estompe
+    e.sprite.position.set(0, this.tag.position.y + 0.45 + (1 - left) * 0.5, 0);
+    (e.sprite.material as T.SpriteMaterial).opacity = Math.min(1, left * 4);
+    e.sprite.visible = !this.ctx.hud.uiHidden;
+  }
+
+  private clearEmote() {
+    if (!this.emoteFx) return;
+    this.root.remove(this.emoteFx.sprite);
+    this.emoteFx.sprite.material.dispose();
+    this.emoteFx = undefined;
+  }
+
+  /** Fin d'une émote : retour à l'animation de l'état courant. */
+  private endEmote() {
+    this.clearEmote();
+    if (this.shownState !== 'car') {
+      this.current = '';
+      this.play(ANIM_FOR[this.shownState]);
+    }
+  }
+
   private bubbleFollow() {
     if (!this.bubble) return;
     // le texte ne doit pas tourner avec le corps : la bulle est un sprite, on la maintient au-dessus du pseudo
@@ -338,6 +388,7 @@ class RemotePlayer {
 
   dispose() {
     this.clearBubble();
+    this.clearEmote();
     this.ctx.scene.remove(this.root);
     if (this.car) {
       this.ctx.scene.remove(this.car.holder);
@@ -429,6 +480,12 @@ export class RemotePlayers {
   say(id: number, text: string) {
     const p = this.players.get(id);
     if (p && !this.muted(p.info.name)) p.say(text, performance.now());
+  }
+
+  /** Un joueur fait une émote (ignorée s'il est masqué). */
+  emote(id: number, name: string) {
+    const p = this.players.get(id);
+    if (p && !this.muted(p.info.name)) p.emote(name, performance.now());
   }
 
   nameOf(id: number) {
