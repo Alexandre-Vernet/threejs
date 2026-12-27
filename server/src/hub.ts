@@ -281,8 +281,7 @@ export class Hub {
     if (this.store.isNameTaken(key)) return void this.reject(s, 'nickname-taken');
     // limite la création de profils par adresse (sinon un script pourrait remplir la base)
     const recent = (this.creations.get(s.ip) ?? []).filter((t) => now - t < 3_600_000);
-    if (recent.length >= this.maxNewProfiles)
-      return void this.reject(s, 'full', 'trop de nouveaux profils depuis cette adresse');
+    if (recent.length >= this.maxNewProfiles) return void this.reject(s, 'rate-limited');
     const profile = newProfile(hash, name, key, avatar, now);
     profile.inventory = structuredClone(this.starterKit);
     if (!this.store.create(profile)) return void this.reject(s, 'nickname-taken');

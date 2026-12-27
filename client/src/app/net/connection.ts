@@ -26,6 +26,7 @@ export const REJECT_TEXT: Record<RejectReason, string> = {
   'nickname-taken': 'Ce pseudo est déjà utilisé par un autre joueur.',
   'forbidden-nickname': 'Ce pseudo n’est pas autorisé.',
   full: 'Le village est plein et la file d’attente aussi. Réessayez dans un moment.',
+  'rate-limited': 'Trop de nouveaux profils ont été créés depuis votre connexion. Réessayez dans une heure.',
   protocol: 'Erreur de communication avec le serveur.',
 };
 

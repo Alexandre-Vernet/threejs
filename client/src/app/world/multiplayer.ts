@@ -1,4 +1,23 @@
-import { GOODS_PRICE, SHOP_GOODS, itemDef, validateNickname, type PlayerInfo, type PlayerState, type ServerMessage, type WalletMessage, type Weather } from '@rivecourt/shared';
+import {
+  GOODS_PRICE,
+  ITEMS,
+  RECIPES,
+  SHOP_BUYS,
+  SHOP_GOODS,
+  countItem,
+  dayIndex,
+  itemDef,
+  sellableIn,
+  shopGood,
+  validateNickname,
+  type ItemStack,
+  type PlayerInfo,
+  type PlayerState,
+  type ServerMessage,
+  type WalletMessage,
+  type Weather,
+} from '@rivecourt/shared';
+import { Activities } from './activities';
 import { NetClient, REJECT_TEXT, defaultUrl, type NetStatus } from '../net/connection';
 import { loadMuted, loadProfile, muteKey, saveMuted, saveProfile, type Profile } from '../net/profile';
 import { OnlineUi } from '../ui/online';
@@ -37,6 +56,9 @@ export class Multiplayer {
   private pending = new Map<number, { done: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
   private rid = 0;
   private spawned = false;
+  private activities?: Activities;
+  /** poches du joueur (copie de celles du serveur) */
+  private inventory: ItemStack[] = [];
 
   constructor(
     private ctx: Ctx,
@@ -157,8 +179,18 @@ export class Multiplayer {
         this.installEconomy();
         this.ctx.game.setCoins(msg.money);
         this.ctx.game.restoreCollected(msg.collected);
+        this.inventory = msg.inventory;
         this.ui.setWallet(msg.money, msg.inventory);
+        this.collection = new Set(msg.collection);
+        this.ui.setCollection(msg.collection);
         this.ui.setRecoveryCode(this.profile.token);
+        this.activities ??= new Activities(this.ctx, {
+          send: (m) => this.net.send(m),
+          online: () => this.net.online,
+          hasRod: () => this.inventory.some((s) => s.id === 'rod' && (s.dur ?? 0) > 0),
+          openCooking: () => this.openCooking(),
+        });
+        this.activities.setDepleted(msg.depleted);
         this.resume(msg.spawn);
         if (!this.joined) {
           this.joined = true;
@@ -205,6 +237,12 @@ export class Multiplayer {
       case 'wallet':
         this.onWallet(msg);
         break;
+      case 'fishing':
+        this.activities?.onFishing(msg);
+        break;
+      case 'spots':
+        this.activities?.setDepleted(msg.depleted);
+        break;
       case 'notice':
         this.ctx.hud.toast(`ℹ️ ${msg.text}`, 3500);
         this.ui.addChat({ name: '', text: msg.text, system: true });
@@ -250,6 +288,24 @@ export class Multiplayer {
       this.net.send({ t: 'spend', amount: n, reason: 'client' });
       return true;
     };
+    g.sellValue = (shop) => (SHOP_BUYS[shop] ? sellableIn(this.inventory, SHOP_BUYS[shop], dayIndex(Date.now())).total : 0);
+    g.sellGoods = (shop, done) => {
+      if (!SHOP_BUYS[shop]) return false;
+      if (!this.net.online) {
+        this.ctx.hud.toast('📡 Connexion perdue : vente impossible pour le moment.', 2500);
+        done(false);
+        return true;
+      }
+      const rid = ++this.rid;
+      const timer = setTimeout(() => {
+        this.pending.delete(rid);
+        this.ctx.hud.toast('⏳ Le serveur ne répond pas, réessayez.', 2500);
+        done(false);
+      }, 5000);
+      this.pending.set(rid, { done, timer });
+      this.net.send({ t: 'sell', shop, rid });
+      return true;
+    };
     g.buyGoods = (shop, done) => {
       if (!SHOP_GOODS[shop]) return false;
       if (!this.net.online) {
@@ -257,8 +313,9 @@ export class Multiplayer {
         done(false);
         return true;
       }
-      if (g.coins < GOODS_PRICE) {
-        this.ctx.hud.toast('🪙 Il vous faut 1 pièce dorée (trouvez-en dans le village !)', 2800);
+      const price = shopGood(shop)?.price ?? GOODS_PRICE;
+      if (g.coins < price) {
+        this.ctx.hud.toast(`🪙 Il vous faut ${price} pièce${price > 1 ? 's' : ''} dorée${price > 1 ? 's' : ''} (trouvez-en dans le village !)`, 2800);
         this.ctx.sfx.beep(220, 0.25);
         done(false);
         return true;
@@ -285,6 +342,8 @@ export class Multiplayer {
     g.giveCoins = o.give;
     g.spendCoins = o.spend;
     g.buyGoods = o.buy;
+    g.sellGoods = undefined;
+    g.sellValue = undefined;
     this.orig = undefined;
     for (const p of this.pending.values()) clearTimeout(p.timer);
     this.pending.clear();
@@ -295,7 +354,9 @@ export class Multiplayer {
   private onWallet(m: WalletMessage) {
     const hud = this.ctx.hud;
     this.ctx.game.setCoins(m.money);
+    this.inventory = m.inventory;
     this.ui.setWallet(m.money, m.inventory);
+    this.ui.refreshMenu();
     if (m.rid !== undefined) {
       const p = this.pending.get(m.rid);
       if (p) {
@@ -304,15 +365,70 @@ export class Multiplayer {
         p.done(m.ok);
       }
     }
-    if (m.ok) {
-      const def = m.item ? itemDef(m.item) : undefined;
-      if (def) hud.toast(`${def.icon} ${def.name} rangé dans vos poches (K)`, 2200);
-      return;
+    if (m.ok) return this.announce(m);
+    const errors: Partial<Record<NonNullable<WalletMessage['error']>, string>> = {
+      full: '🎒 Vos poches sont pleines.',
+      funds: '🪙 Solde insuffisant.',
+      limit: '⏳ Limite de gains atteinte pour cette heure.',
+      cooldown: '⏳ Récompense déjà obtenue récemment.',
+      depleted: '🌿 Quelqu’un est déjà passé par là : ça repousse !',
+      far: '📍 Vous êtes trop loin.',
+      nothing: '🛒 Rien à vendre ici, ou il vous manque des ingrédients.',
+      tool: '🎣 Il vous faut une canne à pêche en bon état.',
+    };
+    const text = m.error ? errors[m.error] : undefined;
+    if (text) hud.toast(text, 2600);
+  }
+
+  /** Annonce le résultat d'une opération réussie : prise, cueillette, plat, vente, achat… */
+  private announce(m: WalletMessage) {
+    const hud = this.ctx.hud;
+    const def = m.item ? itemDef(m.item) : undefined;
+    if (def) {
+      const text: Record<string, string> = {
+        fish: `🎣 Vous avez pêché : ${def.name} !`,
+        junk: `🎣 Vous avez pêché… ${def.name.toLowerCase()}.`,
+        mushroom: `🧺 Vous avez ramassé : ${def.name}`,
+        fruit: `🧺 Vous avez cueilli : ${def.name}`,
+        flower: `🧺 Vous avez cueilli : ${def.name}`,
+        dish: `🍳 C'est prêt : ${def.name} !`,
+      };
+      hud.toast(text[def.category] ?? `${def.icon} ${def.name} rangé dans vos poches (K)`, 2600);
+      if (def.category === 'fish') this.activities?.celebrateCatch();
+      if (def.category === 'fruit' || def.category === 'flower' || def.category === 'mushroom') this.ctx.sfx.ding();
     }
-    if (m.error === 'full') hud.toast('🎒 Vos poches sont pleines.', 2500);
-    else if (m.error === 'funds') hud.toast('🪙 Solde insuffisant.', 2200);
-    else if (m.error === 'limit') hud.toast('⏳ Limite de gains atteinte pour cette heure.', 3000);
-    else if (m.error === 'cooldown') hud.toast('⏳ Récompense déjà obtenue récemment.', 2500);
+    if (m.isNew && m.item) {
+      this.collection.add(m.item);
+      this.ui.setCollection(this.collectionIds());
+      hud.banner('✨ Nouvelle découverte !', def ? `${def.icon} ${def.name} entre dans votre collection` : '', 3800);
+    }
+    if (m.broken) hud.toast('🎣 Votre canne s’est cassée ! Une neuve coûte 4 🪙 à la quincaillerie.', 4200);
+    if (m.gained !== undefined) hud.toast(`💰 Vente conclue : +${m.gained} 🪙`, 2800);
+  }
+
+  private collection = new Set<string>();
+
+  private collectionIds(): string[] {
+    return [...this.collection];
+  }
+
+  /** Menu des recettes du feu de camp. */
+  private openCooking() {
+    if (!this.net.online) return;
+    this.ui.openMenu(() => ({
+      title: '🔥 Feu de camp — cuisiner',
+      hint: 'Un plat se revend plus cher que ses ingrédients (salon de thé, crêperie). Échap pour fermer.',
+      rows: RECIPES.map((r) => {
+        const dish = ITEMS[r.dish]!;
+        const needs = Object.entries(r.needs);
+        return {
+          label: `${dish.icon} ${dish.name} — vaut ${dish.sell} 🪙`,
+          sub: needs.map(([id, q]) => `${q}× ${ITEMS[id]!.name} (vous : ${countItem(this.inventory, id)})`).join(' + '),
+          enabled: needs.every(([id, q]) => countItem(this.inventory, id) >= q),
+          onPick: () => this.net.send({ t: 'cook', recipe: r.id, rid: ++this.rid }),
+        };
+      }),
+    }));
   }
 
   /** Recale l'horloge du jeu sur celle du serveur (doucement, sauf en cas de gros écart) et applique la météo. */

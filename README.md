@@ -32,7 +32,17 @@ En ligne, le temps et la météo sont communs à tous (les touches `T` `Y` `R` s
 | --- | --- |
 | `Entrée` | écrire dans le chat (`Entrée` envoie, `Échap` annule) ; les messages apparaissent aussi en bulle au-dessus du joueur |
 | `Tab` | liste des joueurs : masquer (🔇) ou signaler (🚩) quelqu'un ; affiche aussi votre **code de récupération** |
-| `K` | poches : objets achetés dans les boutiques, solde en pièces |
+| `K` | affaires : poches, collection des espèces découvertes, cours du jour |
+
+### Activités
+
+En ligne, le village a une vraie boucle de jeu. Le serveur décide de tout (délais, prises, repousse, prix) :
+
+* **Pêche** à l'étang du parc : on reçoit une canne neuve (20 prises, une neuve coûte 4 🪙 à la quincaillerie). Face à l'eau, `E` lance la ligne ; quand ça mord (❗), il faut ferrer avec `E` dans la seconde et demie. Les poissons dépendent de l'heure et de la météo (anguilles la nuit, brochets sous la pluie, poisson doré plus fréquent sous la neige).
+* **Cueillette** : 26 emplacements de fleurs, fruits et champignons (parc et camping). Ils sont **partagés** : une fois cueillis, ils sont vides pour tout le monde jusqu'à ce qu'ils repoussent (4 à 6 minutes).
+* **Cuisine** à la marmite du feu de camp : brochettes, compote, friture, bouquet sauvage (un plat vaut plus que ses ingrédients).
+* **Vente** : poissonnerie et sushi (poissons), épicerie (fruits, champignons), fleuriste (fleurs), salon de thé et crêperie (plats). Le cours change chaque jour (de ×0,7 à ×1,5), le même pour tous ; il est affiché dans l'onglet « Cours du jour » (`K`).
+* **Collection** : chaque nouvelle espèce trouvée ou plat cuisiné entre dans l'onglet « Collection ».
 
 Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion.
 Le serveur fait foi pour l'argent : les dépenses, achats et récompenses sont vérifiés (solde jamais négatif, pièce dorée ramassable une seule fois, récompenses plafonnées par source et par heure).

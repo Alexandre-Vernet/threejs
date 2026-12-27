@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { SHOP_BUYS } from '@rivecourt/shared';
 import { ShopDef } from './buildings';
 import { pay } from './civic';
 import { Ctx } from './context';
@@ -106,7 +107,15 @@ function buildShop(k: RoomKit, ctx: Ctx, def: ShopDef, theme: Theme, buy: Purcha
   const at = counter(k, 0, -2.2, 6, theme.counter, theme.showcase ? STOCKS[theme.showcase] : undefined);
   void at;
   k.npc({ x: 0, z: -3.3, yaw: 0, name: def.keeper, role: def.role, lines: def.lines, anim: 'idle', radius: 5.5 });
-  k.act(0, -0.6, 3.6, () => (buy.price ? `${buy.label} (${buy.price} 🪙)` : buy.label), () => purchase(ctx, k, def, buy));
+  const buyLabel = () => (buy.price ? `${buy.label} (${buy.price} 🪙)` : buy.label);
+  if (SHOP_BUYS[def.id]) {
+    // ce commerce rachète aussi des trouvailles : deux actions côte à côte sur le comptoir
+    k.act(-1.9, -0.6, 2.6, buyLabel, () => purchase(ctx, k, def, buy));
+    k.act(1.9, -0.6, 2.6, () => {
+      const v = ctx.game.sellValue?.(def.id) ?? 0;
+      return v > 0 ? `Vendre mes trouvailles (+${v} 🪙)` : null;
+    }, () => sellFinds(ctx, k, def));
+  } else k.act(0, -0.6, 3.6, buyLabel, () => purchase(ctx, k, def, buy));
   // tables pour manger sur place
   const spots: [number, number][] = [[-4.2, 1.8], [4.2, 1.8], [-4.2, 3.7], [4.2, 3.7], [-2.2, 3.3], [2.2, 3.3]];
   const cloth = new T.Color(def.awning[0]).lerp(new T.Color(0xffffff), 0.4).getHex();
@@ -116,6 +125,16 @@ function buildShop(k: RoomKit, ctx: Ctx, def: ShopDef, theme: Theme, buy: Purcha
   rug(k, 0, 2.6, 4.2, 1.8, new T.Color(def.awning[0]).getHex());
   art(k, w / 2 - 0.05, 2.2, 3.0, -Math.PI / 2, 1.4, 1, new T.Color(def.wall).getHex() ^ 0x303030, 0xffd23f);
   EXTRAS[theme.extra ?? '']?.(k, def);
+}
+
+/** Vente des trouvailles (poissons, fruits…) au commerçant, au cours du jour : le serveur règle la somme. */
+function sellFinds(ctx: Ctx, k: RoomKit, def: ShopDef) {
+  ctx.game.sellGoods?.(def.id, (ok) => {
+    if (!ok) return;
+    ctx.effects.sparkleBurst(k.world(0, 1.6, -0.6), 0xffd23f, 24);
+    ctx.sfx.ding();
+    ctx.hud.say(def.keeper, 'Merci ! Voilà pour vous. Revenez demain : les cours changent tous les jours !', 4200);
+  });
 }
 
 function purchase(ctx: Ctx, k: RoomKit, def: ShopDef, b: Purchase) {

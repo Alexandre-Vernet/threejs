@@ -818,3 +818,105 @@ body.touch {
   font-weight: 700;
   color: #ffd23f;
 }
+
+.hud .rv-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+
+  button {
+    flex: 1;
+    padding: 5px 4px;
+    border: 0;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    font-size: 12px;
+    cursor: pointer;
+
+    &.on {
+      background: rgba(255, 210, 63, 0.35);
+      font-weight: 700;
+    }
+  }
+}
+
+.hud .rv-pocket {
+  &.unknown {
+    opacity: 0.45;
+  }
+}
+
+.hud .rv-pocket-dur {
+  display: block;
+  width: 80%;
+  height: 5px;
+  margin-top: 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    background: #7bd88f;
+  }
+}
+
+.hud .rv-pocket-price {
+  font-size: 11px;
+  color: #ffe9a8;
+}
+
+.hud .rv-market-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 10px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+
+  small {
+    grid-column: 1 / -1;
+    opacity: 0.6;
+  }
+
+  &.up .rv-market-f {
+    color: #7bd88f;
+  }
+
+  &.down .rv-market-f {
+    color: #ff8a80;
+  }
+}
+
+.hud .rv-market-f {
+  font-weight: 700;
+}
+
+.hud .rv-menu-row {
+  display: block;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+
+  small {
+    display: block;
+    opacity: 0.7;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  &:not(:disabled):hover {
+    background: rgba(255, 210, 63, 0.25);
+  }
+}

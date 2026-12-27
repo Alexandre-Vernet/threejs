@@ -148,11 +148,15 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 > Limites connues : les quêtes et événements restent calculés par le client ; le serveur ne peut que plafonner les récompenses (règles par source, plafond horaire). Une validation complète des quêtes côté serveur est prévue en phase 3. Les profils inactifs ne sont pas encore purgés (phase 6).
 
 ### Phase 3 — Boucle de jeu
-- [ ] Outils et durabilité
-- [ ] Pêche, cueillette, récolte, cuisine
-- [ ] Régénération des ressources partagées
-- [ ] Quêtes de PNJ et marché à prix variables
-- [ ] Musée et premières collections
+- [x] Outils et durabilité (canne à pêche, 20 prises ; d'autres outils viendront avec les insectes et les fossiles)
+- [x] Pêche, cueillette, cuisine (la récolte à la ferme et le jardinage restent à faire)
+- [x] Régénération des ressources partagées (emplacements de cueillette communs à tous, repousse en 4 à 6 minutes)
+- [x] Marché à prix variables (cours du jour, même pour tous)
+- [ ] Quêtes de PNJ validées par le serveur (aujourd'hui calculées par le client, récompenses seulement plafonnées)
+- [x] Premières collections (onglet « Collection » : 18 espèces et plats)
+- [ ] Musée : exposer ses trouvailles dans le bâtiment du musée (intérieur déjà présent)
+- [ ] Récolte à la ferme et jardinage
+- [ ] Insectes et fossiles
 
 **Sortie :** une session de 20 minutes est agréable, même seul, et les ressources ne se vident pas à plusieurs.
 

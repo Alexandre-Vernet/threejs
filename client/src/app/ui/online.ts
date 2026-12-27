@@ -1,4 +1,16 @@
-import { AVATAR_COUNT, CHAT_MAX_LENGTH, INVENTORY_SLOTS, NICKNAME_MAX, itemDef, type ItemStack } from '@rivecourt/shared';
+import {
+  AVATAR_COUNT,
+  CHAT_MAX_LENGTH,
+  INVENTORY_SLOTS,
+  ITEMS,
+  NICKNAME_MAX,
+  dayIndex,
+  itemDef,
+  marketFactor,
+  sellPrice,
+  type ItemCategory,
+  type ItemStack,
+} from '@rivecourt/shared';
 import { isTyping } from '../core/input';
 import { nameColor } from '../world/remote-players';
 
@@ -7,6 +19,13 @@ export interface PlayerRow {
   name: string;
   self: boolean;
   muted: boolean;
+}
+
+export interface MenuRow {
+  label: string;
+  sub?: string;
+  enabled: boolean;
+  onPick: () => void;
 }
 
 export interface ChatLine {
@@ -55,6 +74,10 @@ export class OnlineUi {
   private panelOpen = false;
   private pockets = h('div', 'rv-pockets');
   private pocketsOpen = false;
+  private tab: 'pockets' | 'collection' | 'market' = 'pockets';
+  private collection = new Set<string>();
+  private menu = h('div', 'rv-pockets rv-menu');
+  private menuBuild?: () => { title: string; hint?: string; rows: MenuRow[] };
   private money = 0;
   private stacks: ItemStack[] = [];
   private recoveryCode = '';
@@ -80,8 +103,9 @@ export class OnlineUi {
     this.chatBtn.type = 'button';
     this.chatBtn.title = 'Chat (Entrée)';
     this.chatBtn.addEventListener('click', () => this.openChat());
-    hud.append(this.chat, this.chatBtn, this.panel, this.pockets);
+    hud.append(this.chat, this.chatBtn, this.panel, this.pockets, this.menu);
     this.pockets.hidden = true;
+    this.menu.hidden = true;
     this.chat.hidden = true;
     this.chatBtn.hidden = true;
     this.panel.hidden = true;
@@ -109,9 +133,10 @@ export class OnlineUi {
       } else if (e.code === 'KeyK' && !isTyping(e.target)) {
         e.preventDefault();
         this.togglePockets();
-      } else if (e.key === 'Escape' && (this.panelOpen || this.pocketsOpen)) {
+      } else if (e.key === 'Escape' && (this.panelOpen || this.pocketsOpen || this.menuBuild)) {
         this.togglePanel(false);
         this.togglePockets(false);
+        this.closeMenu();
       }
     });
 
@@ -311,15 +336,43 @@ export class OnlineUi {
     }
   }
 
+  setCollection(ids: string[]) {
+    this.collection = new Set(ids);
+    if (this.pocketsOpen) this.renderPockets();
+  }
+
   private renderPockets() {
     this.pockets.replaceChildren();
-    const title = h('div', 'rv-players-title', `Poches (${this.stacks.length}/${INVENTORY_SLOTS})`);
+    const title = h('div', 'rv-players-title', 'Mes affaires');
     const close = h('button', 'rv-players-close', '✕');
     close.type = 'button';
     close.onclick = () => this.togglePockets(false);
     title.append(close);
-    this.pockets.append(title, h('div', 'rv-pockets-money', `🪙 ${this.money} pièce${this.money > 1 ? 's' : ''}`));
-    if (!this.stacks.length) this.pockets.append(h('div', 'rv-pockets-empty', 'Vos poches sont vides. Achetez quelque chose dans une boutique !'));
+    const tabs = h('div', 'rv-tabs');
+    const collectibles = Object.values(ITEMS).filter((d) => d.collectible);
+    const labels: [typeof this.tab, string][] = [
+      ['pockets', `🎒 Poches ${this.stacks.length}/${INVENTORY_SLOTS}`],
+      ['collection', `📖 Collection ${collectibles.filter((d) => this.collection.has(d.id)).length}/${collectibles.length}`],
+      ['market', '📈 Cours du jour'],
+    ];
+    for (const [id, text] of labels) {
+      const b = h('button', id === this.tab ? 'on' : '', text);
+      b.type = 'button';
+      b.onclick = () => {
+        this.tab = id;
+        this.renderPockets();
+      };
+      tabs.append(b);
+    }
+    this.pockets.append(title, tabs, h('div', 'rv-pockets-money', `🪙 ${this.money} pièce${this.money > 1 ? 's' : ''}`));
+    if (this.tab === 'pockets') this.renderPocketsTab();
+    else if (this.tab === 'collection') this.renderCollectionTab(collectibles);
+    else this.renderMarketTab();
+    this.pockets.append(h('div', 'rv-players-hint', 'K ou Échap pour fermer'));
+  }
+
+  private renderPocketsTab() {
+    if (!this.stacks.length) this.pockets.append(h('div', 'rv-pockets-empty', 'Vos poches sont vides. Pêchez, cueillez ou achetez dans une boutique !'));
     const grid = h('div', 'rv-pockets-grid');
     for (const st of this.stacks) {
       const def = itemDef(st.id);
@@ -327,9 +380,92 @@ export class OnlineUi {
       cell.title = def?.name ?? st.id;
       cell.append(h('span', 'rv-pocket-icon', def?.icon ?? '📦'), h('span', 'rv-pocket-name', def?.name ?? st.id));
       if (st.qty > 1) cell.append(h('span', 'rv-pocket-qty', `×${st.qty}`));
+      if (def?.durability) {
+        const bar = h('span', 'rv-pocket-dur');
+        const fill = h('i');
+        fill.style.width = `${Math.round(((st.dur ?? 0) / def.durability) * 100)}%`;
+        bar.append(fill);
+        cell.append(bar);
+        cell.title = `${def.name} : ${st.dur ?? 0}/${def.durability} utilisations`;
+      } else if (def?.sell) {
+        const today = sellPrice(st.id, dayIndex(Date.now()));
+        cell.append(h('span', 'rv-pocket-price', `≈ ${today} 🪙`));
+      }
       grid.append(cell);
     }
-    this.pockets.append(grid, h('div', 'rv-players-hint', 'K ou Échap pour fermer'));
+    this.pockets.append(grid);
+  }
+
+  private renderCollectionTab(collectibles: { id: string; name: string; icon: string }[]) {
+    const grid = h('div', 'rv-pockets-grid');
+    for (const d of collectibles) {
+      const known = this.collection.has(d.id);
+      const cell = h('div', `rv-pocket${known ? '' : ' unknown'}`);
+      cell.append(h('span', 'rv-pocket-icon', known ? d.icon : '❔'), h('span', 'rv-pocket-name', known ? d.name : '???'));
+      grid.append(cell);
+    }
+    this.pockets.append(grid);
+  }
+
+  private renderMarketTab() {
+    const day = dayIndex(Date.now());
+    const rows: [ItemCategory, string, string][] = [
+      ['fish', '🐟 Poissons', 'poissonnerie, sushi'],
+      ['fruit', '🍎 Fruits', 'épicerie'],
+      ['mushroom', '🍄 Champignons', 'épicerie'],
+      ['flower', '🌷 Fleurs', 'fleuriste'],
+      ['dish', '🍢 Plats cuisinés', 'salon de thé, crêperie'],
+    ];
+    const list = h('div', 'rv-market');
+    for (const [cat, label, where] of rows) {
+      const f = marketFactor(cat, day);
+      const arrow = f > 1.05 ? '▲' : f < 0.95 ? '▼' : '＝';
+      const row = h('div', `rv-market-row ${f > 1.05 ? 'up' : f < 0.95 ? 'down' : ''}`);
+      row.append(h('span', 'rv-market-cat', label), h('span', 'rv-market-f', `${arrow} ×${f.toFixed(2).replace('.', ',')}`), h('small', '', where));
+      list.append(row);
+    }
+    this.pockets.append(list, h('div', 'rv-pockets-empty', 'Les cours changent chaque jour, pour tous les joueurs. Vendez dans le bon commerce !'));
+  }
+
+  // ---------- menu (cuisine…) ----------
+
+  /** Ouvre un menu d'actions ; `build` est rappelée à chaque rafraîchissement (les poches ont changé). */
+  openMenu(build: () => { title: string; hint?: string; rows: MenuRow[] }) {
+    this.menuBuild = build;
+    this.menu.hidden = false;
+    document.exitPointerLock?.();
+    this.renderMenu();
+  }
+
+  refreshMenu() {
+    if (this.menuBuild) this.renderMenu();
+  }
+
+  closeMenu() {
+    this.menuBuild = undefined;
+    this.menu.hidden = true;
+  }
+
+  private renderMenu() {
+    const spec = this.menuBuild?.();
+    if (!spec) return;
+    this.menu.replaceChildren();
+    const title = h('div', 'rv-players-title', spec.title);
+    const close = h('button', 'rv-players-close', '✕');
+    close.type = 'button';
+    close.onclick = () => this.closeMenu();
+    title.append(close);
+    this.menu.append(title);
+    for (const r of spec.rows) {
+      const row = h('button', 'rv-menu-row');
+      row.type = 'button';
+      row.disabled = !r.enabled;
+      row.append(h('b', '', r.label));
+      if (r.sub) row.append(h('small', '', r.sub));
+      row.onclick = r.onPick;
+      this.menu.append(row);
+    }
+    this.menu.append(h('div', 'rv-players-hint', spec.hint ?? 'Échap pour fermer'));
   }
 
   // ---------- liste des joueurs ----------

@@ -49,6 +49,7 @@ export type RejectReason =
   | 'nickname-taken' // pseudo déjà utilisé par quelqu'un d'autre
   | 'forbidden-nickname' // pseudo interdit (mots grossiers)
   | 'full' // village plein et file d'attente pleine
+  | 'rate-limited' // trop de nouveaux profils créés depuis cette adresse
   | 'protocol'; // message incompréhensible
 
 // ---------- client → serveur ----------

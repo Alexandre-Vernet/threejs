@@ -198,7 +198,7 @@ export const NEW_SHOPS: NewShop[] = [
     id: 'hardware', sign: 'QUINCAILLERIE BRICO', wall: 0xffd8a8, signBg: '#d9480f', awning: ['#f76707', '#343a40'],
     keeper: 'Robert', role: 'Quincaillier',
     lines: ['Une vis, un clou, une clé de 12 ? J\'ai tout.', 'Si ça ne tient pas, c\'est qu\'il manque du scotch.', 'Le maire m\'a commandé 300 ampoules pour les guirlandes !'],
-    buy: { label: 'Acheter un rouleau de scotch', price: 1, reply: 'Le scotch, ça répare tout. Même un cœur brisé.', fx: 'puff' },
+    buy: { label: 'Acheter une canne à pêche', price: 4, reply: 'Solide, souple, garantie vingt prises. L\'étang du parc est tout indiqué !', fx: 'bell' },
     props: (g) => {
       // brouettes et pelles devant
       const red = mat(0xd9480f), metal = mat(0x9ca3af, { metalness: 0.6 });

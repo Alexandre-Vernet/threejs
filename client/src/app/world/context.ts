@@ -155,6 +155,10 @@ export interface Ctx {
     restoreCollected: (ids: number[]) => void;
     /** en ligne : achète l'article du commerce auprès du serveur (poches + facturation). Renvoie false si non applicable (hors ligne, commerce sans article). */
     buyGoods?: (shop: string, done: (ok: boolean) => void) => boolean;
+    /** en ligne : pièces obtenues en vendant tout ce que ce commerce achète (0 : rien à vendre) */
+    sellValue?: (shop: string) => number;
+    /** en ligne : vend à ce commerce tout ce qu'il achète, au cours du jour */
+    sellGoods?: (shop: string, done: (ok: boolean) => void) => boolean;
     /** enregistre la visite d'un lieu (badge affiché dans l'interface) */
     visit: (id: string, icon: string, label: string) => void;
   };

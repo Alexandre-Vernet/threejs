@@ -396,7 +396,7 @@ describe('profils persistants', () => {
     connectTo(h, 'Aaa', 'token-aaaa-00001');
     connectTo(h, 'Bbb', 'token-bbbb-00002');
     const c = connectTo(h, 'Ccc', 'token-cccc-00003');
-    assert.equal(c.conn.last('rejected')?.reason, 'full');
+    assert.equal(c.conn.last('rejected')?.reason, 'rate-limited');
     // une autre adresse n'est pas concernée ; une heure plus tard non plus
     assert.equal(
       connectTo(h, 'Ddd', 'token-dddd-00004', '2.2.2.2').conn.last('welcome')?.name,
