@@ -120,7 +120,7 @@ export const EVENTS: EventDef[] = [
         end: () => {
           group.removeFromParent();
           if (watched > 4) {
-            ctx.game.giveCoins(1);
+            ctx.game.giveCoins(1, 'event:random');
             ctx.hud.toast('🌠 Vous avez fait un vœu… et une pièce tombe du ciel ! +1 🪙', 3500);
             ctx.game.emit('stars');
           } else ctx.hud.toast('🌠 La pluie d\'étoiles est terminée. Il fallait lever les yeux !', 3000);
@@ -161,7 +161,7 @@ export const EVENTS: EventDef[] = [
           ctx.game.emit('balloon');
           if (popped >= 6 && !rewarded) {
             rewarded = true;
-            ctx.game.giveCoins(1);
+            ctx.game.giveCoins(1, 'event:random');
             ctx.hud.toast('🎈 Six ballons éclatés ! +1 🪙', 3000);
           } else if (!rewarded) ctx.hud.toast(`🎈 ${popped}/6`, 1200);
           return true;
@@ -263,7 +263,7 @@ export const EVENTS: EventDef[] = [
             const c = clips.find((x) => x.name === 'emote-no');
             if (c) mixer.clipAction(c).reset().play();
             mark.visible = false;
-            ctx.game.giveCoins(2);
+            ctx.game.giveCoins(2, 'event:random');
             ctx.hud.toast('🦹 Voleur attrapé ! Il rend le sac : +2 🪙', 3800);
             ctx.sfx.melody([523, 659, 784, 1047], 0.1);
             ctx.effects.sparkleBurst(root.position.clone().setY(1.4), 0xffd23f, 40);
@@ -333,7 +333,7 @@ export const EVENTS: EventDef[] = [
             if (Math.hypot(ctx.player.pos.x - foot.x, ctx.player.pos.z - foot.z) < 3) {
               taken = true;
               chest.visible = false;
-              ctx.game.giveCoins(3);
+              ctx.game.giveCoins(3, 'event:random');
               ctx.hud.toast('🌈 Le trésor de l\'arc-en-ciel ! +3 🪙', 4000);
               ctx.sfx.melody([523, 659, 784, 1047, 1319], 0.12);
               ctx.effects.sparkleBurst(chest.position, 0xffd23f, 80);
@@ -382,7 +382,7 @@ export const EVENTS: EventDef[] = [
         if (hp <= 0) {
           out = true;
           ctx.hud.toast('🔥 Le feu est éteint ! Bravo ! +2 🪙', 3500);
-          ctx.game.giveCoins(2);
+          ctx.game.giveCoins(2, 'event:random');
           ctx.sfx.melody([523, 659, 784], 0.12);
           ctx.game.emit('fire:out');
         } else ctx.hud.toast(`🔥 Touché ! Encore ${hp} boule${hp > 1 ? 's' : ''}…`, 1200);
@@ -446,7 +446,7 @@ export const EVENTS: EventDef[] = [
               c.taken = true;
               c.mesh.visible = false;
               got++;
-              ctx.game.giveCoins(1);
+              ctx.game.giveCoins(1, 'event:random');
               ctx.effects.sparkleBurst(c.mesh.position, 0xffd23f, 18);
             }
           }
@@ -517,7 +517,7 @@ export const EVENTS: EventDef[] = [
         end: () => {
           g.removeFromParent();
           if (seen > 2) {
-            ctx.game.giveCoins(1);
+            ctx.game.giveCoins(1, 'event:random');
             ctx.hud.toast('👽 Vous avez vu la soucoupe ! Personne ne vous croira… +1 🪙', 4000);
             ctx.game.emit('ufo');
           } else ctx.hud.toast('🛸 La lumière s\'est évanouie dans la nuit.', 2500);

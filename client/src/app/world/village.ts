@@ -135,7 +135,7 @@ export class Village {
       lamps: new LampField(), noTree: [], pavedAreas: [], obstacles: [], npcSpawns: [], crowds: [], treeZones: [],
       water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [],
       game: {
-        coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, visit: () => undefined,
+        coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, setCoins: () => undefined, restoreCollected: () => undefined, visit: () => undefined,
         visited: new Set<string>(),
         emit: (event, arg) => {
           for (const fn of listeners.get(event) ?? []) fn(arg);

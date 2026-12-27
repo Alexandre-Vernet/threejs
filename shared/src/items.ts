@@ -92,6 +92,8 @@ export const EARN_RULES: Readonly<Record<string, EarnRule>> = {
   race: { cooldown: 45, max: 12 },
   npc: { cooldown: 24 * 3600, max: 1 },
   wish: { cooldown: 0, max: 2 },
+  stadium: { cooldown: 1800, max: 1 },
+  well: { cooldown: 24 * 3600, max: 1 },
 };
 
 /** Total maximal de pièces gagnables par réclamation (toutes sources) sur une heure glissante. */

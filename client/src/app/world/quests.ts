@@ -303,7 +303,7 @@ export class Quests {
     this.done.add(def.id);
     this.clearItems(st.id);
     const ctx = this.ctx;
-    ctx.game.giveCoins(def.coins);
+    ctx.game.giveCoins(def.coins, `quest:${def.id}`);
     ctx.hud.toast(`🏆 Quête terminée : ${def.title} (+${def.coins} 🪙)`, 4500);
     ctx.sfx.melody([523, 659, 784, 1047, 784, 1047, 1319], 0.13);
     ctx.effects.sparkleBurst(ctx.player.pos.clone().addScaledVector(ctx.player.forward(), 1.6).setY(1.5), 0xffd23f, 30);

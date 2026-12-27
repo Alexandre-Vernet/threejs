@@ -316,7 +316,7 @@ export class Race {
     const table = order.map((r, i) => `${i + 1}. ${r.name}`).join('  ·  ');
     ctx.hud.setCountdown(pos <= 3 ? `${medals[pos - 1]} P${pos}` : `P${pos}`, pos === 1 ? '#ffd23f' : '#ffffff');
     ctx.hud.say('Classement', `${table}${reward ? `  —  +${reward} 🪙` : ''}`, 9000);
-    if (reward) ctx.game.giveCoins(reward);
+    if (reward) ctx.game.giveCoins(reward, 'race:result');
     if (pos <= 3) {
       const l = this.circuit.track.atStart(0);
       ctx.effects.fireworkShow(new T.Vector3(l.x, 0, l.z - 10), 10);

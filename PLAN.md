@@ -136,13 +136,16 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 **Sortie :** deux navigateurs se voient, se parlent et vivent la même heure ; un spam de messages est bloqué.
 
 ### Phase 2 — Persistance et économie serveur
-- [ ] Base SQLite, jeton de session (sans compte), pseudonymes uniques, code de récupération du profil
-- [ ] Sauvegarde de la position et du profil
-- [ ] Inventaire et monnaie côté serveur
-- [ ] Achat et vente dans les commerces existants
-- [ ] Migration des pièces locales vers l'économie serveur
+- [x] Base SQLite (`node:sqlite`), jeton de session (sans compte), pseudonymes uniques, code de récupération du profil
+- [x] Sauvegarde de la position et du profil (à chaque changement d'argent, toutes les 30 s, à la déconnexion)
+- [x] Inventaire (20 emplacements, piles de 99) et monnaie côté serveur
+- [x] Achat dans les commerces existants (19 articles, 1 pièce) ; la **vente** arrive en phase 3 avec les objets récoltés (pêche, cueillette) : aujourd'hui aucun objet n'a de valeur de revente
+- [x] Interface des poches (touche `K`)
+- [x] Migration des pièces locales vers l'économie serveur (dépenses, récompenses et pièces dorées passent par le serveur)
 
 **Sortie :** je me déconnecte, je reviens, je retrouve mes objets, mon argent et mon pseudo.
+
+> Limites connues : les quêtes et événements restent calculés par le client ; le serveur ne peut que plafonner les récompenses (règles par source, plafond horaire). Une validation complète des quêtes côté serveur est prévue en phase 3. Les profils inactifs ne sont pas encore purgés (phase 6).
 
 ### Phase 3 — Boucle de jeu
 - [ ] Outils et durabilité

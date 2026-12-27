@@ -1,4 +1,4 @@
-import { AVATAR_COUNT, CHAT_MAX_LENGTH, NICKNAME_MAX } from '@rivecourt/shared';
+import { AVATAR_COUNT, CHAT_MAX_LENGTH, INVENTORY_SLOTS, NICKNAME_MAX, itemDef, type ItemStack } from '@rivecourt/shared';
 import { isTyping } from '../core/input';
 import { nameColor } from '../world/remote-players';
 
@@ -53,6 +53,12 @@ export class OnlineUi {
 
   private panel = h('div', 'rv-players');
   private panelOpen = false;
+  private pockets = h('div', 'rv-pockets');
+  private pocketsOpen = false;
+  private money = 0;
+  private stacks: ItemStack[] = [];
+  private recoveryCode = '';
+  private recoveryInput?: HTMLInputElement;
   private statusEl = h('span', 'rv-online');
   private rows: PlayerRow[] = [];
 
@@ -74,7 +80,8 @@ export class OnlineUi {
     this.chatBtn.type = 'button';
     this.chatBtn.title = 'Chat (Entrée)';
     this.chatBtn.addEventListener('click', () => this.openChat());
-    hud.append(this.chat, this.chatBtn, this.panel);
+    hud.append(this.chat, this.chatBtn, this.panel, this.pockets);
+    this.pockets.hidden = true;
     this.chat.hidden = true;
     this.chatBtn.hidden = true;
     this.panel.hidden = true;
@@ -99,7 +106,13 @@ export class OnlineUi {
       } else if (e.key === 'Tab') {
         e.preventDefault();
         this.togglePanel();
-      } else if (e.key === 'Escape' && this.panelOpen) this.togglePanel(false);
+      } else if (e.code === 'KeyK' && !isTyping(e.target)) {
+        e.preventDefault();
+        this.togglePockets();
+      } else if (e.key === 'Escape' && (this.panelOpen || this.pocketsOpen)) {
+        this.togglePanel(false);
+        this.togglePockets(false);
+      }
     });
 
     // le chat se place au-dessus du panneau d'aide tant qu'il est affiché (ils sont tous deux en bas à gauche)
@@ -122,7 +135,7 @@ export class OnlineUi {
 
   // ---------- écran de connexion ----------
 
-  showJoin(initial: { name: string; avatar: number }, handlers: { onJoin: (name: string, avatar: number) => void; onOffline: () => void }) {
+  showJoin(initial: { name: string; avatar: number }, handlers: { onJoin: (name: string, avatar: number, recovery: string) => void; onOffline: () => void }) {
     document.exitPointerLock?.();
     const root = h('div', 'rv-join');
     const card = h('div', 'rv-join-card');
@@ -150,16 +163,26 @@ export class OnlineUi {
     picker.append(prev, label, next);
     this.setAvatar(this.avatar);
 
+    const recovery = h('details', 'rv-join-recovery');
+    recovery.append(h('summary', '', 'J’ai déjà un profil (code de récupération)'));
+    const recInput = h('input');
+    recInput.type = 'text';
+    recInput.placeholder = 'Collez votre code ici';
+    recInput.autocomplete = 'off';
+    recInput.spellcheck = false;
+    recovery.append(recInput);
+    this.recoveryInput = recInput;
+
     const msg = h('div', 'rv-join-msg');
     const go = h('button', 'rv-join-go', '🏡 Entrer dans le village');
     go.type = 'submit';
     const solo = h('button', 'rv-join-solo', 'Explorer seul (hors ligne)');
     solo.type = 'button';
     const form = h('form', 'rv-join-form');
-    form.append(nameInput, picker, go, msg, solo);
+    form.append(nameInput, picker, go, msg, recovery, solo);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      handlers.onJoin(nameInput.value, this.avatar);
+      handlers.onJoin(nameInput.value, this.avatar, recInput.value.trim());
     });
     solo.onclick = () => handlers.onOffline();
     const hint = h('div', 'rv-join-hint', '16 joueurs maximum · Entrée pour discuter · Tab pour la liste des joueurs');
@@ -263,6 +286,52 @@ export class OnlineUi {
     this.fadeLines();
   }
 
+  // ---------- poches ----------
+
+  /** Met à jour l'affichage du portefeuille et des poches. */
+  setWallet(money: number, stacks: ItemStack[]) {
+    this.money = money;
+    this.stacks = stacks;
+    if (this.pocketsOpen) this.renderPockets();
+  }
+
+  setRecoveryCode(code: string) {
+    this.recoveryCode = code;
+    if (this.panelOpen) this.renderPanel();
+  }
+
+  togglePockets(force?: boolean) {
+    const open = force ?? !this.pocketsOpen;
+    if (open === this.pocketsOpen) return;
+    this.pocketsOpen = open;
+    this.pockets.hidden = !open;
+    if (open) {
+      document.exitPointerLock?.();
+      this.renderPockets();
+    }
+  }
+
+  private renderPockets() {
+    this.pockets.replaceChildren();
+    const title = h('div', 'rv-players-title', `Poches (${this.stacks.length}/${INVENTORY_SLOTS})`);
+    const close = h('button', 'rv-players-close', '✕');
+    close.type = 'button';
+    close.onclick = () => this.togglePockets(false);
+    title.append(close);
+    this.pockets.append(title, h('div', 'rv-pockets-money', `🪙 ${this.money} pièce${this.money > 1 ? 's' : ''}`));
+    if (!this.stacks.length) this.pockets.append(h('div', 'rv-pockets-empty', 'Vos poches sont vides. Achetez quelque chose dans une boutique !'));
+    const grid = h('div', 'rv-pockets-grid');
+    for (const st of this.stacks) {
+      const def = itemDef(st.id);
+      const cell = h('div', 'rv-pocket');
+      cell.title = def?.name ?? st.id;
+      cell.append(h('span', 'rv-pocket-icon', def?.icon ?? '📦'), h('span', 'rv-pocket-name', def?.name ?? st.id));
+      if (st.qty > 1) cell.append(h('span', 'rv-pocket-qty', `×${st.qty}`));
+      grid.append(cell);
+    }
+    this.pockets.append(grid, h('div', 'rv-players-hint', 'K ou Échap pour fermer'));
+  }
+
   // ---------- liste des joueurs ----------
 
   setOnlineText(text: string) {
@@ -310,6 +379,18 @@ export class OnlineUi {
         row.append(mute, report);
       }
       this.panel.append(row);
+    }
+    if (this.recoveryCode) {
+      const box = h('div', 'rv-recovery');
+      box.append(h('div', 'rv-recovery-title', 'Code de récupération de votre profil'));
+      const code = h('code', '', this.recoveryCode);
+      const copy = h('button', '', 'Copier');
+      copy.type = 'button';
+      copy.onclick = () => {
+        void navigator.clipboard?.writeText(this.recoveryCode).then(() => (copy.textContent = 'Copié ✓'));
+      };
+      box.append(code, copy, h('div', 'rv-recovery-hint', 'Gardez-le : il permet de retrouver votre village sur un autre appareil.'));
+      this.panel.append(box);
     }
     this.panel.append(h('div', 'rv-players-hint', 'Tab ou Échap pour fermer'));
   }

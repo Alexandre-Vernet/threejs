@@ -119,7 +119,7 @@ function buildShop(k: RoomKit, ctx: Ctx, def: ShopDef, theme: Theme, buy: Purcha
 }
 
 function purchase(ctx: Ctx, k: RoomKit, def: ShopDef, b: Purchase) {
-  pay(ctx, b.price, () => {
+  const serve = () => {
     const at = k.world(0, 1.6, -0.6);
     if (b.fx === 'melody') ctx.sfx.melody(b.notes ?? [523, 659, 784], 0.16);
     else if (b.fx === 'sparkle') ctx.effects.sparkleBurst(at, 0xffd23f, 24);
@@ -133,7 +133,9 @@ function purchase(ctx: Ctx, k: RoomKit, def: ShopDef, b: Purchase) {
     }
     ctx.hud.say(def.keeper, reply, 4200);
     ctx.game.emit('buy', def.id);
-  });
+  };
+  // en ligne, l'article est facturé par le serveur et rangé dans les poches ; sinon paiement local
+  if (!ctx.game.buyGoods?.(def.id, (ok) => ok && serve())) pay(ctx, b.price, serve);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

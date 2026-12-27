@@ -191,7 +191,7 @@ function buildWell(ctx: Ctx, x: number, z: number) {
       ctx.effects.splash(new T.Vector3(x, 1.1, z), 0.9);
       if (!used) {
         used = true;
-        ctx.game.addCoin();
+        ctx.game.addCoin('well');
         ctx.hud.toast('🪣 Quelque chose brille au fond du seau… une pièce !');
       } else ctx.hud.toast('🪣 De l\'eau fraîche !');
     },

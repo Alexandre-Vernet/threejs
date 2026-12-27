@@ -141,13 +141,20 @@ export interface Ctx {
     coinsTotal: number;
     /** emplacements où des pièces seront posées (remplis par les modules) */
     coinSpots: T.Vector3[];
-    addCoin: () => void;
+    /** gain d'une pièce : numéro de la pièce dorée ramassée, ou source de la récompense ("npc:Rita", "well"…) */
+    addCoin: (source?: number | string) => void;
     /** dépense des pièces ; renvoie false si le joueur n'en a pas assez */
     spendCoins: (n: number) => boolean;
     /** lance le feu d'artifice sur la place */
     startFireworks: (rockets?: number) => void;
     /** mode admin : ajoute des pièces au portefeuille sans les compter comme « trouvées » */
-    giveCoins: (n: number) => void;
+    giveCoins: (n: number, source?: string) => void;
+    /** fixe le solde (le serveur fait foi en mode en ligne) */
+    setCoins: (n: number) => void;
+    /** masque les pièces dorées déjà ramassées (numéros) */
+    restoreCollected: (ids: number[]) => void;
+    /** en ligne : achète l'article du commerce auprès du serveur (poches + facturation). Renvoie false si non applicable (hors ligne, commerce sans article). */
+    buyGoods?: (shop: string, done: (ok: boolean) => void) => boolean;
     /** enregistre la visite d'un lieu (badge affiché dans l'interface) */
     visit: (id: string, icon: string, label: string) => void;
   };

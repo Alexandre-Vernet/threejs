@@ -12,7 +12,7 @@ export function buildGame(ctx: Ctx) {
   const coinGeo = new T.CylinderGeometry(0.36, 0.36, 0.07, 20);
   coinGeo.rotateX(Math.PI / 2);
   const coinMat = new T.MeshStandardMaterial({ color: 0xffc72c, metalness: 0.85, roughness: 0.25, emissive: 0xb07a00, emissiveIntensity: 0.55 });
-  const coins: { mesh: T.Mesh; base: T.Vector3; taken: boolean }[] = [];
+  const coins: { mesh: T.Mesh; base: T.Vector3; taken: boolean; index: number }[] = [];
   for (const spot of g.coinSpots) {
     const p = { x: spot.x, z: spot.z };
     ctx.colliders.resolve(p, 0.6, 0);
@@ -21,7 +21,7 @@ export function buildGame(ctx: Ctx) {
     mesh.position.set(p.x, spot.y, p.z);
     mesh.userData['dynamic'] = true;
     ctx.scene.add(mesh);
-    coins.push({ mesh, base: mesh.position.clone(), taken: false });
+    coins.push({ mesh, base: mesh.position.clone(), taken: false, index: coins.length });
   }
   // récompenses données par les habitants / le puits comptent dans le total
   const bonusCoins = 5;
@@ -29,13 +29,31 @@ export function buildGame(ctx: Ctx) {
   let found = 0;
   const refresh = () => ctx.hud.setCoins(g.coins, found, g.coinsTotal);
 
-  g.addCoin = () => {
+  // en ligne, le serveur ne mémorise que les pièces dorées du village : seules elles comptent dans « trouvées »
+  let serverCounts = false;
+  g.addCoin = (src) => {
     g.coins++;
-    found++;
+    if (!(serverCounts && typeof src === 'string')) found++;
     ctx.sfx.ding();
     refresh();
     g.emit('coin');
     if (found === g.coinsTotal) ctx.hud.toast('🏆 Vous avez trouvé toutes les pièces du village !', 5000);
+  };
+  g.setCoins = (n) => {
+    g.coins = n;
+    refresh();
+  };
+  g.restoreCollected = (ids) => {
+    serverCounts = true;
+    g.coinsTotal = coins.length;
+    for (const id of ids) {
+      const c = coins[id];
+      if (!c || c.taken) continue;
+      c.taken = true;
+      c.mesh.visible = false;
+      found++;
+    }
+    refresh();
   };
   g.spendCoins = (n) => {
     if (g.coins < n) return false;
@@ -79,7 +97,7 @@ export function buildGame(ctx: Ctx) {
         c.taken = true;
         c.mesh.visible = false;
         ctx.effects.sparkleBurst(c.mesh.position, 0xffd23f, 26);
-        g.addCoin();
+        g.addCoin(c.index);
         ctx.hud.toast(`🪙 Pièce trouvée ! (${found}/${g.coinsTotal})`, 1600);
       }
     }

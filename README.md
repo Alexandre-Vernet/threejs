@@ -31,10 +31,13 @@ En ligne, le temps et la météo sont communs à tous (les touches `T` `Y` `R` s
 | Touche | Action |
 | --- | --- |
 | `Entrée` | écrire dans le chat (`Entrée` envoie, `Échap` annule) ; les messages apparaissent aussi en bulle au-dessus du joueur |
-| `Tab` | liste des joueurs : masquer (🔇) ou signaler (🚩) quelqu'un |
+| `Tab` | liste des joueurs : masquer (🔇) ou signaler (🚩) quelqu'un ; affiche aussi votre **code de récupération** |
+| `K` | poches : objets achetés dans les boutiques, solde en pièces |
 
+Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion.
+Le serveur fait foi pour l'argent : les dépenses, achats et récompenses sont vérifiés (solde jamais négatif, pièce dorée ramassable une seule fois, récompenses plafonnées par source et par heure).
 Le serveur filtre les mots interdits, limite le débit du chat, et réduit au silence 10 minutes un joueur signalé par 3 autres.
-Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` (origines WebSocket autorisées, séparées par des virgules), `TRUST_PROXY=1` (derrière nginx), `MAX_PER_IP` (4).
+Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` (origines WebSocket autorisées, séparées par des virgules), `TRUST_PROXY=1` (derrière nginx), `MAX_PER_IP` (4), `DB_PATH` (fichier SQLite des profils ; sans lui, les profils sont gardés en mémoire seulement).
 
 ## Commandes
 

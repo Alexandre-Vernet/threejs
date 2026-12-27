@@ -77,8 +77,8 @@ export function buildCenter(ctx: Ctx) {
       sfx.splash(new T.Vector3(0, 1, 0));
       ctx.game.emit('wish');
       if (rng.chance(0.3)) {
-        ctx.game.addCoin();
-        ctx.game.addCoin();
+        ctx.game.addCoin('wish');
+        ctx.game.addCoin('wish');
         hud.toast('✨ La fontaine exauce votre vœu : +2 pièces !');
         sfx.ding();
       } else {

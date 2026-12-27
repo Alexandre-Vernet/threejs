@@ -1,4 +1,4 @@
-import { validateNickname, type PlayerInfo, type PlayerState, type ServerMessage, type Weather } from '@rivecourt/shared';
+import { GOODS_PRICE, SHOP_GOODS, itemDef, validateNickname, type PlayerInfo, type PlayerState, type ServerMessage, type WalletMessage, type Weather } from '@rivecourt/shared';
 import { NetClient, REJECT_TEXT, defaultUrl, type NetStatus } from '../net/connection';
 import { loadMuted, loadProfile, muteKey, saveMuted, saveProfile, type Profile } from '../net/profile';
 import { OnlineUi } from '../ui/online';
@@ -32,6 +32,11 @@ export class Multiplayer {
   private lastSent = { x: 0, y: 0, z: 0, yaw: 0, st: 'idle' as PlayerState, at: 0 };
   private timeSynced = false;
   private resolveStart?: (mode: 'online' | 'offline') => void;
+  /** fonctions d'origine de l'économie locale, remplacées pendant la connexion (le serveur fait foi) */
+  private orig?: { add: Ctx['game']['addCoin']; give: Ctx['game']['giveCoins']; spend: Ctx['game']['spendCoins']; buy: Ctx['game']['buyGoods'] };
+  private pending = new Map<number, { done: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
+  private rid = 0;
+  private spawned = false;
 
   constructor(
     private ctx: Ctx,
@@ -77,7 +82,7 @@ export class Multiplayer {
     this.ui.showJoin(
       { name: this.profile.name, avatar: this.profile.avatar },
       {
-        onJoin: (name, avatar) => this.tryJoin(name, avatar),
+        onJoin: (name, avatar, recovery) => this.tryJoin(name, avatar, recovery),
         onOffline: () => {
           this.ui.hideJoin();
           this.resolveStart?.('offline');
@@ -87,11 +92,13 @@ export class Multiplayer {
     );
   }
 
-  private tryJoin(rawName: string, avatar: number) {
+  private tryJoin(rawName: string, avatar: number, recovery = '') {
     const name = rawName.trim().replace(/\s+/g, ' ');
     const err = validateNickname(name);
     if (err) return this.ui.setJoinMessage(REJECT_TEXT['bad-nickname'], 'error');
-    this.profile = { ...this.profile, name, avatar };
+    // code de récupération : on reprend le jeton d'un profil existant (autre appareil, navigateur vidé…)
+    const token = recovery.length >= 8 ? recovery : this.profile.token;
+    this.profile = { ...this.profile, name, avatar, token };
     saveProfile(this.profile);
     this.ui.setJoinBusy(true);
     this.ui.setJoinMessage('Connexion au village…');
@@ -130,6 +137,7 @@ export class Multiplayer {
   }
 
   private leaveOnline() {
+    this.uninstallEconomy();
     this.joined = false;
     this.timeSynced = false;
     this.remote.clear();
@@ -146,6 +154,12 @@ export class Multiplayer {
         this.remote.setRoster(msg.players, msg.id);
         this.profile = { ...this.profile, name: msg.name };
         this.syncTime(msg.hour, msg.hps, msg.weather, true);
+        this.installEconomy();
+        this.ctx.game.setCoins(msg.money);
+        this.ctx.game.restoreCollected(msg.collected);
+        this.ui.setWallet(msg.money, msg.inventory);
+        this.ui.setRecoveryCode(this.profile.token);
+        this.resume(msg.spawn);
         if (!this.joined) {
           this.joined = true;
           this.ui.hideJoin();
@@ -188,6 +202,9 @@ export class Multiplayer {
       case 'time':
         this.syncTime(msg.hour, msg.hps, msg.weather, false);
         break;
+      case 'wallet':
+        this.onWallet(msg);
+        break;
       case 'notice':
         this.ctx.hud.toast(`ℹ️ ${msg.text}`, 3500);
         this.ui.addChat({ name: '', text: msg.text, system: true });
@@ -195,6 +212,107 @@ export class Multiplayer {
       default:
         break;
     }
+  }
+
+  // ---------- économie : le serveur fait foi ----------
+
+  /** Reprend la partie là où on l'avait laissée (une seule fois par chargement de page, sauf ?pos dans l'URL). */
+  private resume(spawn: { x: number; y: number; z: number; yaw: number } | null) {
+    if (this.spawned) return;
+    this.spawned = true;
+    if (spawn && !new URLSearchParams(location.search).has('pos')) this.player.teleportTo(spawn.x, spawn.y, spawn.z, spawn.yaw);
+  }
+
+  /**
+   * Pendant la connexion, les gains et dépenses locales sont répercutés au serveur (affichage immédiat, puis le solde
+   * renvoyé par le serveur remplace le solde local). L'achat d'un article passe par le serveur (poches).
+   */
+  private installEconomy() {
+    if (this.orig) return;
+    const g = this.ctx.game;
+    const orig = { add: g.addCoin, give: g.giveCoins, spend: g.spendCoins, buy: g.buyGoods };
+    this.orig = orig;
+    g.addCoin = (src) => {
+      orig.add(src);
+      if (typeof src === 'number') this.net.send({ t: 'collect', coin: src });
+      else if (typeof src === 'string') this.net.send({ t: 'earn', source: src, amount: 1 });
+    };
+    g.giveCoins = (n, src) => {
+      orig.give(n, src);
+      if (src && n > 0) this.net.send({ t: 'earn', source: src, amount: n });
+    };
+    g.spendCoins = (n) => {
+      if (!this.net.online) {
+        this.ctx.hud.toast('📡 Connexion perdue : achat impossible pour le moment.', 2500);
+        return false;
+      }
+      if (!orig.spend(n)) return false;
+      this.net.send({ t: 'spend', amount: n, reason: 'client' });
+      return true;
+    };
+    g.buyGoods = (shop, done) => {
+      if (!SHOP_GOODS[shop]) return false;
+      if (!this.net.online) {
+        this.ctx.hud.toast('📡 Connexion perdue : achat impossible pour le moment.', 2500);
+        done(false);
+        return true;
+      }
+      if (g.coins < GOODS_PRICE) {
+        this.ctx.hud.toast('🪙 Il vous faut 1 pièce dorée (trouvez-en dans le village !)', 2800);
+        this.ctx.sfx.beep(220, 0.25);
+        done(false);
+        return true;
+      }
+      const rid = ++this.rid;
+      const timer = setTimeout(() => {
+        this.pending.delete(rid);
+        this.ctx.hud.toast('⏳ Le serveur ne répond pas, réessayez.', 2500);
+        done(false);
+      }, 5000);
+      this.pending.set(rid, { done, timer });
+      this.net.send({ t: 'buy', shop, rid });
+      return true;
+    };
+    const admin = document.getElementById('admin');
+    if (admin) admin.style.display = 'none'; // le bouton « +20 pièces » n'a pas sa place en ligne
+  }
+
+  private uninstallEconomy() {
+    const o = this.orig;
+    if (!o) return;
+    const g = this.ctx.game;
+    g.addCoin = o.add;
+    g.giveCoins = o.give;
+    g.spendCoins = o.spend;
+    g.buyGoods = o.buy;
+    this.orig = undefined;
+    for (const p of this.pending.values()) clearTimeout(p.timer);
+    this.pending.clear();
+    const admin = document.getElementById('admin');
+    if (admin) admin.style.display = '';
+  }
+
+  private onWallet(m: WalletMessage) {
+    const hud = this.ctx.hud;
+    this.ctx.game.setCoins(m.money);
+    this.ui.setWallet(m.money, m.inventory);
+    if (m.rid !== undefined) {
+      const p = this.pending.get(m.rid);
+      if (p) {
+        clearTimeout(p.timer);
+        this.pending.delete(m.rid);
+        p.done(m.ok);
+      }
+    }
+    if (m.ok) {
+      const def = m.item ? itemDef(m.item) : undefined;
+      if (def) hud.toast(`${def.icon} ${def.name} rangé dans vos poches (K)`, 2200);
+      return;
+    }
+    if (m.error === 'full') hud.toast('🎒 Vos poches sont pleines.', 2500);
+    else if (m.error === 'funds') hud.toast('🪙 Solde insuffisant.', 2200);
+    else if (m.error === 'limit') hud.toast('⏳ Limite de gains atteinte pour cette heure.', 3000);
+    else if (m.error === 'cooldown') hud.toast('⏳ Récompense déjà obtenue récemment.', 2500);
   }
 
   /** Recale l'horloge du jeu sur celle du serveur (doucement, sauf en cas de gros écart) et applique la météo. */
@@ -250,6 +368,7 @@ export class Multiplayer {
   }
 
   dispose() {
+    this.uninstallEconomy();
     this.net.dispose();
     this.remote.clear();
     this.ui.enableChat(false);

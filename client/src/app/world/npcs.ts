@@ -345,7 +345,7 @@ export class Npcs {
     ctx.game.emit('talk', npc.name);
     if (npc.givesCoin && !npc.gaveCoin) {
       npc.gaveCoin = true;
-      ctx.game.addCoin();
+      ctx.game.addCoin(`npc:${npc.name}`);
       line += '  🪙 Tenez, une pièce pour vous !';
     }
     ctx.hud.say(`${npc.name} — ${npc.role}`, line);

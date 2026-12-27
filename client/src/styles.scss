@@ -697,3 +697,124 @@ body.touch {
 .hud .rv-players[hidden] {
   display: none;
 }
+
+.rv-join-recovery {
+  font-size: 13px;
+  color: #51607a;
+  text-align: left;
+
+  summary {
+    cursor: pointer;
+    text-align: center;
+  }
+
+  input {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 2px solid #c6d4ea;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+}
+
+.hud .rv-recovery {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+
+  code {
+    display: block;
+    margin: 4px 0;
+    font-size: 11px;
+    word-break: break-all;
+    user-select: all;
+    color: #ffe9a8;
+  }
+
+  button {
+    border: 0;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    padding: 3px 10px;
+    cursor: pointer;
+  }
+}
+
+.hud .rv-recovery-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.hud .rv-pockets {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(380px, 92vw);
+  max-height: 72vh;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(20, 28, 44, 0.93);
+  pointer-events: auto;
+  text-shadow: none;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.hud .rv-pockets-money {
+  margin-bottom: 8px;
+  color: #ffd23f;
+  font-weight: 600;
+}
+
+.hud .rv-pockets-empty {
+  padding: 14px 0;
+  opacity: 0.7;
+  text-align: center;
+  font-size: 14px;
+}
+
+.hud .rv-pockets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+
+.hud .rv-pocket {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.09);
+  text-align: center;
+}
+
+.hud .rv-pocket-icon {
+  font-size: 26px;
+}
+
+.hud .rv-pocket-name {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.hud .rv-pocket-qty {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffd23f;
+}

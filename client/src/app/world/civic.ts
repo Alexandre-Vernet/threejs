@@ -927,7 +927,7 @@ export function buildStadium(lot: Lot) {
         ctx.effects.sparkleBurst(lot.world(-FW / 2, 1.5, fz), 0xffffff, 30);
         if (goals === 3) {
           ctx.hud.toast('🏆 Triplé ! Le coach vous offre une pièce.', 3500);
-          ctx.game.addCoin();
+          ctx.game.addCoin('stadium');
         }
       } else ctx.hud.toast('🧤 Arrêté par Fabien ! Il fait une petite danse.', 2800);
     }, 600);
