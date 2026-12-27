@@ -515,6 +515,13 @@ export class RemotePlayers {
     return this.players.get(id)?.pose;
   }
 
+  /** Joueurs dont on connaît la position (ceux qui sont assez près pour que le serveur nous les envoie). */
+  positions(): { name: string; x: number; z: number }[] {
+    const out: { name: string; x: number; z: number }[] = [];
+    for (const p of this.players.values()) if (!p.hidden) out.push({ name: p.info.name, x: p.x, z: p.z });
+    return out;
+  }
+
   /** Voitures des joueurs présents, avec leur propriétaire. */
   cars(): { id: number; name: string; pose: CarPose }[] {
     const out: { id: number; name: string; pose: CarPose }[] = [];

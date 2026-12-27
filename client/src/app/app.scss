@@ -141,6 +141,8 @@ canvas#app {
 }
 
 .minimap {
+  pointer-events: auto;
+  cursor: zoom-in;
   position: absolute;
   right: 16px;
   top: 14px;

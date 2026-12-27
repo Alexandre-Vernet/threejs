@@ -91,7 +91,7 @@ Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` 
 | `V` | mode vol (`Espace` monte, `Ctrl` descend) |
 | `T` / `Y` / `R` | vitesse du temps / +3 h / météo (soleil → pluie → neige) |
 | `J` | journal de quêtes |
-| `N` / `I` | minimap / aide |
+| `N` / `I` | carte en plein écran (aussi en touchant la minimap ; `Maj+N` masque la minimap) / aide |
 | `M` | son et musique → son seul → silence |
 
 URL utiles : `?offline` (pas de connexion au serveur),  `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure), `?event=thief` (déclenche un événement : `stars`, `balloons`, `thief`, `rainbow`, `fire`, `coins`, `ufo`).

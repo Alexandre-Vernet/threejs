@@ -97,6 +97,10 @@ export class Multiplayer {
   ) {
     this.remote = new RemotePlayers(ctx);
     ctx.game.museum.owned = (item) => countItem(this.inventory, item);
+    // les autres joueurs (nom sur la grande carte)
+    ctx.minimapSources.push(() =>
+      this.net.online ? this.remote.positions().map((p) => ({ x: p.x, z: p.z, color: '#ff7ad9', size: 3, label: p.name })) : [],
+    );
     // ma voiture sur la minimap
     ctx.minimapSources.push(() => (this.net.online && this.player.car ? [{ x: this.player.car.pos.x, z: this.player.car.pos.z, color: '#4cc9f0', size: 3.4 }] : []));
     this.homes = new HomeSystem(

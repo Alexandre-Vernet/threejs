@@ -11,13 +11,14 @@ export class Minimap {
     this.g = canvas.getContext('2d')!;
     this.bg = document.createElement('canvas');
     this.bg.width = this.bg.height = 2 * (L.mapLimit + 12);
-    this.drawBackground();
+    const g = this.bg.getContext('2d')!;
+    g.translate(this.bg.width / 2, this.bg.height / 2);
+    this.paintBackground(g);
   }
 
-  private drawBackground() {
-    const g = this.bg.getContext('2d')!;
-    const half = this.bg.width / 2;
-    g.translate(half, half);
+  /** Dessine le fond de carte en coordonnées monde (origine déjà placée au centre, échelle au choix). */
+  paintBackground(g: CanvasRenderingContext2D) {
+    const half = L.mapLimit + 12;
     g.fillStyle = '#5f8f4a';
     g.fillRect(-half, -half, half * 2, half * 2);
     // routes

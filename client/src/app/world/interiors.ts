@@ -379,6 +379,17 @@ export class Interiors {
     }
   }
 
+  /** Boutiques et lieux publics (portes, sans les maisons habitables) : nommés sur la grande carte. */
+  places(): { x: number; z: number; icon: string; title: string }[] {
+    const out: { x: number; z: number; icon: string; title: string }[] = [];
+    for (const d of this.doors) {
+      if (d.plot !== undefined) continue;
+      const spec = this.specs.get(d.key);
+      if (spec) out.push({ x: d.pos.x, z: d.pos.z, icon: spec.icon, title: spec.title });
+    }
+    return out;
+  }
+
   // ---------- entrer / sortir ----------
   private enter(door: Door) {
     const ctx = this.ctx;

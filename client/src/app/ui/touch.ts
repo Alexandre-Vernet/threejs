@@ -112,7 +112,7 @@ export class TouchControls {
       ['⏩', 'Vitesse du temps', () => this.input.tapVirtual('time')],
       ['🕒', '+3 heures', () => this.input.tapVirtual('skipTime')],
       ['🌦️', 'Météo', () => this.input.tapVirtual('weather')],
-      ['🗺️', 'Minimap', () => this.input.tapVirtual('map')],
+      ['🗺️', 'Carte', () => this.input.tapVirtual('map')],
       ['📯', 'Klaxon', () => this.input.tapVirtual('horn')],
       ['📻', 'Radio (voiture)', () => this.input.tapVirtual('radio')],
       ['🎵', 'Son et musique', () => this.input.tapVirtual('sound')],

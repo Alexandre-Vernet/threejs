@@ -305,7 +305,8 @@ export class Hud {
   }
 
   toggleMap() {
-    this.$('minimap').classList.toggle('hidden');
+    const hidden = this.$('minimap').classList.toggle('hidden');
+    this.toast(hidden ? '🗺️ Minimap masquée (Maj+N pour la remettre)' : '🗺️ Minimap affichée', 1800);
   }
 
   get minimapCanvas() {

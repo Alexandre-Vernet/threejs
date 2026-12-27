@@ -85,6 +85,8 @@ export interface MinimapDot {
   z: number;
   color: string;
   size: number;
+  /** nom affiché à côté du point sur la grande carte (joueurs) */
+  label?: string;
 }
 
 /** Contexte partagé entre tous les modules du village. */

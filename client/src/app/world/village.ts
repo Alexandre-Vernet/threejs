@@ -5,6 +5,7 @@ import { Colliders } from '../core/colliders';
 import { Input } from '../core/input';
 import { Rng } from '../core/rng';
 import { Hud } from '../ui/hud';
+import { BigMap } from '../ui/bigmap';
 import { Minimap } from '../ui/minimap';
 import { TouchControls, isTouchDevice } from '../ui/touch';
 import { Ctx, Interactable } from './context';
@@ -55,6 +56,7 @@ export class Village {
   ctx!: Ctx;
   player!: Player;
   private minimap!: Minimap;
+  private bigmap!: BigMap;
   npcs?: Npcs;
   traffic?: Traffic;
   race?: Race;
@@ -67,7 +69,15 @@ export class Village {
   private disposed = false;
   private timeSpeeds = [1, 8, 0];
   private timeSpeedIndex = 0;
-  private resizeHandler = () => this.resize();
+  /**
+   * Redimensionner le canvas l'efface. Fait dans l'événement `resize` (qui tombe sans arrêt sur mobile quand la barre
+   * d'adresse apparaît ou disparaît) ou juste après le rendu, le navigateur affichait une image vide, donc le fond
+   * blanc de la page : l'écran clignotait. On note la demande et on l'applique au début de l'image suivante, juste
+   * avant de dessiner.
+   */
+  private resizePending = true;
+  private resizeHandler = () => (this.resizePending = true);
+  private shownSize = '';
   /** profil allégé pour téléphones / tablettes */
   private readonly lowEnd = isTouchDevice();
   /** résolution adaptative : bornes et valeur courante du pixel ratio */
@@ -102,7 +112,13 @@ export class Village {
   }
 
   private resize() {
+    this.resizePending = false;
     const w = window.innerWidth, h = window.innerHeight;
+    // même taille, même résolution : rien à faire (réaffecter la taille du canvas l'effacerait quand même)
+    const key = `${w}x${h}@${this.pr}`;
+    if (key === this.shownSize) return;
+    this.shownSize = key;
+    this.renderer.setPixelRatio(this.pr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; // l'ancien code ne gérait pas le redimensionnement : image déformée
     this.camera.updateProjectionMatrix();
@@ -209,6 +225,8 @@ export class Village {
     if (new URLSearchParams(location.search).has('debug')) (window as unknown as Record<string, unknown>)['__village'] = this;
     this.player.update(0);
     this.minimap = new Minimap(hud.minimapCanvas, ctx);
+    this.bigmap = new BigMap(ctx, (g) => this.minimap.paintBackground(g), this.canvas);
+    hud.minimapCanvas.addEventListener('click', () => this.bigmap.open());
 
     // Fusion de la géométrie statique : on simule quelques secondes pour repérer ce qui bouge,
     // puis tout le reste (des milliers d'objets) est regroupé en quelques gros maillages.
@@ -308,6 +326,7 @@ export class Village {
   private lastFov = 70;
 
   private frame(dt: number) {
+    if (this.resizePending) this.resize();
     this.update(dt);
     if (Math.abs(this.camera.fov - this.lastFov) > 0.05) {
       this.lastFov = this.camera.fov;
@@ -340,8 +359,7 @@ export class Village {
     }
     if (Math.abs(pr - this.pr) > 0.04) {
       this.pr = pr;
-      this.renderer.setPixelRatio(pr);
-      this.resize();
+      this.resizePending = true; // appliqué juste avant le prochain rendu (voir resizeHandler)
     }
   }
 
@@ -368,7 +386,11 @@ export class Village {
 
     // touches globales
     if (input.pressed('help')) hud.toggleHelp();
-    if (input.pressed('map')) hud.toggleMap();
+    // N : grande carte · Maj+N : afficher ou masquer la minimap
+    if (input.pressed('map')) {
+      if (input.down('sprint') && !input.touchMode) hud.toggleMap();
+      else this.bigmap.toggle();
+    }
     const online = !!this.multiplayer?.active;
     const commonTime = () => hud.toast('🌍 Le temps et la météo sont communs à tous les joueurs');
     if (input.pressed('time') && online) commonTime();
@@ -424,7 +446,7 @@ export class Village {
     ctx.effects.update(dt);
 
     hud.setClock(ctx.env.clockText, WEATHER_ICON[ctx.env.weather]);
-    this.minimap.draw();
+    if (!this.bigmap.isOpen) this.minimap.draw();
     input.endFrame();
   }
 
