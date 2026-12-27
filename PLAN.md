@@ -124,13 +124,14 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 **Sortie :** `npm start` fonctionne, l'arborescence est prête, un commit propre sert de point de départ.
 
 ### Phase 1 — Présence en ligne
-- [ ] Serveur WebSocket minimal, connexion par pseudo, protocole de messages typé (`shared/`)
-- [ ] Joueurs distants affichés et interpolés (positions, animations)
-- [ ] Chat par bulle, avec filtre de mots, limites de débit, mute et signalement
-- [ ] Horloge et météo pilotées par le serveur
-- [ ] Interest management par grille spatiale
-- [ ] Plafond de 16 connexions avec file d'attente, reconnexion automatique du client
-- [ ] Proxy nginx pour `/ws` (`wss://` sur le HTTPS existant)
+- [x] Serveur WebSocket minimal, connexion par pseudo, protocole de messages typé (`shared/`)
+- [x] Joueurs distants affichés et interpolés (positions, animations)
+- [x] Chat par bulle, avec filtre de mots, limites de débit, mute et signalement
+- [x] Horloge et météo pilotées par le serveur
+- [x] Interest management : rayon de 160 m (une grille spatiale est inutile à 16 joueurs ; à revoir si le plafond monte)
+- [x] Plafond de 16 connexions avec file d'attente, reconnexion automatique du client
+- [x] Proxy nginx pour `/ws` (`wss://` sur le HTTPS existant) ; image Docker du serveur + CI
+- [ ] **Déploiement** : mettre à jour le `docker-compose.yml` sur le serveur (service `threejs-server`, voir le fichier du dépôt), renseigner `ALLOWED_ORIGINS`, puis pousser sur `main`
 
 **Sortie :** deux navigateurs se voient, se parlent et vivent la même heure ; un spam de messages est bloqué.
 

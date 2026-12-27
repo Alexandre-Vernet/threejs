@@ -5,3 +5,12 @@ services:
     ports:
       - "3012:80"
       - "3013:443"
+
+  # Serveur multijoueur (WebSocket) : joint par nginx (service threejs-app) sur /ws, pas exposé directement
+  threejs-server:
+    image: alexv31/threejs:server
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"
+      # Origines autorisées pour le WebSocket (recommandé en production), séparées par des virgules :
+      # ALLOWED_ORIGINS: "https://votre-domaine.example"

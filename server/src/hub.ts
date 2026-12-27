@@ -60,6 +60,8 @@ interface Session {
   mutedUntil: number;
 }
 
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 const REPORT_WINDOW_MS = 10 * 60_000;
 const REPORT_MUTE_THRESHOLD = 3;
 const MUTE_MS = 10 * 60_000;
@@ -210,9 +212,8 @@ export class Hub {
     if (now < s.mutedUntil)
       return this.notice(s, 'Vous êtes réduit au silence pour quelques minutes.');
     // espaces et caractères de contrôle nettoyés
-    // eslint-disable-next-line no-control-regex
     const clean = rawText
-      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(CONTROL_CHARS, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, CHAT_MAX_LENGTH);

@@ -2,26 +2,39 @@
 
 Un village low-poly explorable à la première personne : circulation qui respecte les priorités, habitants animés,
 commerces, place de Noël, parc, ferme, camping… le tout avec cycle jour/nuit et météo.
-Un mode multijoueur (un village public, 16 joueurs maximum) est en préparation : voir [PLAN.md](PLAN.md).
+Le village est **multijoueur** : un seul village public, 16 joueurs maximum, sans compte (un simple pseudo). La feuille de route est dans [PLAN.md](PLAN.md).
 
 Le dépôt est un monorepo npm (workspaces) :
 
 | Dossier | Contenu |
 | --- | --- |
 | `client/` | l'application Angular + Three.js (le village) |
-| `server/` | le serveur Node/TypeScript (multijoueur, en cours de construction) |
+| `server/` | le serveur Node/TypeScript : WebSocket `/ws`, chat, horloge et météo communes |
 | `shared/` | types et constantes partagés entre le client et le serveur |
 
 ```bash
 npm install        # installe les trois workspaces
 npm start          # client : http://localhost:4200
-npm run server     # serveur : http://localhost:3001/health
+npm run server     # serveur : http://localhost:3001/health (le client le joint via le proxy de `ng serve`)
 npm test           # tests du client (Karma / Jasmine)
 npm run test:server  # tests du serveur et de shared (node:test)
 npm run lint       # ESLint (server + shared)
 npm run typecheck  # vérification des types des trois workspaces
 npm run build      # build de production dans client/dist/rivecourt/browser
 ```
+
+## Jouer en ligne
+
+Au chargement, un écran demande un **pseudo** et un personnage ; « Explorer seul » lance le village hors ligne (c'est aussi ce qui se passe si le serveur est injoignable ; `?offline` dans l'URL saute l'écran).
+En ligne, le temps et la météo sont communs à tous (les touches `T` `Y` `R` sont désactivées), les autres joueurs apparaissent avec leur pseudo, et :
+
+| Touche | Action |
+| --- | --- |
+| `Entrée` | écrire dans le chat (`Entrée` envoie, `Échap` annule) ; les messages apparaissent aussi en bulle au-dessus du joueur |
+| `Tab` | liste des joueurs : masquer (🔇) ou signaler (🚩) quelqu'un |
+
+Le serveur filtre les mots interdits, limite le débit du chat, et réduit au silence 10 minutes un joueur signalé par 3 autres.
+Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` (origines WebSocket autorisées, séparées par des virgules), `TRUST_PROXY=1` (derrière nginx), `MAX_PER_IP` (4).
 
 ## Commandes
 
@@ -37,7 +50,7 @@ npm run build      # build de production dans client/dist/rivecourt/browser
 | `J` | journal de quêtes |
 | `N` / `I` | minimap / aide |
 
-URL utiles : `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure), `?event=thief` (déclenche un événement : `stars`, `balloons`, `thief`, `rainbow`, `fire`, `coins`, `ufo`).
+URL utiles : `?offline` (pas de connexion au serveur),  `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure), `?event=thief` (déclenche un événement : `stars`, `balloons`, `thief`, `rainbow`, `fire`, `coins`, `ufo`).
 
 ## Ce qu'il y a dans le village
 
