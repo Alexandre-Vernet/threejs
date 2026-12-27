@@ -187,6 +187,14 @@ export function buildShop(def: ShopDef): { group: T.Group; w: number; d: number;
   g.add(box(0.14, 2.8, 0.2, trim, doorX - 1.0, 1.4, d / 2));
   g.add(box(0.14, 2.8, 0.2, trim, doorX + 1.0, 1.4, d / 2));
   g.add(box(2.0, 0.04, 1.0, mat(0x44302a), doorX, 0.04, d / 2 + 0.6));
+  // vantail de porte : l'ouverture n'est plus un trou béant donnant sur un faux intérieur (le vrai est une pièce à part)
+  const leaf = mat(new T.Color(def.awning[0]).getHex());
+  g.add(box(1.84, 2.72, 0.08, leaf, doorX, 1.36, d / 2 - 0.12));
+  const doorGlass = new T.Mesh(new T.PlaneGeometry(1.2, 1.15), windowMaterial);
+  doorGlass.position.set(doorX, 1.9, d / 2 - 0.07);
+  g.add(doorGlass);
+  g.add(box(1.3, 0.08, 0.1, trim, doorX, 1.32, d / 2 - 0.06));
+  g.add(box(0.06, 0.3, 0.08, mat(0xd4af37, { metalness: 0.7, roughness: 0.3 }), doorX - 0.7, 1.05, d / 2 - 0.04));
 
   // étage : fenêtres + volets
   const shutter = mat(0x3c5f8a);
@@ -237,6 +245,13 @@ export function buildShop(def: ShopDef): { group: T.Group; w: number; d: number;
   return { group: g, w, d, keeperLocal: new T.Vector3(-1, 0.2, -0.6) };
 }
 
+/**
+ * Position latérale de la porte d'entrée de chaque modèle de maison (a → u), en mètres depuis l'origine du modèle
+ * (+ = à droite quand on regarde la façade depuis la rue). Mesurée sur le rendu de chaque modèle : le portail,
+ * le chemin et l'entrée des intérieurs visent ainsi la vraie porte.
+ */
+const HOUSE_DOOR_X = [0, -6, 0, 1.8, 0, 0.7, -5.7, 0, 0, -0.4, 2.3, 1.7, 0.7, -1.7, 4.4, -4.4, 4.5, 0, 0, 0, 0.7];
+
 /** Maisons et boutiques le long des rues, clôtures, chemins, lampadaires, fumée de cheminée. */
 export function buildStreets(ctx: Ctx) {
   const { assets, rng, scene, colliders } = ctx;
@@ -268,6 +283,8 @@ export function buildStreets(ctx: Ctx) {
         const isShopSlot = (arm.name === 'S' && d <= 96) || isExtraSlot;
 
         let obj: T.Object3D;
+        /** décalage de la porte par rapport au centre de la parcelle, le long de l'avenue (m) */
+        let gateT = 0;
         if (isShopSlot) {
           const def = isExtraSlot ? EXTRA_SHOPS[extraIndex++ % EXTRA_SHOPS.length] : SHOPS[shopIndex++ % SHOPS.length];
           const shop = buildShop(def);
@@ -280,9 +297,18 @@ export function buildStreets(ctx: Ctx) {
           const keeper = obj.localToWorld(shop.keeperLocal.clone());
           ctx.npcSpawns.push({
             pos: keeper, yaw, name: def.keeper, role: def.role, lines: def.lines, anim: 'idle', givesCoin: def.id === 'grocery', radius: 10.5,
+            // vu à travers la vitrine : décor. On parle au commerçant à l'intérieur de la boutique.
+            interactive: false,
           });
           // la porte (à droite de la vitrine) mène à l'intérieur de la boutique
-          ctx.interiors!.addDoor(registerShopRoom(ctx, def), obj.localToWorld(new T.Vector3(shop.w / 2 - 2.8, 0, shop.d / 2 + 1.6)), new T.Vector3(toRoad.x, 0, toRoad.z));
+          const doorWorld = obj.localToWorld(new T.Vector3(shop.w / 2 - 2.8, 0, shop.d / 2 + 1.6));
+          ctx.interiors!.addDoor(registerShopRoom(ctx, def), doorWorld, new T.Vector3(toRoad.x, 0, toRoad.z));
+          gateT = (doorWorld.x - c.x) * arm.d.x + (doorWorld.z - c.z) * arm.d.z;
+          // la coque de la boutique n'est qu'un décor : on n'y entre pas, et on n'y plante rien
+          const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => obj.localToWorld(new T.Vector3((sx * shop.w) / 2, 0, (sz * shop.d) / 2)));
+          const foot = { minX: Math.min(...corners.map((q) => q.x)), maxX: Math.max(...corners.map((q) => q.x)), minZ: Math.min(...corners.map((q) => q.z)), maxZ: Math.max(...corners.map((q) => q.z)) };
+          colliders.addBox(foot.minX, foot.maxX, foot.minZ, foot.maxZ, 14);
+          ctx.noTree.push({ minX: foot.minX - 1, maxX: foot.maxX + 1, minZ: foot.minZ - 1, maxZ: foot.maxZ + 1 });
         } else {
           let idx = rng.int(0, BUILDING_MODELS.length - 1);
           if (idx === lastModel) idx = (idx + 1) % BUILDING_MODELS.length;
@@ -298,10 +324,12 @@ export function buildStreets(ctx: Ctx) {
           // la porte d'entrée, au milieu de la façade côté rue : mène à l'un des 4 intérieurs de maison
           const bc = bb.getCenter(new T.Vector3());
           const front = Math.abs(toRoad.x) * (bb.max.x - bb.min.x) / 2 + Math.abs(toRoad.z) * (bb.max.z - bb.min.z) / 2;
-          ctx.interiors!.addDoor(
-            houseRooms[houseIndex++ % houseRooms.length],
-            new T.Vector3(bc.x + toRoad.x * (front + 0.9), 0, bc.z + toRoad.z * (front + 0.9)), new T.Vector3(toRoad.x, 0, toRoad.z), 3.6,
-          );
+          const right = { x: Math.cos(yaw), z: -Math.sin(yaw) };
+          const lateral = c.x * right.x + c.z * right.z + (HOUSE_DOOR_X[idx] ?? 0);
+          const depth = bc.x * toRoad.x + bc.z * toRoad.z + front + 0.9;
+          const doorPos = new T.Vector3(right.x * lateral + toRoad.x * depth, 0, right.z * lateral + toRoad.z * depth);
+          ctx.interiors!.addDoor(houseRooms[houseIndex++ % houseRooms.length], doorPos, new T.Vector3(toRoad.x, 0, toRoad.z), 3.6);
+          gateT = (doorPos.x - c.x) * arm.d.x + (doorPos.z - c.z) * arm.d.z;
           if (rng.chance(0.5)) chimneys.push(new T.Vector3(c.x + rng.range(-3, 3), bb.max.y * 0.97, c.z + rng.range(-3, 3)));
         }
 
@@ -312,13 +340,16 @@ export function buildStreets(ctx: Ctx) {
         const gaps = FENCE_GAPS.filter((g) => g.arm === arm.name && g.side === side);
         const inGap = (s: number, margin = 0) => gaps.some((g) => s > g.s0 - margin && s < g.s1 + margin);
         for (let t = -9.6; t <= 9.6; t += FENCE_W) {
-          if (Math.abs(t) < 1.9 || inGap(d + t, 0.8)) continue;
+          if (Math.abs(t - gateT) < 1.9 || inGap(d + t, 0.8)) continue;
           const f = armPoint(arm, d + t, fenceOff);
           place(fenceM, f.x, f.z, rotFence, FENCE_SCALE);
         }
-        for (const sgn of [-1, 1]) {
-          // intervalle de la clôture le long de l'avenue, privé des ouvertures
-          let spans: [number, number][] = [[Math.min(d + sgn * 1.9, d + sgn * 9.8), Math.max(d + sgn * 1.9, d + sgn * 9.8)]];
+        {
+          // intervalles de la clôture le long de l'avenue, privés de l'ouverture devant la porte et des autres ouvertures
+          let spans: [number, number][] = [
+            [d - 9.8, Math.min(d + gateT - 1.9, d + 9.8)],
+            [Math.max(d + gateT + 1.9, d - 9.8), d + 9.8],
+          ];
           for (const g of gaps) {
             spans = spans.flatMap(([lo, hi]): [number, number][] => {
               if (hi <= g.s0 || lo >= g.s1) return [[lo, hi]];
@@ -335,9 +366,10 @@ export function buildStreets(ctx: Ctx) {
           }
         }
         // chemin de pierres vers la porte + jardinières
-        const pth = armPoint(arm, d, side * 9.7);
+        const pth = armPoint(arm, d + gateT, side * 9.7);
         place(pathM, pth.x, pth.z, headingY(arm.n.x, arm.n.z), 7);
         for (const t of [-5.5, 5.5]) {
+          if (Math.abs(t - gateT) < 2.6) continue; // jamais devant la porte
           const pl = armPoint(arm, d + t, side * 11.6);
           place(planterM, pl.x, pl.z, rotFence, 7);
         }

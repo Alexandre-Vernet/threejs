@@ -33,8 +33,14 @@ function placeShop(ctx: Ctx, lot: Lot, def: NewShop) {
   lot.add(shop.group);
   lot.g.updateMatrixWorld(true);
   ctx.colliders.addObject(shop.group, 0.2, 14);
+  // la coque est un décor : on n'y entre pas et on n'y plante rien
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => shop.group.localToWorld(new T.Vector3((sx * shop.w) / 2, 0, (sz * shop.d) / 2)));
+  const foot = { minX: Math.min(...corners.map((q) => q.x)), maxX: Math.max(...corners.map((q) => q.x)), minZ: Math.min(...corners.map((q) => q.z)), maxZ: Math.max(...corners.map((q) => q.z)) };
+  ctx.colliders.addBox(foot.minX, foot.maxX, foot.minZ, foot.maxZ, 14);
+  ctx.noTree.push({ minX: foot.minX - 1, maxX: foot.maxX + 1, minZ: foot.minZ - 1, maxZ: foot.maxZ + 1 });
   ctx.npcSpawns.push({
     pos: shop.group.localToWorld(shop.keeperLocal.clone()), yaw: lot.yaw(), name: def.keeper, role: def.role, lines: def.lines, anim: 'idle', radius: 10.5,
+    interactive: false, // décor derrière la vitrine : on parle au commerçant à l'intérieur
   });
   const doorPos = shop.group.localToWorld(new T.Vector3(shop.w / 2 - 2.8, 0, shop.d / 2 + 1.6));
   // l'achat se fait désormais au comptoir, à l'intérieur (rooms-shops.ts)

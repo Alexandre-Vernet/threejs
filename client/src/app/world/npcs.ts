@@ -140,6 +140,8 @@ class Npc implements DynamicObstacle, NpcRef {
   blockedFor = 0;
   baseAnim: Anim = 'idle';
   wheelchair = false;
+  /** simple décor (vu à travers une vitrine) : pas d'interaction possible */
+  decor = false;
   kid = false;
 
   constructor(
@@ -229,13 +231,25 @@ export class Npcs {
     });
   }
 
-  private makeModel(rng: Rng, female?: boolean) {
-    const isFemale = female ?? rng.chance(0.5);
-    const letter = 'abcdef'[rng.int(0, 5)];
+  /**
+   * Choisit le modèle de personnage. Avec `seed` (le nom d'un habitant précis), le choix ne dépend que de ce nom :
+   * le commerçant vu à travers la vitrine et celui de l'intérieur de la boutique ont ainsi le même visage.
+   */
+  private makeModel(rng: Rng, female?: boolean, seed?: string) {
+    let isFemale = female ?? rng.chance(0.5);
+    let pick = rng.int(0, 5);
+    if (seed) {
+      let h = 2166136261;
+      for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+      h = (h ^ (h >>> 15)) >>> 0;
+      isFemale = h % 2 === 0;
+      pick = (h >>> 1) % 6;
+    }
+    const letter = 'abcdef'[pick];
     const path = `models/characters/character-${isFemale ? 'female' : 'male'}-${letter}.glb`;
     const model = this.ctx.assets.clone(path);
     model.scale.setScalar(this.heightScale);
-    return { model, clips: this.ctx.assets.animations(path), female: isFemale };
+    return { model, clips: this.ctx.assets.animations(path), female: isFemale, path };
   }
 
   private pickName(female: boolean) {
@@ -247,6 +261,7 @@ export class Npcs {
     this.list.push(npc);
     this.ctx.scene.add(npc.root);
     npc.root.traverse((o) => ((o as T.Mesh).isMesh ? ((o.frustumCulled = true), (o.castShadow = true)) : 0));
+    if (npc.decor) return;
     this.ctx.interactables.push({
       pos: npc.pos,
       radius: npc.interactRadius,
@@ -263,9 +278,11 @@ export class Npcs {
   /** Ajoute un habitant immobile (utilisé aussi pour les intérieurs, construits à la demande). */
   addStatic(sp: NpcSpawn) {
     const rng = this.ctx.rng;
-    const { model, clips, female } = this.makeModel(rng);
+    const { model, clips, female, path } = this.makeModel(rng, undefined, sp.name || undefined);
     const name = sp.name || this.pickName(female);
     const npc = new Npc(name, sp.role, sp.lines, { kind: 'static' }, model, clips, sp.radius ?? 3, !!sp.mayor, !!sp.givesCoin);
+    npc.decor = sp.interactive === false;
+    npc.root.userData['model'] = path; // permet de vérifier (tests) que deux « doubles » ont le même visage
     npc.pos.copy(sp.pos);
     if (sp.lift) npc.pos.y += sp.lift;
     npc.yaw = sp.yaw;

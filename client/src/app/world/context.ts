@@ -45,6 +45,8 @@ export interface NpcSpawn {
   givesCoin?: boolean;
   /** déclenche le feu d'artifice (maire) */
   mayor?: boolean;
+  /** `false` : décor seulement (commerçant vu à travers la vitrine) : on ne peut pas lui parler. Par défaut, on peut. */
+  interactive?: boolean;
 }
 
 export interface PlayerLike {

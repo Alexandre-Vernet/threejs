@@ -195,6 +195,8 @@ export class Interiors {
   private slots = new Map<string, number>();
   private rooms = new Map<string, Room>();
   private fading = false;
+  /** portes d'entrée enregistrées (lecture seule : sert aux tests et au débogage) */
+  readonly doors: Door[] = [];
 
   constructor(private ctx: Ctx) {
     ctx.updaters.push(() => this.update());
@@ -216,6 +218,7 @@ export class Interiors {
     const spec = this.specs.get(key);
     if (!spec) throw new Error(`Pièce inconnue : ${key}`);
     const door: Door = { key, pos: pos.clone(), out: out.clone().setY(0).normalize() };
+    this.doors.push(door);
     const open = () => this.isOpen(spec);
     this.ctx.interactables.push({
       pos: door.pos, radius,

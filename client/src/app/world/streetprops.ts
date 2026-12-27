@@ -39,9 +39,13 @@ export function buildStreetProps(ctx: Ctx) {
   }
 
   // arrêt de bus sur le trottoir sud de l'avenue ouest
-  addBusStop(ctx, -104, 7.4, Math.PI);
-  addBench(ctx, -96, 7.6, Math.PI);
-  addTrashBin(ctx, -110.5, 7.2);
+  // (décalé si besoin : il ne doit jamais masquer la porte d'une maison)
+  const doors = ctx.interiors?.doors ?? [];
+  const clearOfDoors = (x: number, z: number, r: number) => doors.every((d) => Math.hypot(d.pos.x - x, d.pos.z - z) > r);
+  const busX = [0, -4, 4, -8, 8, -12, 12, -16, 16].map((o) => -104 + o).find((x) => clearOfDoors(x, 7.4, 6.5)) ?? -104;
+  addBusStop(ctx, busX, 7.4, Math.PI);
+  addBench(ctx, busX + 8, 7.6, Math.PI);
+  addTrashBin(ctx, busX - 6.5, 7.2);
 
   // bornes à incendie
   const hydrant = mat(0xc62828);
