@@ -59,3 +59,29 @@ describe('protocole : messages serveur', () => {
     assert.equal(parseServerMessage('nope'), null);
   });
 });
+
+describe('protocole : économie', () => {
+  it('valide dépenses, récompenses, pièces et achats', () => {
+    assert.deepEqual(parseClientMessage('{"t":"spend","amount":3,"reason":"voeu"}'), {
+      t: 'spend',
+      amount: 3,
+      reason: 'voeu',
+    });
+    assert.equal(parseClientMessage('{"t":"spend","amount":-3,"reason":"x"}'), null);
+    assert.equal(parseClientMessage('{"t":"spend","amount":1.5,"reason":"x"}'), null);
+    assert.deepEqual(parseClientMessage('{"t":"earn","source":"quest:abc","amount":4}'), {
+      t: 'earn',
+      source: 'quest:abc',
+      amount: 4,
+    });
+    assert.equal(parseClientMessage('{"t":"earn","source":"q","amount":4}'), null);
+    assert.deepEqual(parseClientMessage('{"t":"collect","coin":12}'), { t: 'collect', coin: 12 });
+    assert.equal(parseClientMessage('{"t":"collect","coin":999}'), null);
+    assert.deepEqual(parseClientMessage('{"t":"buy","shop":"bakery","rid":5}'), {
+      t: 'buy',
+      shop: 'bakery',
+      rid: 5,
+    });
+    assert.equal(parseClientMessage('{"t":"buy","shop":"","rid":5}'), null);
+  });
+});

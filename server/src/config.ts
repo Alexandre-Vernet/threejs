@@ -9,9 +9,11 @@ export interface ServerConfig {
   trustProxy: boolean;
   /** connexions simultanées maximum par adresse IP */
   maxPerIp: number;
+  /** fichier SQLite des profils (absent : les profils ne survivent pas à un redémarrage) */
+  dbPath?: string;
 }
 
-/** Lit la configuration depuis l'environnement (PORT, MAX_PLAYERS, ALLOWED_ORIGINS, TRUST_PROXY, MAX_PER_IP). */
+/** Lit la configuration depuis l'environnement (PORT, MAX_PLAYERS, ALLOWED_ORIGINS, TRUST_PROXY, MAX_PER_IP, DB_PATH). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const port = Number(env['PORT'] ?? 3001);
   const maxPlayers = Number(env['MAX_PLAYERS'] ?? MAX_PLAYERS);
@@ -28,5 +30,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     .map((o) => o.trim())
     .filter(Boolean);
   const trustProxy = env['TRUST_PROXY'] === '1' || env['TRUST_PROXY'] === 'true';
-  return { port, maxPlayers, allowedOrigins, trustProxy, maxPerIp };
+  const dbPath = env['DB_PATH']?.trim() || undefined;
+  return { port, maxPlayers, allowedOrigins, trustProxy, maxPerIp, ...(dbPath ? { dbPath } : {}) };
 }

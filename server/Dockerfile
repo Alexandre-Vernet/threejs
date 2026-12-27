@@ -1,5 +1,5 @@
 # Serveur multijoueur de Rivecourt (Node). Contexte de build : la racine du dépôt.
-FROM node:alpine AS build
+FROM node:24-alpine AS build
 
 WORKDIR /app
 
@@ -16,14 +16,19 @@ COPY server server
 RUN npm run build -w server
 
 
-FROM node:alpine
+FROM node:24-alpine
 
 WORKDIR /app
 
 ENV NODE_ENV=production \
-    PORT=3001
+    PORT=3001 \
+    DB_PATH=/data/rivecourt.db
 
 COPY --from=build /app/server/dist/index.cjs ./index.cjs
+
+# Profils des joueurs (SQLite) : à monter sur un volume pour survivre aux mises à jour
+RUN mkdir -p /data && chown node:node /data
+VOLUME /data
 
 USER node
 

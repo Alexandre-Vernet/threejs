@@ -17,10 +17,13 @@ import {
   type PlayerState,
   type RejectReason,
   type ServerMessage,
+  type WalletMessage,
 } from '@rivecourt/shared';
 import { WorldClock } from './clock';
+import * as economy from './economy';
 import { containsBannedWord, maskBannedWords } from './profanity';
 import { TokenBucket } from './ratelimit';
+import { MemoryStore, hashToken, newProfile, type Profile, type ProfileStore } from './store';
 
 /** Une connexion, vue du Hub (le transport WebSocket l'implémente ; les tests utilisent une fausse connexion). */
 export interface Connection {
@@ -33,6 +36,15 @@ export interface HubOptions {
   maxQueue?: number;
   now?: () => number;
   log?: (line: string) => void;
+  /** stockage des profils (mémoire par défaut) */
+  store?: ProfileStore;
+  /** nombre maximal de nouveaux profils créés par heure et par adresse IP */
+  maxNewProfilesPerHour?: number;
+}
+
+/** Informations sur la connexion fournies par le transport. */
+export interface ConnectionMeta {
+  ip?: string;
 }
 
 /** Ce que le transport reçoit en échange d'une connexion. */
@@ -50,6 +62,9 @@ interface Session {
   key: string;
   avatar: number;
   token: string;
+  ip: string;
+  /** profil persistant du joueur (chargé ou créé à la connexion) */
+  profile?: Profile;
   /** dernière position reçue (absente tant que le joueur n'a rien envoyé) */
   pos?: PlayerSnap;
   /** vrai si le dernier instantané envoyé contenait des joueurs (pour envoyer une liste vide une fois, puis se taire) */
@@ -85,6 +100,10 @@ export class Hub {
   private history: ChatEntry[] = [];
   /** signalements : cible → (signaleur → date) */
   private reports = new Map<number, Map<number, number>>();
+  private readonly store: ProfileStore;
+  private readonly maxNewProfiles: number;
+  /** créations de profils récentes par adresse IP (anti-abus) */
+  private creations = new Map<string, number[]>();
 
   constructor(opts: HubOptions = {}, clock?: WorldClock) {
     this.maxPlayers = Math.min(opts.maxPlayers ?? MAX_PLAYERS, MAX_PLAYERS);
@@ -92,6 +111,8 @@ export class Hub {
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? (() => undefined);
     this.clock = clock ?? new WorldClock({ now: this.now });
+    this.store = opts.store ?? new MemoryStore();
+    this.maxNewProfiles = opts.maxNewProfilesPerHour ?? 10;
   }
 
   get online(): number {
@@ -103,7 +124,7 @@ export class Hub {
   }
 
   /** Enregistre une nouvelle connexion. */
-  connect(conn: Connection): Handle {
+  connect(conn: Connection, meta: ConnectionMeta = {}): Handle {
     const s: Session = {
       conn,
       phase: 'new',
@@ -112,6 +133,7 @@ export class Hub {
       key: '',
       avatar: 0,
       token: '',
+      ip: meta.ip ?? 'inconnue',
       sentPlayers: false,
       moveBucket: new TokenBucket(30, 20, this.now),
       chatBucket: new TokenBucket(3, 1 / 1.5, this.now),
@@ -146,6 +168,14 @@ export class Hub {
         if (!s.moveBucket.take()) return;
         s.pos = { id: s.id, x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, st: msg.st as PlayerState };
         return;
+      case 'spend':
+        return this.wallet(s, economy.spend(s.profile!, msg.amount));
+      case 'earn':
+        return this.wallet(s, economy.earn(s.profile!, msg.source, msg.amount, this.now()));
+      case 'collect':
+        return this.wallet(s, economy.collect(s.profile!, msg.coin));
+      case 'buy':
+        return this.wallet(s, economy.buy(s.profile!, msg.shop), msg.rid);
       case 'chat':
         return this.onChat(s, msg.text);
       case 'report':
@@ -174,10 +204,14 @@ export class Hub {
         return this.reject(s, 'nickname-taken');
     }
 
+    const avatar = msg.avatar < 0 || msg.avatar >= AVATAR_COUNT ? 0 : msg.avatar;
+    const profile = this.loadProfile(s, msg.token, name, key, avatar);
+    if (!profile) return;
     s.hello = msg;
-    s.name = name;
-    s.key = key;
-    s.avatar = msg.avatar < 0 || msg.avatar >= AVATAR_COUNT ? 0 : msg.avatar;
+    s.profile = profile;
+    s.name = profile.name;
+    s.key = profile.nameKey;
+    s.avatar = profile.avatar;
     s.token = msg.token;
 
     if (this.players.size < this.maxPlayers) return this.admit(s);
@@ -185,6 +219,45 @@ export class Hub {
     s.phase = 'queued';
     this.queue.push(s);
     this.sendQueuePositions();
+  }
+
+  /**
+   * Retrouve le profil du jeton, ou en crée un. Un joueur connu peut changer de pseudo si le nouveau est libre ;
+   * un pseudo appartient à un seul profil. Renvoie `undefined` (après avoir refusé la connexion) en cas de conflit.
+   */
+  private loadProfile(
+    s: Session,
+    token: string,
+    name: string,
+    key: string,
+    avatar: number,
+  ): Profile | undefined {
+    const hash = hashToken(token);
+    const now = this.now();
+    const existing = this.store.findByToken(hash);
+    if (existing) {
+      if (existing.nameKey !== key) {
+        if (this.store.isNameTaken(key, hash)) return void this.reject(s, 'nickname-taken');
+        existing.nameKey = key;
+      }
+      // même pseudo à l'accent ou à la majuscule près : on prend la graphie demandée
+      existing.name = name;
+      existing.avatar = avatar;
+      existing.lastSeen = now;
+      this.store.save(existing);
+      return existing;
+    }
+    if (this.store.isNameTaken(key)) return void this.reject(s, 'nickname-taken');
+    // limite la création de profils par adresse (sinon un script pourrait remplir la base)
+    const recent = (this.creations.get(s.ip) ?? []).filter((t) => now - t < 3_600_000);
+    if (recent.length >= this.maxNewProfiles)
+      return void this.reject(s, 'full', 'trop de nouveaux profils depuis cette adresse');
+    const profile = newProfile(hash, name, key, avatar, now);
+    if (!this.store.create(profile)) return void this.reject(s, 'nickname-taken');
+    recent.push(now);
+    this.creations.set(s.ip, recent);
+    this.log(`+ nouveau profil : ${name}`);
+    return profile;
   }
 
   private admit(s: Session) {
@@ -202,6 +275,10 @@ export class Hub {
       hps: this.clock.hps,
       weather: this.clock.weather,
       history: this.history,
+      money: s.profile!.money,
+      inventory: s.profile!.inventory,
+      collected: s.profile!.collected,
+      spawn: s.profile!.pos,
     });
     this.broadcast({ t: 'join', player: info }, s);
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
@@ -269,6 +346,7 @@ export class Hub {
       this.sendQueuePositions();
     }
     if (wasPlaying) {
+      this.persist(s);
       this.players.delete(s.id);
       this.reports.delete(s.id);
       for (const byReporter of this.reports.values()) byReporter.delete(s.id);
@@ -300,6 +378,45 @@ export class Hub {
   }
 
   // ---------- diffusion ----------
+
+  /** Répond à une opération économique : état du portefeuille et des poches, sauvegardé tout de suite si elle a réussi. */
+  private wallet(s: Session, result: economy.EcoResult, rid?: number) {
+    const p = s.profile!;
+    if (result.ok) this.persist(s);
+    const msg: WalletMessage = {
+      t: 'wallet',
+      money: p.money,
+      inventory: p.inventory,
+      ok: result.ok,
+    };
+    if (rid !== undefined) msg.rid = rid;
+    if (result.ok && result.item) msg.item = result.item;
+    if (!result.ok) msg.error = result.error;
+    s.conn.send(msg);
+  }
+
+  /** Enregistre le profil (argent, poches, dernière position en extérieur). */
+  private persist(s: Session) {
+    const p = s.profile;
+    if (!p) return;
+    const pos = s.pos;
+    // les intérieurs sont loin de la carte : on ne reprend pas la partie à l'intérieur d'une boutique
+    if (pos && Math.abs(pos.x) < 1000 && Math.abs(pos.z) < 1000)
+      p.pos = { x: pos.x, y: pos.y, z: pos.z, yaw: pos.yaw };
+    p.lastSeen = this.now();
+    this.store.save(p);
+  }
+
+  /** À appeler régulièrement (toutes les 30 s) : sauvegarde la position de tous les joueurs présents. */
+  autosave() {
+    for (const p of this.players.values()) this.persist(p);
+  }
+
+  /** Arrêt propre : sauvegarde tout le monde et ferme la base. */
+  shutdown() {
+    this.autosave();
+    this.store.close();
+  }
 
   /** À appeler à la fréquence des positions : envoie à chacun les joueurs de son voisinage. */
   tick() {

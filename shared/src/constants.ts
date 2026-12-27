@@ -26,4 +26,11 @@ export const INTEREST_RADIUS = 160;
 export const MAX_COORD = 5000;
 
 /** Version du protocole réseau : à incrémenter à chaque changement incompatible. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+
+/** Emplacements dans les poches, et taille maximale d'une pile. */
+export const INVENTORY_SLOTS = 20;
+export const STACK_MAX = 99;
+
+/** Pièces dorées cachées dans le village : numéros valides (0 → COIN_IDS - 1). */
+export const COIN_IDS = 256;

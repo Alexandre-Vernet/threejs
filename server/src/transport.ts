@@ -59,15 +59,18 @@ export function attachWebSocket(
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage, ip: string) => {
     let alive = true;
     ws.on('pong', () => (alive = true));
-    const handle = hub.connect({
-      send: (msg) => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(encode(msg));
+    const handle = hub.connect(
+      {
+        send: (msg) => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(encode(msg));
+        },
+        close: () => {
+          // laisse partir le dernier message (« rejected ») avant de fermer
+          setTimeout(() => ws.close(1000), 50);
+        },
       },
-      close: () => {
-        // laisse partir le dernier message (« rejected ») avant de fermer
-        setTimeout(() => ws.close(1000), 50);
-      },
-    });
+      { ip },
+    );
     const helloTimer = setTimeout(() => ws.close(4000, 'hello attendu'), HELLO_TIMEOUT_MS);
     ws.on('message', (data, isBinary) => {
       if (isBinary) return ws.close(1003, 'binaire non supporté');

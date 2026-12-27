@@ -8,7 +8,7 @@ const stop = app.start();
 
 app.server.listen(config.port, () => {
   log(
-    `Serveur de Rivecourt à l'écoute sur le port ${config.port} (${config.maxPlayers} joueurs max)`,
+    `Serveur de Rivecourt à l'écoute sur le port ${config.port} (${config.maxPlayers} joueurs max, profils : ${config.dbPath ?? 'en mémoire'})`,
   );
 });
 

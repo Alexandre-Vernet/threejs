@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { PROTOCOL_VERSION, POSITION_RATE_HZ } from '@rivecourt/shared';
 import type { ServerConfig } from './config';
 import { Hub } from './hub';
+import { openStore } from './store';
 import { attachWebSocket } from './transport';
 
 export interface App {
@@ -16,7 +17,7 @@ export function createApp(
   config: ServerConfig,
   log: (line: string) => void = () => undefined,
 ): App {
-  const hub = new Hub({ maxPlayers: config.maxPlayers, log });
+  const hub = new Hub({ maxPlayers: config.maxPlayers, log, store: openStore(config.dbPath) });
   const server = createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -43,10 +44,13 @@ export function createApp(
     start() {
       const tick = setInterval(() => hub.tick(), 1000 / POSITION_RATE_HZ);
       const time = setInterval(() => hub.syncTime(), 5000);
+      const save = setInterval(() => hub.autosave(), 30_000);
       return () => {
         clearInterval(tick);
         clearInterval(time);
+        clearInterval(save);
         ws.close();
+        hub.shutdown();
       };
     },
   };
