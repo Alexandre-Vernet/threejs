@@ -1,4 +1,6 @@
 import { AVATAR_COUNT, CHAT_MAX_LENGTH, COIN_IDS, MAX_COORD } from './constants';
+import { HOME_D, HOME_PERMS, HOME_W, MAIL_MAX_LENGTH, MAX_ALLOWED, PLOT_COUNT } from './housing';
+import type { HomeError, HomePerm, HomeSummary, HomeView, MailInfo } from './housing';
 import type { ItemStack } from './items';
 
 /** Messages échangés entre le client (navigateur) et le serveur, en JSON sur WebSocket. */
@@ -150,6 +152,76 @@ export interface DonateMessage {
   rid: number;
 }
 
+/** Emménager dans une maison libre (une seule maison par joueur). */
+export interface ClaimMessage {
+  t: 'claim';
+  plot: number;
+}
+
+/** Quitter sa maison (les meubles reviennent dans les poches). */
+export interface ReleaseMessage {
+  t: 'release';
+}
+
+/** Demande à entrer dans une maison habitée : le serveur répond `home` (accès accordé) ou `homeResult` (refus). */
+export interface VisitMessage {
+  t: 'visit';
+  plot: number;
+}
+
+/** Le joueur ressort de la maison qu'il visitait. */
+export interface LeaveHomeMessage {
+  t: 'leaveHome';
+}
+
+/** Pose un meuble des poches dans sa maison. */
+export interface PlaceMessage {
+  t: 'place';
+  item: string;
+  x: number;
+  z: number;
+  rot: number;
+}
+
+/** Range un meuble posé (il revient dans les poches). */
+export interface PickupMessage {
+  t: 'pickup';
+  uid: number;
+}
+
+/** Règle l'accès à sa maison. */
+export interface HomeSettingsMessage {
+  t: 'settings';
+  perm: HomePerm;
+  allowed: string[];
+}
+
+/** Fabrique un meuble à l'établi. */
+export interface CraftMessage {
+  t: 'craft';
+  recipe: string;
+  rid: number;
+}
+
+/** Dépose une lettre (et éventuellement un objet) dans la boîte aux lettres d'une maison. */
+export interface MailSendMessage {
+  t: 'mail';
+  plot: number;
+  text: string;
+  item?: string;
+}
+
+/** Ramasse l'objet joint à une lettre (la lettre est supprimée), ou supprime une lettre. */
+export interface MailTakeMessage {
+  t: 'mailTake';
+  id: number;
+}
+
+export interface MailDeleteMessage {
+  t: 'mailDelete';
+  id: number;
+}
+
 export type ClientMessage =
   | HelloMessage
   | MoveMessage
@@ -164,7 +236,18 @@ export type ClientMessage =
   | FishMessage
   | SellMessage
   | CookMessage
-  | DonateMessage;
+  | DonateMessage
+  | ClaimMessage
+  | ReleaseMessage
+  | VisitMessage
+  | LeaveHomeMessage
+  | PlaceMessage
+  | PickupMessage
+  | HomeSettingsMessage
+  | CraftMessage
+  | MailSendMessage
+  | MailTakeMessage
+  | MailDeleteMessage;
 
 // ---------- serveur → client ----------
 
@@ -194,6 +277,12 @@ export interface WelcomeMessage {
   collection: string[];
   /** vitrines du musée déjà garnies */
   museum: Exhibit[];
+  /** maisons habitées */
+  homes: HomeSummary[];
+  /** parcelle du joueur (null : sans maison) */
+  myHome: number | null;
+  /** lettres reçues */
+  mailbox: MailInfo[];
   /** quêtes déjà terminées (leur récompense est versée une seule fois par profil) */
   questsDone: string[];
 }
@@ -297,6 +386,34 @@ export interface MuseumMessage {
   exhibits: Exhibit[];
 }
 
+/** Maisons habitées (écriteaux) : diffusé à tous quand l'une change. */
+export interface HomesMessage {
+  t: 'homes';
+  homes: HomeSummary[];
+}
+
+/** Contenu d'une maison : à l'entrée, puis à chaque changement pour ceux qui s'y trouvent. */
+export interface HomeMessage {
+  t: 'home';
+  view: HomeView;
+}
+
+/** Réponse à une opération sur les maisons (emménager, décorer, courrier…). */
+export interface HomeResultMessage {
+  t: 'homeResult';
+  op: string;
+  ok: boolean;
+  error?: HomeError;
+  plot?: number;
+  rid?: number;
+}
+
+/** Boîte aux lettres du joueur (liste complète). */
+export interface MailboxMessage {
+  t: 'mailbox';
+  mails: MailInfo[];
+}
+
 export interface NoticeMessage {
   t: 'notice';
   text: string;
@@ -320,6 +437,10 @@ export type ServerMessage =
   | FishingMessage
   | SpotsMessage
   | MuseumMessage
+  | HomesMessage
+  | HomeMessage
+  | HomeResultMessage
+  | MailboxMessage
   | NoticeMessage
   | PongMessage;
 
@@ -420,6 +541,63 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       const { item, rid } = data;
       if (!isString(item, 40) || item.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
       return { t: 'donate', item, rid };
+    }
+    case 'claim':
+    case 'visit': {
+      const { plot } = data;
+      if (!isInt(plot, 0, PLOT_COUNT - 1)) return null;
+      return { t: data['t'] as 'claim' | 'visit', plot };
+    }
+    case 'release':
+      return { t: 'release' };
+    case 'leaveHome':
+      return { t: 'leaveHome' };
+    case 'place': {
+      const { item, x, z, rot } = data;
+      if (
+        !isString(item, 40) ||
+        item.length === 0 ||
+        !isInt(x, 0, HOME_W) ||
+        !isInt(z, 0, HOME_D) ||
+        !isInt(rot, 0, 3)
+      )
+        return null;
+      return { t: 'place', item, x, z, rot };
+    }
+    case 'pickup': {
+      const { uid } = data;
+      if (!isInt(uid, 0, 1_000_000)) return null;
+      return { t: 'pickup', uid };
+    }
+    case 'settings': {
+      const { perm, allowed } = data;
+      if (typeof perm !== 'string' || !(HOME_PERMS as readonly string[]).includes(perm))
+        return null;
+      if (
+        !Array.isArray(allowed) ||
+        allowed.length > MAX_ALLOWED ||
+        !allowed.every((n) => isString(n, 32))
+      )
+        return null;
+      return { t: 'settings', perm: perm as HomePerm, allowed: allowed as string[] };
+    }
+    case 'craft': {
+      const { recipe, rid } = data;
+      if (!isString(recipe, 40) || recipe.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
+      return { t: 'craft', recipe, rid };
+    }
+    case 'mail': {
+      const { plot, text, item } = data;
+      if (!isInt(plot, 0, PLOT_COUNT - 1) || !isString(text, MAIL_MAX_LENGTH * 4)) return null;
+      if (item === undefined) return { t: 'mail', plot, text };
+      if (!isString(item, 40) || item.length === 0) return null;
+      return { t: 'mail', plot, text, item };
+    }
+    case 'mailTake':
+    case 'mailDelete': {
+      const { id } = data;
+      if (!isInt(id, 0, 2 ** 31)) return null;
+      return { t: data['t'] as 'mailTake' | 'mailDelete', id };
     }
     case 'ping': {
       const { n } = data;

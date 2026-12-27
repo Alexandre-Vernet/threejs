@@ -1,0 +1,290 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+import {
+  MAILBOX_CAPACITY,
+  MAX_FURNITURE,
+  PLOT_COUNT,
+  STARTER_FURNITURE,
+  countItem,
+} from '@rivecourt/shared';
+import { Housing } from './housing';
+import { MemoryStore, SqliteStore, newProfile, type Profile, type ProfileStore } from './store';
+
+let now = 1_000;
+let store: ProfileStore;
+let housing: Housing;
+let alice: Profile;
+let bob: Profile;
+
+const make = (name: string): Profile => newProfile(`hash-${name}`, name, name.toLowerCase(), 0, 0);
+
+beforeEach(() => {
+  now = 1_000;
+  store = new MemoryStore();
+  housing = new Housing(store, () => now);
+  alice = make('Alice');
+  bob = make('Bob');
+});
+
+describe('emménager', () => {
+  it('attribue la parcelle, offre le kit de meubles et un mot du maire', () => {
+    const r = housing.claim(alice, 4);
+    assert.equal(r.ok, true);
+    assert.equal(housing.byOwner('hash-Alice')?.plot, 4);
+    for (const s of STARTER_FURNITURE) assert.equal(countItem(alice.inventory, s.id), s.qty, s.id);
+    const mails = housing.mailbox('hash-Alice');
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0]?.from, 'Le maire');
+  });
+
+  it('refuse une maison déjà prise, une deuxième maison et une parcelle inconnue', () => {
+    housing.claim(alice, 4);
+    assert.deepEqual(housing.claim(bob, 4), { ok: false, error: 'taken' });
+    assert.deepEqual(housing.claim(alice, 5), { ok: false, error: 'has-home' });
+    assert.deepEqual(housing.claim(bob, PLOT_COUNT), { ok: false, error: 'unknown' });
+    assert.deepEqual(housing.claim(bob, -1), { ok: false, error: 'unknown' });
+  });
+
+  it('exige de la place dans les poches pour le kit, sans rien modifier', () => {
+    alice.inventory = Array.from({ length: 19 }, (_, i) => ({ id: `objet${i}`, qty: 1 }));
+    assert.deepEqual(housing.claim(alice, 1), { ok: false, error: 'full' });
+    assert.equal(alice.inventory.length, 19);
+    assert.equal(housing.get(1), undefined);
+  });
+
+  it('survit à un redémarrage du serveur', () => {
+    housing.claim(alice, 7);
+    const again = new Housing(store, () => now);
+    assert.equal(again.get(7)?.owner, 'Alice');
+    assert.deepEqual(again.summaries(), [{ plot: 7, owner: 'Alice' }]);
+  });
+
+  it('suit le changement de pseudo du propriétaire', () => {
+    housing.claim(alice, 2);
+    assert.equal(housing.rename('hash-Alice', 'Alicia'), true);
+    assert.equal(housing.get(2)?.owner, 'Alicia');
+    assert.equal(housing.rename('hash-Alice', 'Alicia'), false);
+  });
+});
+
+describe('décoration', () => {
+  beforeEach(() => housing.claim(alice, 0));
+
+  it('pose un meuble des poches', () => {
+    const r = housing.place(alice, 'table', 3, 3, 0);
+    assert.equal(r.ok, true);
+    assert.equal(countItem(alice.inventory, 'table'), 0);
+    assert.deepEqual(housing.get(0)?.furniture, [{ uid: 1, id: 'table', x: 3, z: 3, rot: 0 }]);
+  });
+
+  it('refuse ce que l’on n’a pas, les chevauchements et les sorties de pièce', () => {
+    assert.deepEqual(housing.place(alice, 'sofa', 3, 3, 0), { ok: false, error: 'missing' });
+    housing.place(alice, 'table', 3, 3, 0);
+    alice.inventory = [{ id: 'chair', qty: 3 }];
+    assert.deepEqual(housing.place(alice, 'chair', 3, 3, 0), { ok: false, error: 'overlap' });
+    assert.deepEqual(housing.place(alice, 'chair', 99, 3, 0), { ok: false, error: 'bounds' });
+    assert.deepEqual(housing.place(alice, 'inconnu', 1, 1, 0), { ok: false, error: 'unknown' });
+    assert.equal(countItem(alice.inventory, 'chair'), 3, 'un refus ne consomme rien');
+  });
+
+  it('range un meuble dans les poches', () => {
+    housing.place(alice, 'table', 3, 3, 0);
+    assert.equal(housing.pickup(alice, 1).ok, true);
+    assert.equal(countItem(alice.inventory, 'table'), 1);
+    assert.deepEqual(housing.get(0)?.furniture, []);
+    assert.deepEqual(housing.pickup(alice, 1), { ok: false, error: 'unknown' });
+  });
+
+  it('refuse de ranger quand les poches sont pleines', () => {
+    housing.place(alice, 'table', 3, 3, 0);
+    alice.inventory = Array.from({ length: 20 }, (_, i) => ({ id: `objet${i}`, qty: 1 }));
+    assert.deepEqual(housing.pickup(alice, 1), { ok: false, error: 'full' });
+    assert.equal(housing.get(0)?.furniture.length, 1);
+  });
+
+  it('limite le nombre de meubles', () => {
+    alice.inventory = [{ id: 'plant', qty: 99 }];
+    let placed = 0;
+    for (let z = 0; z < 8 && placed < MAX_FURNITURE + 5; z++) {
+      for (let x = 0; x < 14; x++) {
+        const r = housing.place(alice, 'plant', x, z, 0);
+        if (r.ok) placed++;
+        else if (r.error === 'limit') {
+          assert.equal(placed, MAX_FURNITURE);
+          return;
+        }
+      }
+    }
+    assert.fail('la limite n’a pas été atteinte');
+  });
+
+  it('seul le propriétaire décore (sans maison : refusé)', () => {
+    bob.inventory = [{ id: 'chair', qty: 1 }];
+    assert.deepEqual(housing.place(bob, 'chair', 1, 1, 0), { ok: false, error: 'no-home' });
+    assert.deepEqual(housing.pickup(bob, 1), { ok: false, error: 'no-home' });
+  });
+
+  it('rend tous les meubles en partant', () => {
+    housing.place(alice, 'table', 3, 3, 0);
+    housing.place(alice, 'chair', 6, 3, 0);
+    assert.equal(housing.release(alice).ok, true);
+    assert.equal(housing.get(0), undefined);
+    assert.equal(countItem(alice.inventory, 'table'), 1);
+    assert.equal(countItem(alice.inventory, 'chair'), 2); // 2 du kit, dont 1 posée puis rendue
+    assert.equal(housing.claim(bob, 0).ok, true, 'la parcelle est de nouveau libre');
+  });
+
+  it('refuse de partir sans la place pour les meubles', () => {
+    housing.place(alice, 'table', 3, 3, 0);
+    alice.inventory = Array.from({ length: 20 }, (_, i) => ({ id: `objet${i}`, qty: 1 }));
+    assert.deepEqual(housing.release(alice), { ok: false, error: 'full' });
+    assert.ok(housing.get(0));
+  });
+});
+
+describe('accès', () => {
+  beforeEach(() => housing.claim(alice, 0));
+
+  it('ouvert : tout le monde entre', () => {
+    assert.equal(housing.visit(0, 'hash-Bob', 'Bob').ok, true);
+  });
+
+  it('fermé : seul le propriétaire entre', () => {
+    housing.settings(alice, 'closed', ['Bob']);
+    assert.deepEqual(housing.visit(0, 'hash-Bob', 'Bob'), { ok: false, error: 'locked' });
+    assert.equal(housing.visit(0, 'hash-Alice', 'Alice').ok, true);
+  });
+
+  it('réservé : seuls les pseudos de la liste entrent (casse et accents ignorés)', () => {
+    housing.settings(alice, 'friends', ['bob', 'Éloïse']);
+    assert.equal(housing.visit(0, 'hash-Bob', 'BOB').ok, true);
+    assert.equal(housing.visit(0, 'hash-E', 'Eloise').ok, true);
+    assert.deepEqual(housing.visit(0, 'hash-Carl', 'Carl'), { ok: false, error: 'locked' });
+  });
+
+  it('nettoie la liste : doublons, pseudos invalides, propriétaire, limite', () => {
+    housing.settings(alice, 'friends', [
+      'Bob',
+      'bob',
+      'x',
+      'Alice',
+      ...Array.from({ length: 20 }, (_, i) => `Ami${i}`),
+    ]);
+    const allowed = housing.get(0)!.allowed;
+    assert.equal(allowed[0], 'Bob');
+    assert.ok(!allowed.includes('x') && !allowed.includes('Alice'));
+    assert.equal(new Set(allowed.map((n) => n.toLowerCase())).size, allowed.length);
+    assert.equal(allowed.length, 12);
+  });
+
+  it('une maison inexistante est inconnue', () => {
+    assert.deepEqual(housing.visit(9, 'hash-Bob', 'Bob'), { ok: false, error: 'unknown' });
+  });
+
+  it('la vue n’expose la liste des admis qu’au propriétaire', () => {
+    housing.settings(alice, 'friends', ['Bob']);
+    const home = housing.get(0)!;
+    assert.deepEqual(housing.view(home, 'hash-Alice').allowed, ['Bob']);
+    assert.equal(housing.view(home, 'hash-Alice').mine, true);
+    assert.equal(housing.view(home, 'hash-Bob').allowed, undefined);
+    assert.equal(housing.view(home, 'hash-Bob').mine, false);
+  });
+});
+
+describe('établi', () => {
+  it('fabrique un meuble avec des trouvailles', () => {
+    housing.claim(alice, 0);
+    alice.inventory = [{ id: 'luciole', qty: 4 }];
+    assert.deepEqual(housing.craft(alice, 'lampe_lucioles'), { ok: true, item: 'lampe_lucioles' });
+    assert.equal(countItem(alice.inventory, 'luciole'), 1);
+    assert.equal(countItem(alice.inventory, 'lampe_lucioles'), 1);
+  });
+
+  it('refuse sans ingrédients, sans maison ou avec une recette inconnue', () => {
+    assert.deepEqual(housing.craft(alice, 'vase'), { ok: false, error: 'no-home' });
+    housing.claim(alice, 0);
+    assert.deepEqual(housing.craft(alice, 'vase'), { ok: false, error: 'missing' });
+    assert.deepEqual(housing.craft(alice, 'inconnue'), { ok: false, error: 'unknown' });
+  });
+});
+
+describe('courrier', () => {
+  beforeEach(() => {
+    housing.claim(alice, 0);
+    // vide la boîte (lettre de bienvenue)
+    for (const m of housing.mailbox('hash-Alice')) housing.deleteMail(alice, m.id);
+  });
+
+  it('dépose une lettre avec un objet joint, que le propriétaire récupère', () => {
+    bob.inventory = [{ id: 'pizza', qty: 2 }];
+    const sent = housing.sendMail(bob, 0, 'Une pizza pour toi !', 'pizza');
+    assert.equal(sent.ok, true);
+    assert.equal(countItem(bob.inventory, 'pizza'), 1);
+    const [mail] = housing.mailbox('hash-Alice');
+    assert.deepEqual(
+      [mail?.from, mail?.text, mail?.item],
+      ['Bob', 'Une pizza pour toi !', 'pizza'],
+    );
+    assert.deepEqual(housing.takeMail(alice, mail!.id), { ok: true, item: 'pizza' });
+    assert.equal(countItem(alice.inventory, 'pizza'), 1);
+    assert.deepEqual(housing.mailbox('hash-Alice'), []);
+  });
+
+  it('masque les mots interdits et refuse une lettre vide', () => {
+    housing.sendMail(bob, 0, 'espèce de connard');
+    assert.equal(housing.mailbox('hash-Alice')[0]?.text, 'espèce de *******');
+    assert.deepEqual(housing.sendMail(bob, 0, '   '), { ok: false, error: 'invalid' });
+  });
+
+  it('refuse les outils, les objets que l’on n’a pas et les maisons vides', () => {
+    bob.inventory = [{ id: 'rod', qty: 1, dur: 5 }];
+    assert.deepEqual(housing.sendMail(bob, 0, 'Ma canne', 'rod'), { ok: false, error: 'invalid' });
+    assert.deepEqual(housing.sendMail(bob, 0, 'Une pizza', 'pizza'), {
+      ok: false,
+      error: 'missing',
+    });
+    assert.deepEqual(housing.sendMail(bob, 5, 'Allô ?'), { ok: false, error: 'unknown' });
+    assert.equal(bob.inventory.length, 1);
+  });
+
+  it('limite la boîte et garde la lettre si les poches sont pleines', () => {
+    for (let i = 0; i < MAILBOX_CAPACITY; i++)
+      assert.equal(housing.sendMail(bob, 0, `Lettre ${i}`).ok, true);
+    assert.deepEqual(housing.sendMail(bob, 0, 'Trop'), { ok: false, error: 'limit' });
+    bob.inventory = [{ id: 'pizza', qty: 1 }];
+    for (const m of housing.mailbox('hash-Alice')) housing.deleteMail(alice, m.id);
+    housing.sendMail(bob, 0, 'Cadeau', 'pizza');
+    alice.inventory = Array.from({ length: 20 }, (_, i) => ({ id: `objet${i}`, qty: 1 }));
+    const [mail] = housing.mailbox('hash-Alice');
+    assert.deepEqual(housing.takeMail(alice, mail!.id), { ok: false, error: 'full' });
+    assert.equal(housing.mailbox('hash-Alice').length, 1, 'la lettre reste dans la boîte');
+  });
+
+  it('une lettre ne se lit et ne se supprime que dans sa propre boîte', () => {
+    housing.sendMail(bob, 0, 'Privé');
+    const [mail] = housing.mailbox('hash-Alice');
+    assert.deepEqual(housing.takeMail(bob, mail!.id), { ok: false, error: 'unknown' });
+    assert.deepEqual(housing.deleteMail(bob, mail!.id), { ok: false, error: 'unknown' });
+    assert.equal(housing.mailbox('hash-Alice').length, 1);
+  });
+});
+
+describe('maisons et courrier dans SQLite', () => {
+  it('retrouve les maisons, les meubles et les lettres après réouverture', () => {
+    const db = new SqliteStore(':memory:');
+    const h = new Housing(db, () => now);
+    h.claim(alice, 3);
+    alice.inventory = [{ id: 'sofa', qty: 1 }];
+    h.place(alice, 'sofa', 2, 2, 1);
+    h.settings(alice, 'friends', ['Bob']);
+    h.sendMail(bob, 3, 'Coucou');
+    const again = new Housing(db, () => now);
+    const home = again.get(3)!;
+    assert.deepEqual([home.owner, home.perm, home.allowed], ['Alice', 'friends', ['Bob']]);
+    assert.deepEqual(home.furniture, [{ uid: 1, id: 'sofa', x: 2, z: 2, rot: 1 }]);
+    assert.equal(again.mailbox('hash-Alice').length, 2); // bienvenue + Coucou
+    again.release(alice);
+    assert.equal(new Housing(db, () => now).get(3), undefined);
+    db.close();
+  });
+});

@@ -655,3 +655,166 @@ describe('musée', () => {
     assert.equal(a.conn.of('museum').length, 0);
   });
 });
+
+describe('maisons', () => {
+  const village = () => {
+    const store = new MemoryStore();
+    const h = new Hub({ now: () => now, store, starterKit: [] });
+    const open = (name: string, token: string) => {
+      const conn = new FakeConn();
+      const handle = h.connect(conn);
+      const send = (m: ClientMessage) => handle.receive(encode(m));
+      send(hello(name, token));
+      return { conn, send, handle };
+    };
+    return { h, open, store };
+  };
+
+  it('emménager : le village entier voit l’écriteau, le joueur reçoit meubles et courrier', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    assert.equal(a.conn.last('welcome')?.myHome, null);
+    a.send({ t: 'claim', plot: 3 });
+    assert.deepEqual(a.conn.last('homeResult'), {
+      t: 'homeResult',
+      op: 'claim',
+      ok: true,
+      plot: 3,
+    });
+    assert.deepEqual(b.conn.last('homes')?.homes, [{ plot: 3, owner: 'Alice' }]);
+    assert.ok(a.conn.last('wallet')!.inventory.some((s) => s.id === 'bed'));
+    assert.equal(a.conn.last('mailbox')?.mails[0]?.from, 'Le maire');
+    assert.equal(a.conn.last('home')?.view.mine, true);
+    // un nouveau venu voit la maison, le propriétaire se reconnaît à sa reconnexion
+    const c = open('Claire', 'token-claire-0003');
+    assert.deepEqual(c.conn.last('welcome')?.homes, [{ plot: 3, owner: 'Alice' }]);
+    a.handle.close();
+    assert.equal(open('Alice', 'token-alice-0001').conn.last('welcome')?.myHome, 3);
+  });
+
+  it('refuse une deuxième maison et une maison prise', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'claim', plot: 3 });
+    b.send({ t: 'claim', plot: 3 });
+    assert.equal(b.conn.last('homeResult')?.error, 'taken');
+    a.send({ t: 'claim', plot: 4 });
+    assert.equal(a.conn.last('homeResult')?.error, 'has-home');
+  });
+
+  it('décorer : le propriétaire et les visiteurs voient chaque changement', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'claim', plot: 3 });
+    b.send({ t: 'visit', plot: 3 });
+    assert.equal(b.conn.last('home')?.view.mine, false);
+    a.send({ t: 'place', item: 'table', x: 3, z: 3, rot: 0 });
+    assert.deepEqual(b.conn.last('home')?.view.furniture, [
+      { uid: 1, id: 'table', x: 3, z: 3, rot: 0 },
+    ]);
+    assert.deepEqual(a.conn.last('home')?.view.furniture, [
+      { uid: 1, id: 'table', x: 3, z: 3, rot: 0 },
+    ]);
+    assert.equal(
+      a.conn.last('wallet')?.inventory.some((s) => s.id === 'table'),
+      false,
+    );
+    // le visiteur ne peut pas décorer chez les autres
+    b.send({ t: 'place', item: 'chair', x: 7, z: 3, rot: 0 });
+    assert.equal(b.conn.last('homeResult')?.error, 'no-home');
+    // et une fois sorti, il ne reçoit plus les changements
+    b.send({ t: 'leaveHome' });
+    const before = b.conn.of('home').length;
+    a.send({ t: 'pickup', uid: 1 });
+    assert.equal(b.conn.of('home').length, before);
+    assert.deepEqual(a.conn.last('home')?.view.furniture, []);
+  });
+
+  it('accès : fermé ou réservé aux pseudos de la liste', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    const c = open('Claire', 'token-claire-0003');
+    a.send({ t: 'claim', plot: 3 });
+    a.send({ t: 'settings', perm: 'closed', allowed: [] });
+    b.send({ t: 'visit', plot: 3 });
+    assert.equal(b.conn.last('homeResult')?.error, 'locked');
+    a.send({ t: 'settings', perm: 'friends', allowed: ['bobby'] });
+    b.send({ t: 'visit', plot: 3 });
+    assert.equal(b.conn.last('home')?.view.plot, 3);
+    c.send({ t: 'visit', plot: 3 });
+    assert.equal(c.conn.last('homeResult')?.error, 'locked');
+    assert.equal(c.conn.of('home').length, 0);
+    assert.deepEqual(a.conn.last('home')?.view.allowed, ['bobby']);
+  });
+
+  it('partir : les meubles reviennent, les visiteurs sont reconduits dehors, la maison se libère', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'claim', plot: 3 });
+    a.send({ t: 'place', item: 'table', x: 3, z: 3, rot: 0 });
+    b.send({ t: 'visit', plot: 3 });
+    a.send({ t: 'release' });
+    assert.equal(
+      a.conn.last('wallet')?.inventory.some((s) => s.id === 'table'),
+      true,
+    );
+    assert.deepEqual(b.conn.last('homes')?.homes, []);
+    assert.equal(b.conn.last('homeResult')?.op, 'evicted');
+    b.send({ t: 'claim', plot: 3 });
+    assert.equal(b.conn.last('homeResult')?.ok, true);
+  });
+
+  it('courrier : la lettre arrive en direct, l’objet joint se récupère', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'claim', plot: 3 });
+    // Bobby a un cadeau en poche
+    b.send({ t: 'collect', coin: 0 });
+    b.send({ t: 'buy', shop: 'pizza', rid: 1 });
+    b.send({ t: 'mail', plot: 3, text: 'Bienvenue au village !', item: 'pizza' });
+    assert.equal(b.conn.last('homeResult')?.ok, true);
+    const box = a.conn.last('mailbox')!.mails;
+    const letter = box.find((m) => m.from === 'Bobby')!;
+    assert.deepEqual([letter.text, letter.item], ['Bienvenue au village !', 'pizza']);
+    a.send({ t: 'mailTake', id: letter.id });
+    assert.equal(
+      a.conn.last('wallet')?.inventory.some((s) => s.id === 'pizza'),
+      true,
+    );
+    assert.equal(
+      a.conn.last('mailbox')?.mails.some((m) => m.from === 'Bobby'),
+      false,
+    );
+    // pas plus de deux lettres d'affilée
+    b.send({ t: 'mail', plot: 3, text: 'deux' });
+    b.send({ t: 'mail', plot: 3, text: 'trois' });
+    assert.equal(b.conn.last('homeResult')?.error, 'cooldown');
+  });
+
+  it('le propriétaire qui change de pseudo garde sa maison et l’écriteau suit', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'claim', plot: 3 });
+    a.handle.close();
+    open('Alicia', 'token-alice-0001');
+    assert.deepEqual(b.conn.last('homes')?.homes, [{ plot: 3, owner: 'Alicia' }]);
+  });
+
+  it('établi : fabrique un meuble à partir de trouvailles', () => {
+    const { h, open } = village();
+    void h;
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'craft', recipe: 'lampe_lucioles', rid: 1 });
+    assert.equal(a.conn.last('homeResult')?.error, 'no-home');
+    a.send({ t: 'claim', plot: 3 });
+    a.send({ t: 'craft', recipe: 'lampe_lucioles', rid: 2 });
+    assert.equal(a.conn.last('homeResult')?.error, 'missing');
+  });
+});

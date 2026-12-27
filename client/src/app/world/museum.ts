@@ -37,6 +37,7 @@ const HINT: Record<ItemDef['category'], string> = {
   insect: 'À attraper au filet dans le parc et au camping (selon l’heure et la météo).',
   fossil: 'À déterrer à la pelle, sur le terrain vague au sud-ouest du village.',
   farm: '',
+  furniture: '',
   good: '',
   tool: '',
   junk: '',

@@ -1,0 +1,291 @@
+import {
+  CRAFTS,
+  ITEMS,
+  MAILBOX_CAPACITY,
+  MAIL_MAX_LENGTH,
+  MAX_ALLOWED,
+  MAX_FURNITURE,
+  PLOT_COUNT,
+  STARTER_FURNITURE,
+  addToInventory,
+  checkPlacement,
+  furnitureDef,
+  nicknameKey,
+  normalizeNickname,
+  removeFromInventory,
+  validateNickname,
+  type HomeError,
+  type HomePerm,
+  type HomeSummary,
+  type HomeView,
+  type MailInfo,
+} from '@rivecourt/shared';
+import { maskBannedWords } from './profanity';
+import type { HomeRecord, MailRecord, Profile, ProfileStore } from './store';
+
+export type HomeResult<T = object> = ({ ok: true } & T) | { ok: false; error: HomeError };
+const fail = (error: HomeError): { ok: false; error: HomeError } => ({ ok: false, error });
+
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+
+/** Texte d'une lettre : espaces nettoyés, longueur limitée, mots interdits masqués. */
+function cleanMail(raw: string): string {
+  const text = raw
+    .replace(CONTROL_CHARS, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAIL_MAX_LENGTH);
+  return maskBannedWords(text);
+}
+
+/**
+ * Maisons des joueurs : parcelles, meubles, accès, courrier. Aucune connexion réseau ici : le Hub reçoit les ordres,
+ * appelle ces méthodes (qui modifient le profil et la maison) et diffuse le résultat.
+ */
+export class Housing {
+  private homes = new Map<number, HomeRecord>();
+
+  constructor(
+    private store: ProfileStore,
+    private now: () => number,
+  ) {
+    for (const h of store.homes()) this.homes.set(h.plot, h);
+  }
+
+  get(plot: number): HomeRecord | undefined {
+    return this.homes.get(plot);
+  }
+
+  byOwner(ownerHash: string): HomeRecord | undefined {
+    for (const h of this.homes.values()) if (h.ownerHash === ownerHash) return h;
+    return undefined;
+  }
+
+  summaries(): HomeSummary[] {
+    return [...this.homes.values()]
+      .map((h) => ({ plot: h.plot, owner: h.owner }))
+      .sort((a, b) => a.plot - b.plot);
+  }
+
+  /** Vue d'une maison pour `viewerHash` : le propriétaire voit aussi la liste des pseudos admis. */
+  view(home: HomeRecord, viewerHash: string): HomeView {
+    const mine = home.ownerHash === viewerHash;
+    return {
+      plot: home.plot,
+      owner: home.owner,
+      perm: home.perm,
+      furniture: home.furniture.map((f) => ({ ...f })),
+      mine,
+      ...(mine ? { allowed: [...home.allowed] } : {}),
+    };
+  }
+
+  /** Le propriétaire change de pseudo : l'écriteau suit. Renvoie vrai si quelque chose a changé. */
+  rename(ownerHash: string, name: string): boolean {
+    const h = this.byOwner(ownerHash);
+    if (!h || h.owner === name) return false;
+    h.owner = name;
+    this.store.saveHome(h);
+    return true;
+  }
+
+  /** Accès : le propriétaire entre toujours ; sinon selon le réglage (ouvert, liste de pseudos, fermé). */
+  canVisit(home: HomeRecord, visitorHash: string, visitorName: string): boolean {
+    if (home.ownerHash === visitorHash || home.perm === 'open') return true;
+    if (home.perm === 'closed') return false;
+    const key = nicknameKey(visitorName);
+    return home.allowed.some((n) => nicknameKey(n) === key);
+  }
+
+  visit(plot: number, visitorHash: string, visitorName: string): HomeResult<{ home: HomeRecord }> {
+    const home = this.homes.get(plot);
+    if (!home) return fail('unknown');
+    if (!this.canVisit(home, visitorHash, visitorName)) return fail('locked');
+    return { ok: true, home };
+  }
+
+  // ---------- emménager / partir ----------
+
+  claim(p: Profile, plot: number): HomeResult<{ home: HomeRecord }> {
+    if (!Number.isInteger(plot) || plot < 0 || plot >= PLOT_COUNT) return fail('unknown');
+    if (this.byOwner(p.tokenHash)) return fail('has-home');
+    if (this.homes.has(plot)) return fail('taken');
+    // le kit de meubles doit tenir dans les poches : tout ou rien
+    let inventory = p.inventory;
+    for (const s of STARTER_FURNITURE) {
+      const next = addToInventory(inventory, s.id, s.qty);
+      if (!next) return fail('full');
+      inventory = next;
+    }
+    p.inventory = inventory;
+    const home: HomeRecord = {
+      plot,
+      ownerHash: p.tokenHash,
+      owner: p.name,
+      perm: 'open',
+      allowed: [],
+      furniture: [],
+      nextUid: 1,
+      claimedAt: this.now(),
+    };
+    this.homes.set(plot, home);
+    this.store.saveHome(home);
+    this.store.addMail({
+      toHash: p.tokenHash,
+      from: 'Le maire',
+      text: 'Bienvenue chez vous ! Voici quelques meubles pour commencer. Posez-les avec le mode décoration (touche F), et fabriquez-en d’autres à l’établi avec vos trouvailles.',
+      at: this.now(),
+    });
+    return { ok: true, home };
+  }
+
+  /** Quitte la maison : tous les meubles reviennent dans les poches (il faut la place nécessaire). */
+  release(p: Profile): HomeResult<{ home: HomeRecord }> {
+    const home = this.byOwner(p.tokenHash);
+    if (!home) return fail('no-home');
+    let inventory = p.inventory;
+    for (const f of home.furniture) {
+      const next = addToInventory(inventory, f.id, 1);
+      if (!next) return fail('full');
+      inventory = next;
+    }
+    p.inventory = inventory;
+    this.homes.delete(home.plot);
+    this.store.deleteHome(home.plot);
+    return { ok: true, home };
+  }
+
+  // ---------- décoration ----------
+
+  place(
+    p: Profile,
+    itemId: string,
+    x: number,
+    z: number,
+    rot: number,
+  ): HomeResult<{ home: HomeRecord }> {
+    const home = this.byOwner(p.tokenHash);
+    if (!home) return fail('no-home');
+    if (!furnitureDef(itemId)) return fail('unknown');
+    if (home.furniture.length >= MAX_FURNITURE) return fail('limit');
+    const err = checkPlacement(home.furniture, itemId, x, z, rot);
+    if (err) return fail(err);
+    const inventory = removeFromInventory(p.inventory, itemId, 1);
+    if (!inventory) return fail('missing');
+    p.inventory = inventory;
+    home.furniture.push({ uid: home.nextUid++, id: itemId, x, z, rot });
+    this.store.saveHome(home);
+    return { ok: true, home };
+  }
+
+  pickup(p: Profile, uid: number): HomeResult<{ home: HomeRecord }> {
+    const home = this.byOwner(p.tokenHash);
+    if (!home) return fail('no-home');
+    const piece = home.furniture.find((f) => f.uid === uid);
+    if (!piece) return fail('unknown');
+    const inventory = addToInventory(p.inventory, piece.id, 1);
+    if (!inventory) return fail('full');
+    p.inventory = inventory;
+    home.furniture = home.furniture.filter((f) => f.uid !== uid);
+    this.store.saveHome(home);
+    return { ok: true, home };
+  }
+
+  settings(p: Profile, perm: HomePerm, allowed: string[]): HomeResult<{ home: HomeRecord }> {
+    const home = this.byOwner(p.tokenHash);
+    if (!home) return fail('no-home');
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const raw of allowed) {
+      const name = normalizeNickname(raw);
+      const key = nicknameKey(name);
+      if (validateNickname(name) !== null || seen.has(key) || key === nicknameKey(home.owner))
+        continue;
+      seen.add(key);
+      names.push(name);
+      if (names.length >= MAX_ALLOWED) break;
+    }
+    home.perm = perm;
+    home.allowed = names;
+    this.store.saveHome(home);
+    return { ok: true, home };
+  }
+
+  /** Établi : transforme des trouvailles en meuble (il faut avoir une maison). */
+  craft(p: Profile, recipeId: string): HomeResult<{ item: string }> {
+    if (!this.byOwner(p.tokenHash)) return fail('no-home');
+    const recipe = CRAFTS.find((r) => r.id === recipeId);
+    if (!recipe) return fail('unknown');
+    let inventory = p.inventory;
+    for (const [id, qty] of Object.entries(recipe.needs)) {
+      const next = removeFromInventory(inventory, id, qty);
+      if (!next) return fail('missing');
+      inventory = next;
+    }
+    const withItem = addToInventory(inventory, recipe.furniture, 1);
+    if (!withItem) return fail('full');
+    p.inventory = withItem;
+    return { ok: true, item: recipe.furniture };
+  }
+
+  // ---------- courrier ----------
+
+  mailbox(ownerHash: string): MailInfo[] {
+    return this.store.mailFor(ownerHash).map((m) => ({
+      id: m.id,
+      from: m.from,
+      text: m.text,
+      at: m.at,
+      ...(m.item ? { item: m.item } : {}),
+    }));
+  }
+
+  /** Dépose une lettre (et un objet, une unité) dans la boîte d'une maison habitée. */
+  sendMail(
+    sender: Profile,
+    plot: number,
+    rawText: string,
+    itemId?: string,
+  ): HomeResult<{ toHash: string }> {
+    const home = this.homes.get(plot);
+    if (!home) return fail('unknown');
+    const text = cleanMail(rawText);
+    if (!text && !itemId) return fail('invalid');
+    if (this.store.mailFor(home.ownerHash).length >= MAILBOX_CAPACITY) return fail('limit');
+    if (itemId) {
+      const def = ITEMS[itemId];
+      if (!def || def.durability || def.category === 'tool') return fail('invalid');
+      const inventory = removeFromInventory(sender.inventory, itemId, 1);
+      if (!inventory) return fail('missing');
+      sender.inventory = inventory;
+    }
+    this.store.addMail({
+      toHash: home.ownerHash,
+      from: sender.name,
+      text,
+      ...(itemId ? { item: itemId } : {}),
+      at: this.now(),
+    });
+    return { ok: true, toHash: home.ownerHash };
+  }
+
+  /** Ramasse l'objet joint à une lettre (la lettre disparaît) ; sans pièce jointe, supprime simplement la lettre. */
+  takeMail(p: Profile, id: number): HomeResult<{ item?: string }> {
+    const mail = this.store.mailFor(p.tokenHash).find((m) => m.id === id);
+    if (!mail) return fail('unknown');
+    if (mail.item) {
+      const inventory = addToInventory(p.inventory, mail.item, 1);
+      if (!inventory) return fail('full');
+      p.inventory = inventory;
+    }
+    this.store.deleteMail(id, p.tokenHash);
+    return { ok: true, ...(mail.item ? { item: mail.item } : {}) };
+  }
+
+  deleteMail(p: Profile, id: number): HomeResult {
+    return this.store.deleteMail(id, p.tokenHash) ? { ok: true } : fail('unknown');
+  }
+}
+
+export type { MailRecord };

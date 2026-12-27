@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { ItemStack } from '@rivecourt/shared';
+import type { HomePerm, ItemStack, PlacedFurniture } from '@rivecourt/shared';
 
 /** Profil d'un joueur : tout ce qui est conservé d'une visite à l'autre. */
 export interface Profile {
@@ -27,6 +27,29 @@ export interface Profile {
   lastSeen: number;
 }
 
+/** Maison d'un joueur (une parcelle). */
+export interface HomeRecord {
+  plot: number;
+  ownerHash: string;
+  owner: string;
+  perm: HomePerm;
+  /** pseudos admis quand l'accès est réservé */
+  allowed: string[];
+  furniture: PlacedFurniture[];
+  nextUid: number;
+  claimedAt: number;
+}
+
+/** Lettre dans une boîte aux lettres. */
+export interface MailRecord {
+  id: number;
+  toHash: string;
+  from: string;
+  text: string;
+  item?: string;
+  at: number;
+}
+
 export interface ProfileStore {
   findByToken(tokenHash: string): Profile | undefined;
   /** vrai si le pseudo (normalisé) appartient à un autre profil que `exceptHash` */
@@ -38,6 +61,15 @@ export interface ProfileStore {
   museum(): { item: string; donor: string }[];
   /** garnit une vitrine ; renvoie `false` si elle l'est déjà */
   addExhibit(item: string, donor: string, at: number): boolean;
+  /** maisons habitées */
+  homes(): HomeRecord[];
+  /** crée ou met à jour une maison */
+  saveHome(home: HomeRecord): void;
+  deleteHome(plot: number): void;
+  mailFor(toHash: string): MailRecord[];
+  addMail(mail: Omit<MailRecord, 'id'>): MailRecord;
+  /** supprime la lettre si elle est bien à ce destinataire ; renvoie la lettre supprimée */
+  deleteMail(id: number, toHash: string): MailRecord | undefined;
   close(): void;
 }
 
@@ -94,6 +126,37 @@ export class MemoryStore implements ProfileStore {
 
   save(profile: Profile) {
     if (this.byHash.has(profile.tokenHash)) this.byHash.set(profile.tokenHash, clone(profile));
+  }
+
+  private homeMap = new Map<number, HomeRecord>();
+  private mails: MailRecord[] = [];
+  private nextMail = 1;
+
+  homes() {
+    return [...this.homeMap.values()].map((h) => structuredClone(h));
+  }
+
+  saveHome(home: HomeRecord) {
+    this.homeMap.set(home.plot, structuredClone(home));
+  }
+
+  deleteHome(plot: number) {
+    this.homeMap.delete(plot);
+  }
+
+  mailFor(toHash: string) {
+    return this.mails.filter((m) => m.toHash === toHash).map((m) => ({ ...m }));
+  }
+
+  addMail(mail: Omit<MailRecord, 'id'>) {
+    const rec = { ...mail, id: this.nextMail++ };
+    this.mails.push(rec);
+    return { ...rec };
+  }
+
+  deleteMail(id: number, toHash: string) {
+    const i = this.mails.findIndex((m) => m.id === id && m.toHash === toHash);
+    return i < 0 ? undefined : this.mails.splice(i, 1)[0];
   }
 
   private exhibits = new Map<string, string>();
@@ -165,6 +228,24 @@ export class SqliteStore implements ProfileStore {
         x REAL, y REAL, z REAL, yaw REAL,
         created_at INTEGER NOT NULL,
         last_seen  INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS homes (
+        plot INTEGER PRIMARY KEY,
+        owner_hash TEXT NOT NULL UNIQUE,
+        owner TEXT NOT NULL,
+        perm TEXT NOT NULL,
+        allowed TEXT NOT NULL DEFAULT '[]',
+        furniture TEXT NOT NULL DEFAULT '[]',
+        next_uid INTEGER NOT NULL DEFAULT 1,
+        claimed_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS mail (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        to_hash TEXT NOT NULL,
+        from_name TEXT NOT NULL,
+        text TEXT NOT NULL,
+        item TEXT,
+        at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS museum (
         item TEXT PRIMARY KEY,
@@ -272,6 +353,89 @@ export class SqliteStore implements ProfileStore {
         p.lastSeen,
         p.tokenHash,
       );
+  }
+
+  homes() {
+    const rows = this.db.prepare('SELECT * FROM homes ORDER BY plot').all() as unknown as {
+      plot: number;
+      owner_hash: string;
+      owner: string;
+      perm: HomePerm;
+      allowed: string;
+      furniture: string;
+      next_uid: number;
+      claimed_at: number;
+    }[];
+    return rows.map((r): HomeRecord => ({
+      plot: r.plot,
+      ownerHash: r.owner_hash,
+      owner: r.owner,
+      perm: r.perm,
+      allowed: parse<string[]>(r.allowed, []),
+      furniture: parse<PlacedFurniture[]>(r.furniture, []),
+      nextUid: r.next_uid,
+      claimedAt: r.claimed_at,
+    }));
+  }
+
+  saveHome(h: HomeRecord) {
+    this.db
+      .prepare(
+        `INSERT INTO homes (plot, owner_hash, owner, perm, allowed, furniture, next_uid, claimed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(plot) DO UPDATE SET owner_hash = excluded.owner_hash, owner = excluded.owner, perm = excluded.perm,
+           allowed = excluded.allowed, furniture = excluded.furniture, next_uid = excluded.next_uid`,
+      )
+      .run(
+        h.plot,
+        h.ownerHash,
+        h.owner,
+        h.perm,
+        JSON.stringify(h.allowed),
+        JSON.stringify(h.furniture),
+        h.nextUid,
+        h.claimedAt,
+      );
+  }
+
+  deleteHome(plot: number) {
+    this.db.prepare('DELETE FROM homes WHERE plot = ?').run(plot);
+  }
+
+  mailFor(toHash: string) {
+    const rows = this.db
+      .prepare(
+        'SELECT id, to_hash, from_name, text, item, at FROM mail WHERE to_hash = ? ORDER BY id',
+      )
+      .all(toHash) as unknown as {
+      id: number;
+      to_hash: string;
+      from_name: string;
+      text: string;
+      item: string | null;
+      at: number;
+    }[];
+    return rows.map((r): MailRecord => ({
+      id: r.id,
+      toHash: r.to_hash,
+      from: r.from_name,
+      text: r.text,
+      ...(r.item ? { item: r.item } : {}),
+      at: r.at,
+    }));
+  }
+
+  addMail(mail: Omit<MailRecord, 'id'>) {
+    const r = this.db
+      .prepare('INSERT INTO mail (to_hash, from_name, text, item, at) VALUES (?, ?, ?, ?, ?)')
+      .run(mail.toHash, mail.from, mail.text, mail.item ?? null, mail.at);
+    return { ...mail, id: Number(r.lastInsertRowid) };
+  }
+
+  deleteMail(id: number, toHash: string) {
+    const found = this.mailFor(toHash).find((m) => m.id === id);
+    if (!found) return undefined;
+    this.db.prepare('DELETE FROM mail WHERE id = ? AND to_hash = ?').run(id, toHash);
+    return found;
   }
 
   museum() {

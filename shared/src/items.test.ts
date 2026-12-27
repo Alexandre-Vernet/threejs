@@ -138,8 +138,8 @@ describe('marché', () => {
 });
 
 describe('boutiques à plusieurs articles', () => {
-  it('la quincaillerie vend la canne, le filet et la pelle', () => {
-    assert.deepEqual(shopOffers('hardware'), ['rod', 'net', 'shovel']);
+  it('la quincaillerie vend la canne, le filet, la pelle et un lampadaire', () => {
+    assert.deepEqual(shopOffers('hardware'), ['rod', 'net', 'shovel', 'lamp']);
     assert.equal(shopGood('hardware')?.item.id, 'rod');
     assert.deepEqual(
       [

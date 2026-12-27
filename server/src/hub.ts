@@ -21,14 +21,23 @@ import {
   type PlayerState,
   type RejectReason,
   type ServerMessage,
+  type HomeError,
   type WalletMessage,
 } from '@rivecourt/shared';
 import * as activities from './activities';
 import { WorldClock } from './clock';
 import * as economy from './economy';
+import { Housing, type HomeResult } from './housing';
 import { containsBannedWord, maskBannedWords } from './profanity';
 import { TokenBucket } from './ratelimit';
-import { MemoryStore, hashToken, newProfile, type Profile, type ProfileStore } from './store';
+import {
+  MemoryStore,
+  hashToken,
+  newProfile,
+  type HomeRecord,
+  type Profile,
+  type ProfileStore,
+} from './store';
 
 /** Une connexion, vue du Hub (le transport WebSocket l'implémente ; les tests utilisent une fausse connexion). */
 export interface Connection {
@@ -82,6 +91,10 @@ interface Session {
   chatBucket: TokenBucket;
   /** cueillettes : rafale limitée pour qu'un client ne puisse pas inonder le serveur */
   gatherBucket: TokenBucket;
+  /** courrier : une lettre toutes les 30 s (2 en rafale) */
+  mailBucket: TokenBucket;
+  /** maison dans laquelle le joueur se trouve (il en est le visiteur ou le propriétaire) */
+  viewing?: number;
   fishing?: activities.FishState;
   lastChat: { text: string; at: number } | null;
   mutedUntil: number;
@@ -120,6 +133,7 @@ export class Hub {
   private spots: activities.Spots;
   /** vitrines du musée : objet → pseudo du donateur (communes à tous les joueurs) */
   private exhibits = new Map<string, string>();
+  private housing: Housing;
   /** créations de profils récentes par adresse IP (anti-abus) */
   private creations = new Map<string, number[]>();
 
@@ -135,6 +149,7 @@ export class Hub {
     this.starterKit = opts.starterKit ?? [{ id: 'rod', qty: 1, dur: ROD_DURABILITY }];
     this.spots = new activities.Spots(this.now);
     for (const e of this.store.museum()) this.exhibits.set(e.item, e.donor);
+    this.housing = new Housing(this.store, this.now);
   }
 
   get online(): number {
@@ -160,6 +175,7 @@ export class Hub {
       moveBucket: new TokenBucket(30, 20, this.now),
       chatBucket: new TokenBucket(3, 1 / 1.5, this.now),
       gatherBucket: new TokenBucket(4, 1.5, this.now),
+      mailBucket: new TokenBucket(2, 1 / 30, this.now),
       lastChat: null,
       mutedUntil: 0,
     };
@@ -221,6 +237,48 @@ export class Hub {
       }
       case 'donate':
         return this.onDonate(s, msg.item, msg.rid);
+      case 'claim':
+        return this.onClaim(s, msg.plot);
+      case 'release':
+        return this.onRelease(s);
+      case 'visit':
+        return this.onVisit(s, msg.plot);
+      case 'leaveHome':
+        s.viewing = undefined;
+        return;
+      case 'place':
+        return this.homeEdit(
+          s,
+          'place',
+          this.housing.place(s.profile!, msg.item, msg.x, msg.z, msg.rot),
+        );
+      case 'pickup':
+        return this.homeEdit(s, 'pickup', this.housing.pickup(s.profile!, msg.uid));
+      case 'settings':
+        return this.homeEdit(
+          s,
+          'settings',
+          this.housing.settings(s.profile!, msg.perm, msg.allowed),
+          false,
+        );
+      case 'craft': {
+        const r = this.housing.craft(s.profile!, msg.recipe);
+        if (!r.ok) return this.homeResult(s, 'craft', r, undefined, msg.rid);
+        return this.wallet(s, { ok: true, item: r.item }, msg.rid);
+      }
+      case 'mail':
+        return this.onMail(s, msg.plot, msg.text, msg.item);
+      case 'mailTake': {
+        const r = this.housing.takeMail(s.profile!, msg.id);
+        if (!r.ok) return this.homeResult(s, 'mailTake', r);
+        this.pushMailbox(s.profile!.tokenHash);
+        return this.wallet(s, r.item ? { ok: true, item: r.item } : { ok: true });
+      }
+      case 'mailDelete': {
+        const r = this.housing.deleteMail(s.profile!, msg.id);
+        if (!r.ok) return this.homeResult(s, 'mailDelete', r);
+        return this.pushMailbox(s.profile!.tokenHash);
+      }
       case 'fish':
         return this.onFish(s, msg.op);
       case 'chat':
@@ -289,6 +347,7 @@ export class Hub {
       }
       // même pseudo à l'accent ou à la majuscule près : on prend la graphie demandée
       existing.name = name;
+      if (this.housing.rename(hash, name)) this.broadcastHomes();
       existing.avatar = avatar;
       existing.lastSeen = now;
       this.store.save(existing);
@@ -330,6 +389,9 @@ export class Hub {
       collection: s.profile!.collection,
       questsDone: s.profile!.questsDone,
       museum: this.exhibitList(),
+      homes: this.housing.summaries(),
+      myHome: this.housing.byOwner(s.profile!.tokenHash)?.plot ?? null,
+      mailbox: this.housing.mailbox(s.profile!.tokenHash),
     });
     this.broadcast({ t: 'join', player: info }, s);
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
@@ -450,6 +512,99 @@ export class Hub {
     }
     if (!result.ok) msg.error = result.error;
     s.conn.send(msg);
+  }
+
+  // ---------- maisons ----------
+
+  private homeResult(
+    s: Session,
+    op: string,
+    r: { ok: boolean; error?: HomeError },
+    plot?: number,
+    rid?: number,
+  ) {
+    s.conn.send({
+      t: 'homeResult',
+      op,
+      ok: r.ok,
+      ...(r.ok ? {} : { error: r.error }),
+      ...(plot !== undefined ? { plot } : {}),
+      ...(rid !== undefined ? { rid } : {}),
+    });
+  }
+
+  /** Renvoie les poches à jour (sans annonce) après une opération qui les a modifiées. */
+  private sendInventory(s: Session) {
+    this.wallet(s, { ok: true });
+  }
+
+  private broadcastHomes() {
+    this.broadcast({ t: 'homes', homes: this.housing.summaries() });
+  }
+
+  /** Envoie le contenu d'une maison à son propriétaire et à ceux qui s'y trouvent. */
+  private pushHome(home: HomeRecord) {
+    for (const t of this.players.values()) {
+      const mine = t.profile?.tokenHash === home.ownerHash;
+      if (mine || t.viewing === home.plot)
+        t.conn.send({ t: 'home', view: this.housing.view(home, t.profile!.tokenHash) });
+    }
+  }
+
+  private pushMailbox(ownerHash: string) {
+    const mails = this.housing.mailbox(ownerHash);
+    for (const t of this.players.values())
+      if (t.profile?.tokenHash === ownerHash) t.conn.send({ t: 'mailbox', mails });
+  }
+
+  private onClaim(s: Session, plot: number) {
+    const r = this.housing.claim(s.profile!, plot);
+    if (!r.ok) return this.homeResult(s, 'claim', r, plot);
+    this.log(`🏠 ${s.name} emménage dans la maison n°${plot}`);
+    this.sendInventory(s);
+    this.broadcastHomes();
+    this.homeResult(s, 'claim', r, plot);
+    this.pushMailbox(s.profile!.tokenHash);
+    this.pushHome(r.home);
+  }
+
+  private onRelease(s: Session) {
+    const r = this.housing.release(s.profile!);
+    if (!r.ok) return this.homeResult(s, 'release', r);
+    this.sendInventory(s);
+    this.broadcastHomes();
+    this.homeResult(s, 'release', r, r.home.plot);
+    // ceux qui visitaient sont reconduits dehors
+    for (const t of this.players.values()) {
+      if (t.viewing !== r.home.plot) continue;
+      t.viewing = undefined;
+      this.homeResult(t, 'evicted', { ok: false, error: 'unknown' }, r.home.plot);
+    }
+  }
+
+  private onVisit(s: Session, plot: number) {
+    const r = this.housing.visit(plot, s.profile!.tokenHash, s.name);
+    if (!r.ok) return this.homeResult(s, 'visit', r, plot);
+    s.viewing = plot;
+    s.conn.send({ t: 'home', view: this.housing.view(r.home, s.profile!.tokenHash) });
+  }
+
+  /** Suite d'une pose, d'un rangement ou d'un réglage : poches (si besoin) et maison mises à jour pour tous les présents. */
+  private homeEdit(s: Session, op: string, r: HomeResult<{ home: HomeRecord }>, inventory = true) {
+    if (!r.ok) return this.homeResult(s, op, r);
+    if (inventory) this.sendInventory(s);
+    this.pushHome(r.home);
+    this.homeResult(s, op, r, r.home.plot);
+  }
+
+  private onMail(s: Session, plot: number, text: string, item?: string) {
+    if (!s.mailBucket.take())
+      return this.homeResult(s, 'mail', { ok: false, error: 'cooldown' }, plot);
+    const r = this.housing.sendMail(s.profile!, plot, text, item);
+    if (!r.ok) return this.homeResult(s, 'mail', r, plot);
+    if (item) this.sendInventory(s);
+    this.pushMailbox(r.toHash);
+    this.homeResult(s, 'mail', r, plot);
   }
 
   private exhibitList() {

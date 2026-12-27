@@ -1,4 +1,5 @@
 import { INVENTORY_SLOTS, STACK_MAX } from './constants';
+import { FURNITURE } from './housing';
 
 /** Familles d'objets : les commerces n'achètent que certaines familles, et le cours du marché varie par famille. */
 export type ItemCategory =
@@ -11,6 +12,7 @@ export type ItemCategory =
   | 'insect'
   | 'fossil'
   | 'farm'
+  | 'furniture'
   | 'tool'
   | 'junk';
 
@@ -186,6 +188,7 @@ const EXTRA_ITEMS: ItemDef[] = [
 export const ITEMS: Readonly<Record<string, ItemDef>> = Object.fromEntries(
   [
     ...EXTRA_ITEMS,
+    ...FURNITURE,
     // outils
     def({
       id: 'rod',
@@ -332,6 +335,7 @@ export const SHOP_GOODS: Readonly<Record<string, string>> = {
   chocolate: 'chocolat',
   icecream: 'glace',
   hardware: 'rod',
+  antiques: 'chair',
   fish: 'truite',
   sushi: 'makis',
   crepes: 'crepe',
@@ -358,7 +362,9 @@ export function itemDef(id: string): ItemDef | undefined {
 /** Article vendu par un commerce, avec son prix. */
 /** Articles supplémentaires vendus par un commerce (la quincaillerie propose plusieurs outils). */
 export const SHOP_EXTRA: Readonly<Record<string, readonly string[]>> = {
-  hardware: ['net', 'shovel'],
+  hardware: ['net', 'shovel', 'lamp'],
+  florist: ['plant'],
+  antiques: ['table', 'sofa', 'bed', 'shelf', 'wardrobe', 'tv', 'rug'],
 };
 
 /** Identifiants de tous les articles vendus par un commerce (le premier est celui du comptoir). */
