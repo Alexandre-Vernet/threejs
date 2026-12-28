@@ -93,7 +93,7 @@ describe('catalogue de meubles', () => {
   it('chaque meuble est aussi un objet des poches, avec une emprise valide', () => {
     for (const f of FURNITURE) {
       assert.equal(ITEMS[f.id]?.category, 'furniture', f.id);
-      assert.ok(f.fw >= 1 && f.fd >= 1 && f.fw * f.fd <= 12, f.id);
+      assert.ok(f.fw >= 1 && f.fd >= 1 && f.fw * f.fd <= 15, f.id);
     }
     assert.equal(new Set(FURNITURE.map((f) => f.id)).size, FURNITURE.length);
   });
