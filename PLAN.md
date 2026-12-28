@@ -201,6 +201,15 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 
 **Sortie :** le lien public peut être partagé sans surveillance constante.
 
+### Phase 7 — Qualité, mobile et quartier résidentiel
+- [x] **Parité mobile** : boutons 🎒 poches et 👥 joueurs (code de récupération), menu ☰ selon le contexte (émotes, amis, « Décorer ma maison », « Tourner le meuble », « Terminer la décoration », « Mes passagers ») ; en décoration, le bouton ❄️ devient 🛋️ « Poser » (on vise le centre de l'écran) ; « Admin +20 » masqué en ligne
+- [x] **Tests dans le navigateur** dans le dépôt (`e2e/`, `npm run e2e`) : village, maisons, vie sociale, carte, téléphone émulé, quartier ; garde-fou de 1500 dessins par image
+- [x] **Outillage** : ESLint étendu au client et aux tests, compteur de performance avec `?debug`, nginx avec compression gzip et cache long des fichiers hachés, Angular 20.3
+- [x] **Déménager** en une fois (« Déménager ici ») : l'ancien logement est libéré, les meubles reviennent dans les poches, les visiteurs sont reconduits, le kit de bienvenue n'est offert qu'une fois par profil
+- [x] **Quartier des Tilleuls** (sud-ouest, entrée par l'avenue sud) : 22 logements gratuits de cinq types, chacun avec sa taille de pièce et son plafond de meubles (appartement 12 × 9 m / 32, maison 14 × 10 / 40, loft 18 × 11 / 50, villa 22 × 14 / 70, château 30 × 20 / 120). Deux résidences, les lofts des Ateliers, quatre villas avec piscine, six maisons, le château avec cour d'honneur, fontaine et parterres ; arbres alignés, lampadaires, gardienne qui explique le quartier. Parcelles 32 à 53 (protocole 6)
+
+**Sortie :** tout se fait au doigt comme au clavier, et chacun trouve le logement qui lui plaît, du studio au château.
+
 ## 6. Risques
 
 | Risque | Mitigation |

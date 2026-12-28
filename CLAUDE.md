@@ -63,6 +63,10 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   (`encodeSnap` / `decodeSnap`).
 - **Persistance** : profils et état dans SQLite (`DB_PATH`), état global en clé-valeur (`getState` / `setState`).
   Toute donnée qui doit survivre à un redémarrage y passe.
+- **Logements** : types (taille de pièce, plafond de meubles) et parcelles dans `shared/src/housing.ts`
+  (`HOME_KINDS`, `DISTRICT_PLOTS`, `homeKind(plot)`). Parcelles 0-31 : maisons du village (`buildings.ts`) ; 32-53 :
+  quartier des Tilleuls (`world/residential.ts`, portes créées dans l'ordre de `DISTRICT_PLOTS`). On n'ajoute des
+  parcelles qu'à la fin ; gratuites, une par joueur, déménagement via `{ t: 'claim', plot, move: true }`.
 - **Client** : un module du village s'enregistre via le contexte (`ctx.interactables`, `ctx.updaters`,
   `ctx.minimapSources`, `ctx.minimapStatics`, `ctx.game.emit/on`). Interface via `hud.toast` / `banner` / `say`.
   Les styles des éléments créés en code vont dans `client/src/styles.scss` (global), pas dans `app.scss`.

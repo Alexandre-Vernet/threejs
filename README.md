@@ -13,15 +13,19 @@ Le dépôt est un monorepo npm (workspaces) :
 | `shared/` | types et constantes partagés entre le client et le serveur |
 
 ```bash
-npm install        # installe les trois workspaces
-npm start          # client : http://localhost:4200
-npm run server     # serveur : http://localhost:3001/health (le client le joint via le proxy de `ng serve`)
-npm test           # tests du client (Karma / Jasmine)
-npm run test:server  # tests du serveur et de shared (node:test)
-npm run lint       # ESLint (server + shared)
-npm run typecheck  # vérification des types des trois workspaces
-npm run build      # build de production dans client/dist/rivecourt/browser
+npm install          # installe les trois workspaces
+npm start            # client : http://localhost:4200
+npm run server       # serveur : http://localhost:3001/health (le client le joint via le proxy de `ng serve`)
+npm run test:server  # tests du serveur et de shared (node:test) : la suite de référence
+npm run e2e          # tests dans un vrai navigateur, PC et téléphone émulé (client lancé ; voir e2e/README.md)
+npm run lint         # ESLint (shared, server, client, e2e)
+npm run format:check # Prettier (shared, server, e2e)
+npm run typecheck    # vérification des types des trois workspaces
+npm run build        # build de production dans client/dist/rivecourt/browser
 ```
+
+`npm test` lance les tests Karma du client, qui attendent un navigateur interactif : préférez `npm run test:server`
+et `npm run e2e`. Les consignes de travail (tests, plateformes, performance) sont dans [CLAUDE.md](CLAUDE.md).
 
 ## Jouer en ligne
 
@@ -35,8 +39,23 @@ En ligne, le temps et la météo sont communs à tous (les touches `T` `Y` `R` s
 | `K` | affaires : poches, collection des espèces découvertes, cours du jour |
 | `L` | liste d'amis : demandes, présence, **rejoindre un ami** (🚶), proposer un échange (🔄) |
 | `G` | émotes : saluer, approuver, refuser, se réjouir, envoyer un cœur (puis `1` à `5`, ou un clic) |
-| `F` | mode décoration (dans sa propre maison) : clic pour poser un meuble, `R` pour le tourner |
+| `F` | mode décoration (dans son propre logement) : clic pour poser un meuble, `R` pour le tourner |
 | `X` | au volant avec des passagers : les faire descendre |
+
+Sur téléphone, les mêmes actions passent par les boutons 💬 (chat), 🎒 (poches), 👥 (joueurs) et le menu ☰ (voir
+« Sur téléphone et tablette »).
+
+### Argent et poches
+
+* **Pièces (🪙)** : le compteur en haut à gauche. On en gagne en rendant service (récompenses de quêtes), en vendant
+  ses trouvailles, aux fêtes, aux courses, en donnant au musée, et en ramassant les **pièces dorées** cachées dans le
+  village (37, une pièce chacune, une seule fois par profil). On les dépense dans les boutiques (meubles, outils), en
+  dons aux projets du village, ou en les offrant lors d'un échange. Le solde n'est jamais négatif : le serveur vérifie
+  chaque achat et plafonne les gains par source et par heure.
+* **Poches** (`K`, ou 🎒 sur téléphone) : 20 emplacements, jusqu'à 99 objets identiques par emplacement. Les outils
+  (canne à pêche, filet, pelle) s'usent : leur nombre d'utilisations restantes est affiché. Les onglets « Collection »
+  (espèces découvertes) et « Cours du jour » (prix de revente du jour) sont au même endroit.
+* Tout est conservé dans le profil, côté serveur (voir plus bas).
 
 ### Activités
 
@@ -66,18 +85,49 @@ En ligne, le village a une vraie boucle de jeu. Le serveur décide de tout (dél
 * **Football** : le ballon du terrain du parc est le même pour tous les joueurs (le serveur le simule). On frappe en marchant dessus, avec `E`, ou même en voiture. Les buts sont comptés (🔵 Bleus contre 🔴 Rouges) et un match se joue en 5 buts.
 * **Course entre joueurs** : à la tour de contrôle du circuit, `E` ouvre les inscriptions (30 s, de 2 à 8 pilotes). Chacun est placé sur la grille dans sa voiture, puis les feux s'allument et la course se joue en 3 tours. Une balise lumineuse montre le prochain point de contrôle, et le classement s'affiche en direct. Le podium gagne 12, 8 et 4 🪙. La course solo contre l'IA reste disponible quand aucune course entre joueurs n'est en cours.
 
-### Votre maison
+### Votre logement
 
-* **Emménager** : devant chaque maison libre, une pancarte « À LOUER » : `E` pour emménager (gratuit, une seule maison par joueur). Vous recevez un kit de meubles et une lettre du maire.
-* **Décorer** (`F` dans sa maison) : choisissez un meuble dans la liste, visez le sol et cliquez pour le poser (vert = possible, rouge = impossible), `R` pour le tourner, « Ranger un meuble » pour le reprendre. 14 meubles : chez l'antiquaire (chaise, table, canapé, lit, bibliothèque, armoire, télévision, tapis), le fleuriste (plante), la quincaillerie (lampadaire). On s'assoit sur les chaises et canapés avec `E`.
+Les logements sont **gratuits** (pas de loyer) et chacun n'en a **qu'un à la fois**. Il y en a 54 : les 32 maisons
+des rues du village et les 22 du **quartier des Tilleuls** (voir plus bas), de cinq types :
+
+| Type | Pièce | Meubles | Où |
+| --- | --- | --- | --- |
+| 🏢 Appartement | 12 × 9 m | 32 | 8, dans deux résidences de l'allée des Tilleuls |
+| 🏠 Maison | 14 × 10 m | 40 | les 32 maisons du village et 6 sur l'avenue du Château |
+| 🏭 Loft | 18 × 11 m | 50 | 3, dans l'ancienne fabrique « Les Ateliers » |
+| 🏡 Villa | 22 × 14 m | 70 | 4, avec piscine et jardin |
+| 🏰 Château | 30 × 20 m | 120 | 1, au bout de l'avenue du Château |
+
+* **Emménager** : devant chaque logement libre, une pancarte verte « À LOUER » : `E` pour emménager. Le premier
+  logement apporte un kit de meubles (lit, table, deux chaises, lampadaire) et une lettre du maire. On peut visiter un
+  logement libre avant de le prendre (`E` sur la porte).
+* **Déménager** : devant un autre logement libre, la pancarte propose « Déménager ici ». Le logement actuel est libéré,
+  ses meubles reviennent dans vos poches (il faut la place), les visiteurs sont reconduits dehors, et le nouveau est à
+  vous en une seule fois. Le kit de bienvenue n'est offert qu'une fois par profil.
+* **Quitter** son logement sans en reprendre : tableau au mur, « Quitter ce logement » (les meubles reviennent aussi
+  dans les poches). On peut ensuite en reprendre un, ou le même.
+  Un logement dont l'habitant ne revient pas pendant 60 jours est libéré (ses meubles lui sont rendus).
+* **Décorer** (`F` dans son logement) : choisissez un meuble dans la liste, visez le sol et cliquez pour le poser (vert = possible, rouge = impossible), `R` pour le tourner, « Ranger un meuble » pour le reprendre. Sur téléphone : ☰ « Décorer ma maison », visez le sol (centre de l'écran) puis 🛋️ « Poser » ; ☰ « Tourner le meuble ». 14 meubles : chez l'antiquaire (chaise, table, canapé, lit, bibliothèque, armoire, télévision, tapis), le fleuriste (plante), la quincaillerie (lampadaire). On s'assoit sur les chaises et canapés avec `E`. La porte reste dégagée et le coin de l'établi est réservé.
 * **Établi** (coin de la pièce) : fabrique un aquarium, une lampe à lucioles, un vase fleuri ou une vitrine à fossiles à partir de vos trouvailles.
-* **Accès** (tableau « MAISON » au mur) : ouverte à tous, ouverte aux amis et à une liste de pseudos, ou fermée. C'est aussi là qu'on quitte sa maison.
-* **Boîte aux lettres** : devant votre maison, elle reçoit les lettres (avec un cadeau en pièce jointe) des autres joueurs, qui peuvent vous écrire depuis celle de votre maison. L'écriteau au-dessus de la porte affiche votre nom.
+* **Accès** (tableau au mur) : ouvert à tous, ouvert aux amis et à une liste de pseudos, ou fermé.
+* **Boîte aux lettres** : devant votre porte, elle reçoit les lettres (avec un cadeau en pièce jointe) des autres joueurs, qui peuvent vous écrire depuis celle de votre logement. L'écriteau au-dessus de la porte affiche « Villa de … », « Château de … », etc.
 
 Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion.
 Le serveur fait foi pour l'argent (les récompenses de quêtes sont versées une seule fois par profil, au montant d'une table du serveur) : les dépenses, achats et récompenses sont vérifiés (solde jamais négatif, pièce dorée ramassable une seule fois, récompenses plafonnées par source et par heure).
 Le serveur filtre les mots interdits, limite le débit du chat, et réduit au silence 10 minutes un joueur signalé par 3 autres.
 Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` (origines WebSocket autorisées, séparées par des virgules), `TRUST_PROXY=1` (derrière nginx), `MAX_PER_IP` (4), `DB_PATH` (fichier SQLite des profils ; sans lui, les profils sont gardés en mémoire seulement), `ADMIN_TOKENS` / `ADMIN_KEY` (modération), `BACKUP_DIR` (sauvegardes). La liste complète, la supervision, les sauvegardes, le plan de reprise et les commandes de modération sont dans [docs/EXPLOITATION.md](docs/EXPLOITATION.md). Test de charge : `npm run load-test -w server` (voir le même guide).
+
+## Se déplacer
+
+* **À pied** : marcher, courir (`Shift`), sauter, s'accroupir ; on entre dans les bâtiments avec `E` sur la porte.
+* **En voiture** : `E` près de sa voiture pour conduire, `Z`/`S` accélérer et freiner (marche arrière), `Q`/`D` tourner,
+  `Espace` frein à main, `Shift` turbo, `H` klaxon, `B` radio, `E` pour descendre. Hors de la route ou de la piste, la
+  voiture ralentit ; les autres voitures et les passants s'écartent ou s'arrêtent.
+* **En vol** (`V`, ☰ « Mode vol » sur téléphone) : pour survoler le village (`Espace` monte, `Ctrl` descend).
+* **Autres** : la montgolfière du camping, le train de la gare (on monte à bord), la voiture d'un autre joueur comme
+  passager, et « rejoindre un ami » depuis la liste d'amis.
+* **Carte** : la minimap en haut à droite (points d'intérêt, quêtes, joueurs) ; `N` ou un toucher dessus l'ouvre en
+  plein écran (molette ou pincement pour zoomer, glisser pour se déplacer, `Échap` pour fermer).
 
 ## Commandes
 
@@ -94,7 +144,17 @@ Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` 
 | `N` / `I` | carte en plein écran (aussi en touchant la minimap ; `Maj+N` masque la minimap) / aide |
 | `M` | son et musique → son seul → silence |
 
-URL utiles : `?offline` (pas de connexion au serveur),  `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure), `?event=thief` (déclenche un événement : `stars`, `balloons`, `thief`, `rainbow`, `fire`, `coins`, `ufo`).
+### Sur téléphone et tablette
+
+Tout se joue aussi au doigt (paysage ou portrait) : joystick à gauche (pousser à fond = courir), glisser ailleurs pour
+regarder, boutons ✋ Action (parler, entrer, conduire, monter en voiture…), sauter, s'accroupir, ❄️ Lancer (🛋️ Poser
+en décoration), et en voiture frein, turbo, klaxon, radio. En ligne : 💬 chat, 🎒 poches, 👥 joueurs (avec le code de
+récupération). Le menu ☰ regroupe le reste et s'adapte au contexte : émotes, amis, journal de quêtes, photo, mode
+vol, temps et météo (hors ligne), carte, son et musique, aide, plein écran, et selon le moment « Décorer ma maison »,
+« Tourner le meuble », « Terminer la décoration », « Mes passagers ». L'aide (`I` ou ☰ « Aide ») existe dans les deux
+versions.
+
+URL utiles : `?offline` (pas de connexion au serveur), `?debug` (compteur d'images par seconde et de dessins en bas de l'écran, `window.__village` pour les tests),  `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure), `?event=thief` (déclenche un événement : `stars`, `balloons`, `thief`, `rainbow`, `fire`, `coins`, `ufo`).
 
 ## Ce qu'il y a dans le village
 
@@ -111,25 +171,29 @@ URL utiles : `?offline` (pas de connexion au serveur),  `?hour=21` (heure), `?we
 * **Camping** : tentes, feu de camp, guitariste, et une **montgolfière** à bord de laquelle on survole le village.
 * **Circuit de course** (au nord-est, accès par l'avenue est) : piste de 440 m avec vibreurs, pneus et portique à 5 feux, tribunes avec spectateurs, six écuries à visiter (monoplaces, mécaniciens), tour de contrôle avec tableau des meilleurs temps. Course de 5 tours contre 5 adversaires IA (compte à rebours, classement, pièces pour le podium) ou contre-la-montre ; les records sont mémorisés dans le navigateur. Hors piste, la voiture ralentit.
 * **Cathédrale** gothique enterrable (vitraux, rosace, bancs, orgue, cierges, cloches), **cinéma** Art déco (séance animée de 40 s, pop-corn), **hôtel** de 7 étages (ascenseur, toit-terrasse avec piscine et bar, chambre pour dormir), **gare** avec train et passage à niveau (les voitures s'arrêtent aux barrières ; on peut monter à bord), **observatoire** (télescope zoomé, planète à anneaux la nuit), **caserne** (sirène, lance à incendie), **grande roue**, et quatre commerces de plus (poste, pizzeria, coiffeur, banque).
+* **Faubourgs** : au bout de chaque avenue, un quartier passé une arche : zone commerciale du Levant (supermarché, station-service, garage, bowling, tennis, salle de sport), quartier des Arts (musée, salle de concert, skatepark, château d'eau), quartier des Écoles (école, médiathèque, stade), quartier du Marché neuf (hôpital, commissariat, commerces de bouche, squares), avec leurs immeubles et leurs boutiques.
+* **Quartier des Tilleuls** (au sud-ouest, par l'allée qui part de l'avenue sud juste après la voie ferrée) : quartier résidentiel de 22 logements à habiter, deux résidences d'appartements, les lofts des Ateliers, quatre villas avec piscine, six maisons sur l'avenue du Château et le château lui-même, avec sa cour d'honneur, sa fontaine et ses parterres à la française. Mme Lefèvre, la gardienne, explique comment emménager.
 * **Intérieurs** : `E` sur la porte d'une boutique (33, ouvertes de 7 h à 22 h), d'une maison (4 intérieurs différents), d'un immeuble, ou d'un bâtiment public (école, hôpital, commissariat, musée, salle de concert, supermarché, médiathèque, bowling, salle de sport). Fondu au noir, éclairage d'ambiance, commerçant au comptoir (c'est là qu'on achète), meubles, fenêtres qui suivent l'heure. Les pièces sont construites à la première visite, loin de la carte (x ≥ 3000).
 * **Quêtes** : les habitants marqués ❗ proposent des missions (livraisons, objets à retrouver, lieux à visiter, voleur à rattraper, incendie à éteindre, planète à observer…). Suivi à droite, journal avec `J`, repères ❗/❓/💬 sur les habitants et points sur la minimap, progression sauvegardée dans le navigateur.
 * **Événements aléatoires** (toutes les 2 à 3 minutes, annoncés par un bandeau) : pluie d'étoiles filantes, lâcher de ballons à crever à la boule de neige, voleur de sacs en fuite, arc-en-ciel et son trésor, départ de feu, pluie de pièces, soucoupe volante.
 * **Télescope** de l'observatoire : on se place derrière l'oculaire (viseur circulaire, champ resserré, aide à la visée vers la planète la nuit) ; `E` ou une touche de déplacement pour quitter.
 * **Lieux visités** : chaque lieu découvert ajoute un badge sous l'horloge ; les points d'intérêt sont sur la minimap.
 * **Votre voiture** (hors ligne : garée sur l'îlot sud-ouest du rond-point ; en ligne : sur le parking public, voir « Vie sociale ») : `E` pour conduire.
-* **Pièces dorées** à trouver (21) ; avec 10 pièces, le maire offre un feu d'artifice.
+* **Pièces dorées** à trouver (37) ; avec 10 pièces, le maire offre un feu d'artifice.
 * Ciel dynamique (soleil, lune, étoiles, nuages), lampadaires, fenêtres des commerces et phares allumés la nuit, pluie, neige, lucioles.
+* **Sons** : ambiance (oiseaux le jour, hulotte la nuit, pluie), bruitages (pas, portes, klaxon, pièces), radio de la voiture et musique d'ambiance ; `M` (☰ « Son et musique » sur téléphone) passe de « son et musique » à « son seul » puis au silence, réglage mémorisé dans le navigateur.
 
 ## Architecture du client (`client/src/app`)
 
 ```
 app.ts / app.html / app.scss   composant Angular : canvas + interface 2D (la boucle de rendu tourne hors zone Angular)
 core/    rng (aléatoire déterministe), assets (cache GLB, instances), input, collisions 2D, audio (WebAudio)
-ui/      hud (DOM), minimap
+ui/      hud (DOM), minimap et grande carte, tactile (touch : joystick, boutons, menu ☰), panneaux en ligne, perf (compteur ?debug)
 world/   village (orchestration + boucle), layout (plan du village), environment (ciel, météo), terrain, buildings,
          traffic, npcs, creatures, player, plaza, park, farm, camp, center, props, streetprops, effects, game, track + circuit + race (circuit, chrono, course),
          cathedral, cinema, hotel, station (train), observatory, firestation, ferris…
-         interiors (+ rooms-shops, rooms-places, furniture : pièces meublées à la demande), quests, events (événements aléatoires)
+         interiors (+ rooms-shops, rooms-places, furniture : pièces meublées à la demande), quests, events (événements aléatoires),
+         district (faubourgs), residential (quartier des Tilleuls), homes (logements des joueurs), multiplayer (mode en ligne)
 ```
 
 Le plan (rond-point, 4 bras, zones) est décrit dans `world/layout.ts` ; chaque module de `world/` construit une partie
