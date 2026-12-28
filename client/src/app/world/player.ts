@@ -8,6 +8,10 @@ import { L } from './layout';
 const EYE = 1.7;
 const EYE_CROUCH = 1.0;
 const EYE_SIT = 1.05;
+/** regard libre en voiture : inclinaison permise (rad) et secondes sans bouger avant le retour derrière la voiture */
+const CAR_LOOK_MIN_PITCH = -0.5;
+const CAR_LOOK_MAX_PITCH = 0.38;
+const CAR_LOOK_HOLD = 2.5;
 
 /**
  * Joueur à la première personne : marche, course, saut, accroupi, mode vol, assis sur un banc,
@@ -319,15 +323,41 @@ export class Player implements PlayerLike {
     cam.lookAt(focus);
   }
 
+  /**
+   * Regard libre en voiture : la souris (ou le glisser du doigt) fait tourner la caméra autour de la voiture, de
+   * haut en bas et jusqu'à regarder derrière soi. Sans mouvement pendant `CAR_LOOK_HOLD` secondes, elle revient
+   * doucement derrière la voiture.
+   */
+  private carLook = { yaw: 0, pitch: 0, idle: 0 };
+
   private updateCarCamera(dt: number) {
-    const car = this.car!;
-    // forward = (sin h, cos h) ; la caméra se place derrière la voiture : -forward
-    const desired = new T.Vector3(car.pos.x - Math.sin(car.heading) * 8.5, 3.6, car.pos.z - Math.cos(car.heading) * 8.5);
+    const car = this.car!, input = this.input, look = this.carLook;
+    if (input.locked && (input.mouseDX || input.mouseDY)) {
+      const sens = 0.0022 * (this.ctx.camera.fov / 70);
+      look.yaw = -angleDiff(0, look.yaw - input.mouseDX * sens); // souris à droite = regard à droite, ramené dans [-π, π]
+      look.pitch = clamp(look.pitch - input.mouseDY * sens, CAR_LOOK_MIN_PITCH, CAR_LOOK_MAX_PITCH);
+      look.idle = 0;
+    } else {
+      look.idle += dt;
+      if (look.idle > CAR_LOOK_HOLD) {
+        // retour vers l'arrière de la voiture par le chemin le plus court
+        const k = 1 - Math.exp(-dt * 3);
+        look.yaw -= look.yaw * k;
+        look.pitch -= look.pitch * k;
+        if (Math.abs(look.yaw) < 0.003 && Math.abs(look.pitch) < 0.003) look.yaw = look.pitch = 0;
+      }
+    }
+    // forward = (sin h, cos h) ; la caméra se place derrière la voiture (-forward), tournée de `look.yaw`
+    const a = car.heading + Math.PI + look.yaw;
+    const desired = new T.Vector3(car.pos.x + Math.sin(a) * 8.5, Math.max(0.7, 3.6 - look.pitch * 9), car.pos.z + Math.cos(a) * 8.5);
     const cam = this.ctx.camera;
-    cam.position.lerp(desired, 1 - Math.exp(-dt * 6));
-    const look = new T.Vector3(car.pos.x + Math.sin(car.heading) * 4, 1.2, car.pos.z + Math.cos(car.heading) * 4);
-    cam.lookAt(look);
-    this.yaw = Math.atan2(-(look.x - cam.position.x), -(look.z - cam.position.z));
+    const lookingAround = look.yaw !== 0 || look.pitch !== 0;
+    cam.position.lerp(desired, 1 - Math.exp(-dt * (lookingAround ? 14 : 6)));
+    // on vise devant la voiture ; en regardant derrière soi, la voiture elle-même (jamais l'arrière de la caméra)
+    const ahead = 4 * Math.max(0, Math.cos(look.yaw));
+    const target = new T.Vector3(car.pos.x + Math.sin(car.heading) * ahead, 1.2, car.pos.z + Math.cos(car.heading) * ahead);
+    cam.lookAt(target);
+    this.yaw = Math.atan2(-(target.x - cam.position.x), -(target.z - cam.position.z));
   }
 
   enterCar() {
@@ -335,7 +365,50 @@ export class Player implements PlayerLike {
     this.inCar = true;
     this.sitting = null;
     this.car.occupied = true;
-    this.ctx.hud.toast('🚗 Au volant ! ZQSD pour conduire · Espace frein à main · H klaxon · E pour descendre');
+    this.carLook.yaw = this.carLook.pitch = 0;
+    this.ctx.hud.toast('🚗 Au volant ! ZQSD pour conduire · Souris pour regarder autour · Espace frein à main · H klaxon · E pour descendre', 4200);
+  }
+
+  private lastSummon = -1e9;
+
+  /**
+   * Ramène la voiture à côté du joueur (touche U, ou ☰ sur téléphone) : devant lui en priorité, sinon sur le côté ou
+   * derrière, jamais dans un obstacle ni dans l'eau. `done` est vrai si la voiture a bougé ; sinon `message`
+   * (s'il y en a un) dit pourquoi.
+   */
+  summonCar(): { done: boolean; message?: string } {
+    const { ctx, car } = this;
+    const no = (message?: string) => ({ done: false, ...(message ? { message } : {}) });
+    if (!car) return no();
+    if (this.inCar) return no('🚗 Vous êtes déjà au volant.');
+    if (this.ridden) return no('🚗 Descendez d’abord de la voiture où vous êtes passager.');
+    if (ctx.interiors?.inside) return no('🚗 Sortez du bâtiment pour appeler votre voiture.');
+    if (performance.now() - this.lastSummon < 2000) return no(); // appui répété : le premier suffit
+    // direction du regard (avant) et côté droit, à plat
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const heading = this.yaw + Math.PI; // la voiture regarde dans le même sens que le joueur
+    const hx = Math.sin(heading), hz = Math.cos(heading);
+    const free = (x: number, z: number) => {
+      if (Math.abs(x) > L.mapLimit - 3 || Math.abs(z) > L.mapLimit - 3) return false;
+      if (ctx.water.some((fn) => fn(x, z))) return false;
+      // la voiture occupe deux cercles (avant / arrière), comme dans PlayerCar.update
+      return [-1.3, 1.3].every((o) => !ctx.colliders.isBlocked(x + hx * o, z + hz * o, 1.05));
+    };
+    // (devant, à droite) en mètres ; les premiers restent dans le rayon d'interaction (5 m) de la voiture : touche E tout de suite
+    const spots: [number, number][] = [[4.2, 0], [3, 3.2], [3, -3.2], [7, 0], [0, 4], [0, -4], [-4.2, 0], [9, 4], [9, -4]];
+    for (const [f, r] of spots) {
+      const x = this.pos.x + fx * f + rx * r, z = this.pos.z + fz * f + rz * r;
+      if (!free(x, z)) continue;
+      const from = car.pos.clone();
+      car.place(x, z, heading);
+      ctx.effects.sparkleBurst(from.setY(1), 0xffffff, 14);
+      ctx.effects.sparkleBurst(car.pos.clone().setY(1), 0x4cc9f0, 18);
+      ctx.sfx.pop();
+      this.lastSummon = performance.now();
+      return { done: true };
+    }
+    return no('🚗 Pas assez de place ici pour votre voiture : essayez un endroit dégagé.');
   }
 
   exitCar() {

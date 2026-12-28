@@ -6,9 +6,37 @@ import * as T from 'three';
  */
 const SOUND_KEY = 'rivecourt.sound';
 
+/** Les quatre curseurs du menu son (0 → 1). */
+export interface Volumes {
+  /** tout le son */
+  master: number;
+  /** klaxon, pas, animaux, cloches, sirènes… */
+  effects: number;
+  /** pluie et vent */
+  ambience: number;
+  /** musique d'ambiance et radio de la voiture */
+  music: number;
+}
+
+/**
+ * Valeurs par défaut. La pluie était trop forte : son niveau de base a été divisé par trois (voir `setRain`), et
+ * le curseur « Pluie et vent » démarre à mi-course, pour qu'on puisse la baisser… ou la remonter un peu.
+ */
+export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 1, effects: 1, ambience: 0.5, music: 1 };
+
+/** Niveau maximal de la pluie et du vent (curseur « Pluie et vent » à fond) */
+const RAIN_MAX = 0.12;
+const WIND_MAX = 0.1;
+const MASTER_BASE = 0.8;
+
 export class Sfx {
   private ctx?: AudioContext;
   private master?: GainNode;
+  /** effets ponctuels, ambiance (pluie, vent), musique et radio : chacun a son curseur */
+  private fxBus?: GainNode;
+  private ambienceBus?: GainNode;
+  private musicBus?: GainNode;
+  private radioBus?: GainNode;
   private honkBuffer?: AudioBuffer;
   private rainGain?: GainNode;
   private windGain?: GainNode;
@@ -17,6 +45,7 @@ export class Sfx {
   muted = false;
   /** musique d'ambiance (douce, générée) ; réglage gardé dans le navigateur avec le silence */
   music = true;
+  volumes: Volumes = { ...DEFAULT_VOLUMES };
   /** 0 = jour, 1 = nuit : la musique ralentit et descend d'une octave */
   night = 0;
   private musicGain?: GainNode;
@@ -25,35 +54,74 @@ export class Sfx {
 
   constructor() {
     try {
-      const raw = JSON.parse(localStorage.getItem(SOUND_KEY) ?? 'null') as { muted?: boolean; music?: boolean } | null;
+      const raw = JSON.parse(localStorage.getItem(SOUND_KEY) ?? 'null') as
+        | { muted?: boolean; music?: boolean; volumes?: Partial<Volumes> }
+        | null;
       if (raw) {
         this.muted = !!raw.muted;
         this.music = raw.music !== false;
+        for (const k of Object.keys(DEFAULT_VOLUMES) as (keyof Volumes)[]) {
+          const v = raw.volumes?.[k];
+          if (typeof v === 'number' && Number.isFinite(v)) this.volumes[k] = Math.min(1, Math.max(0, v));
+        }
       }
     } catch {
       /* réglage illisible : valeurs par défaut */
     }
   }
 
-  /** Fait défiler les réglages : son et musique → son seul → silence. Renvoie le libellé à afficher. */
-  cycleSound(): string {
-    if (this.muted) {
-      this.muted = false;
-      this.music = true;
-    } else if (this.music) this.music = false;
-    else this.muted = true;
+  private save() {
     try {
-      localStorage.setItem(SOUND_KEY, JSON.stringify({ muted: this.muted, music: this.music }));
+      localStorage.setItem(SOUND_KEY, JSON.stringify({ muted: this.muted, music: this.music, volumes: this.volumes }));
     } catch {
       /* stockage indisponible (navigation privée) : le réglage vaut pour la session */
     }
+  }
+
+  /** Règle un curseur du menu son (0 → 1) et le mémorise. */
+  setVolume(key: keyof Volumes, value: number) {
+    this.volumes[key] = Math.min(1, Math.max(0, value));
+    this.save();
     this.applySettings();
-    return this.muted ? '🔇 Son coupé' : this.music ? '🎵 Son et musique' : '🔈 Son sans musique';
+  }
+
+  /** Coupe ou rétablit tout le son. */
+  setMuted(muted: boolean) {
+    this.muted = muted;
+    this.save();
+    this.applySettings();
+  }
+
+  /** Allume ou éteint la musique d'ambiance (la radio de la voiture se règle avec B). */
+  setMusic(on: boolean) {
+    this.music = on;
+    this.save();
+    this.applySettings();
+  }
+
+  /** Petit son d'essai d'un curseur du menu son : on entend tout de suite ce que le réglage change. */
+  preview(key: keyof Volumes) {
+    if (!this.ctx || this.muted) return;
+    if (key === 'ambience') this.noise(1.4, RAIN_MAX * 0.7, 3500, 'highpass', undefined, 0, this.ambienceBus);
+    else if (key === 'music') [523, 659, 784].forEach((f, i) => this.tone(f, 0.7, 'triangle', 0.12, { delay: i * 0.18, attack: 0.03, out: this.musicGain }));
+    else this.ding();
+  }
+
+  /** Remet tous les curseurs à leur valeur par défaut. */
+  resetVolumes() {
+    this.volumes = { ...DEFAULT_VOLUMES };
+    this.save();
+    this.applySettings();
   }
 
   private applySettings() {
     if (!this.ctx || !this.master) return;
-    this.master.gain.setTargetAtTime(this.muted ? 0 : 0.8, this.ctx.currentTime, 0.05);
+    const now = this.ctx.currentTime;
+    const v = this.volumes;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : MASTER_BASE * v.master, now, 0.05);
+    this.fxBus?.gain.setTargetAtTime(v.effects, now, 0.05);
+    this.ambienceBus?.gain.setTargetAtTime(v.ambience, now, 0.05);
+    this.musicBus?.gain.setTargetAtTime(v.music, now, 0.05);
     const playing = this.music && !this.muted;
     if (playing && !this.musicTimer) this.musicTimer = setInterval(() => this.musicTick(), 500);
     if (!playing && this.musicTimer) {
@@ -72,11 +140,19 @@ export class Sfx {
     if (!Ctor) return;
     this.ctx = new Ctor();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.8;
+    this.master.gain.value = MASTER_BASE;
     this.master.connect(this.ctx.destination);
-    this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = 0.55;
-    this.musicGain.connect(this.master);
+    const bus = (out: GainNode, gain = 1) => {
+      const g = this.ctx!.createGain();
+      g.gain.value = gain;
+      g.connect(out);
+      return g;
+    };
+    this.fxBus = bus(this.master);
+    this.ambienceBus = bus(this.master);
+    this.musicBus = bus(this.master);
+    this.radioBus = bus(this.musicBus);
+    this.musicGain = bus(this.musicBus, 0.55);
     this.noiseBuffer = this.makeNoise(2);
     this.startAmbience();
     this.applySettings();
@@ -108,7 +184,7 @@ export class Sfx {
       f.Q.value = q;
       const g = ctx.createGain();
       g.gain.value = 0;
-      src.connect(f).connect(g).connect(this.master!);
+      src.connect(f).connect(g).connect(this.ambienceBus!);
       src.start();
       return g;
     };
@@ -116,12 +192,13 @@ export class Sfx {
     this.windGain = mk(500, 0.7, 'lowpass');
   }
 
+  /** Pluie : `level` (0 → 1) est l'intensité de la météo ; le volume final dépend du curseur « Pluie et vent ». */
   setRain(level: number) {
-    if (this.rainGain && this.ctx) this.rainGain.gain.setTargetAtTime(level * 0.18, this.ctx.currentTime, 0.5);
+    if (this.rainGain && this.ctx) this.rainGain.gain.setTargetAtTime(level * RAIN_MAX, this.ctx.currentTime, 0.5);
   }
 
   setWind(level: number) {
-    if (this.windGain && this.ctx) this.windGain.gain.setTargetAtTime(level * 0.12, this.ctx.currentTime, 0.8);
+    if (this.windGain && this.ctx) this.windGain.gain.setTargetAtTime(level * WIND_MAX, this.ctx.currentTime, 0.8);
   }
 
   private vol(pos?: T.Vector3, range = 90) {
@@ -147,12 +224,12 @@ export class Sfx {
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(v, t0 + (opts.attack ?? 0.01));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(g).connect(opts.out ?? this.master!);
+    osc.connect(g).connect(opts.out ?? this.fxBus!);
     osc.start(t0);
     osc.stop(t0 + dur + 0.05);
   }
 
-  private noise(dur: number, gain: number, freq: number, type: BiquadFilterType = 'lowpass', pos?: T.Vector3, delay = 0) {
+  private noise(dur: number, gain: number, freq: number, type: BiquadFilterType = 'lowpass', pos?: T.Vector3, delay = 0, out?: GainNode) {
     if (!this.ctx || this.muted || !this.noiseBuffer) return;
     const v = this.vol(pos, 160) * gain;
     if (v < 0.002) return;
@@ -166,7 +243,7 @@ export class Sfx {
     const g = ctx.createGain();
     g.gain.setValueAtTime(v, t0);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(f).connect(g).connect(this.master!);
+    src.connect(f).connect(g).connect(out ?? this.fxBus!);
     src.start(t0);
     src.stop(t0 + dur + 0.05);
   }
@@ -180,7 +257,7 @@ export class Sfx {
       src.buffer = this.honkBuffer;
       const g = this.ctx.createGain();
       g.gain.value = v;
-      src.connect(g).connect(this.master!);
+      src.connect(g).connect(this.fxBus!);
       src.start();
     } else {
       this.tone(420, 0.25, 'square', 0.15 * v);
@@ -336,20 +413,24 @@ export class Sfx {
     const bass = [65, 65, 87, 98];
     const classic = [392, 494, 587, 784, 587, 494, 392, 330, 349, 440, 523, 698, 523, 440, 349, 294];
     const beat = station === 2 ? 0.23 : station === 1 ? 0.3 : 0.26;
+    // la radio suit le curseur « Musique et radio », pas celui des effets
+    const out = this.radioBus;
+    const tone = (f: number, d: number, type: OscillatorType, g: number, o: { slideTo?: number } = {}) => this.tone(f, d, type, g, { ...o, out });
+    const hiss = (d: number, g: number, f: number) => this.noise(d, g, f, 'highpass', undefined, 0, out);
     this.radioTimer = setInterval(() => {
       const i = this.radioStep++;
       if (station === 1) {
-        this.tone(jazz[i % 8] * (Math.floor(i / 8) % 2 ? 1.25 : 1), 0.28, 'triangle', 0.1);
-        if (i % 2 === 0) this.tone(bass[(i / 2) % 4 | 0] * 2, 0.5, 'sine', 0.16);
-        if (i % 4 === 3) this.noise(0.06, 0.05, 6000, 'highpass');
+        tone(jazz[i % 8] * (Math.floor(i / 8) % 2 ? 1.25 : 1), 0.28, 'triangle', 0.1);
+        if (i % 2 === 0) tone(bass[(i / 2) % 4 | 0] * 2, 0.5, 'sine', 0.16);
+        if (i % 4 === 3) hiss(0.06, 0.05, 6000);
       } else if (station === 2) {
-        if (i % 2 === 0) this.tone(110, 0.18, 'sine', 0.28, { slideTo: 45 });
-        this.tone(bass[(i >> 2) % 4] * 2 * (i % 2 ? 2 : 1), 0.2, 'sawtooth', 0.07);
-        if (i % 4 === 2) this.noise(0.08, 0.08, 7000, 'highpass');
-        if (i % 8 === 0) this.tone(523 * (1 + ((i >> 3) % 3) * 0.25), 0.6, 'square', 0.05);
+        if (i % 2 === 0) tone(110, 0.18, 'sine', 0.28, { slideTo: 45 });
+        tone(bass[(i >> 2) % 4] * 2 * (i % 2 ? 2 : 1), 0.2, 'sawtooth', 0.07);
+        if (i % 4 === 2) hiss(0.08, 0.08, 7000);
+        if (i % 8 === 0) tone(523 * (1 + ((i >> 3) % 3) * 0.25), 0.6, 'square', 0.05);
       } else {
-        this.tone(classic[i % 16], 0.35, 'sine', 0.1);
-        this.tone(classic[i % 16] / 2, 0.6, 'triangle', 0.06);
+        tone(classic[i % 16], 0.35, 'sine', 0.1);
+        tone(classic[i % 16] / 2, 0.6, 'triangle', 0.06);
       }
     }, beat * 1000);
   }

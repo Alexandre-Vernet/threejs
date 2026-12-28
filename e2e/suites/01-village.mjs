@@ -40,25 +40,32 @@ export default async function (browser, t) {
     ),
   );
 
-  // son : M fait défiler musique → son seul → silence → tout
+  // son : M ouvre le menu des volumes (le détail est dans la suite 09-drive-sound) ; Maj+M coupe tout
   await a.mouse.click(500, 300);
   await sleep(500);
-  const labels = [];
-  for (let i = 0; i < 3; i++) {
-    const before = await a.evaluate(() => localStorage.getItem('rivecourt.sound') ?? '');
-    await holdKey(a, 'KeyM', 900);
-    // le rendu logiciel est lent : attendre que le réglage enregistré change avant de lire le message
-    await waitFor(a, (b) => (localStorage.getItem('rivecourt.sound') ?? '') !== b, before, 8000);
-    await sleep(300);
-    labels.push(await a.evaluate(() => document.getElementById('toast').textContent));
-  }
+  await holdKey(a, 'KeyM', 900);
   t.check(
-    'M : son et musique',
-    labels[0]?.includes('sans musique') &&
-      labels[1]?.includes('coupé') &&
-      labels[2]?.includes('musique'),
-    labels.join(' | '),
+    'M ouvre le menu du son',
+    await waitFor(a, () => window.__village.soundPanel.isOpen, undefined, 8000),
   );
+  await holdKey(a, 'KeyM', 900);
+  t.check(
+    'M le referme',
+    await waitFor(a, () => !window.__village.soundPanel.isOpen, undefined, 8000),
+  );
+  await a.keyboard.down('ShiftLeft');
+  await holdKey(a, 'KeyM', 900);
+  await a.keyboard.up('ShiftLeft');
+  t.check(
+    'Maj+M coupe le son (réglage enregistré)',
+    await waitFor(
+      a,
+      () => JSON.parse(localStorage.getItem('rivecourt.sound') ?? '{}').muted === true,
+      undefined,
+      8000,
+    ),
+  );
+  await a.evaluate(() => window.__village.ctx.sfx.setMuted(false));
 
   // compteur de performance (?debug)
   await sleep(1500);

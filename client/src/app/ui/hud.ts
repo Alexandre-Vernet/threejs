@@ -65,9 +65,9 @@ export class Hud {
         <li><b>Glisser à droite</b> : regarder autour de soi</li>
         <li><b>Toucher l'écran</b> : interagir (parler, s'asseoir, conduire…) ou lancer une boule ❄️</li>
         <li><b>⤒</b> sauter · <b>⤓</b> s'accroupir · <b>🏃</b> courir · <b>✋</b> action</li>
-        <li>En voiture : <b>🛑</b> frein · <b>🚀</b> turbo · <b>📯</b> klaxon · <b>📻</b> radio · <b>🚪</b> sortir</li>
+        <li>En voiture : <b>🛑</b> frein · <b>🚀</b> turbo · <b>📯</b> klaxon · <b>📻</b> radio · <b>🚪</b> sortir · glisser à droite : tourner la caméra autour de la voiture</li>
         <li>En ligne : <b>💬</b> discuter · <b>🎒</b> poches, marché, collection · <b>👥</b> joueurs, échanges, code de récupération</li>
-        <li><b>☰</b> : émotes, amis, décorer sa maison, journal, photo, mode vol, temps, météo, carte, son, aide, plein écran</li>
+        <li><b>☰</b> : émotes, amis, décorer sa maison, appeler ma voiture, journal, photo, mode vol, temps, météo, carte, réglages du son, aide, plein écran</li>
         <li>Toucher la <b>minimap</b> : carte en plein écran (pincer pour zoomer)</li>
       </ul>
       <i>Ramasse les pièces dorées 🪙 et apporte-les au maire pour lancer le feu d'artifice !</i>`;

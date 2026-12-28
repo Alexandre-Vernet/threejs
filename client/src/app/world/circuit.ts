@@ -383,11 +383,17 @@ export function buildCircuit(ctx: Ctx): Circuit {
     }
   });
   const flagMat = new T.MeshStandardMaterial({ map: flagTex, side: T.DoubleSide });
+  // Posés à partir du tracé (et non à des coordonnées en dur) : à 3,5 m au-delà du vibreur côté tribunes, jamais sur
+  // la chaussée. Ils s'arrêtent avant l'entrée du premier virage (côté intérieur, la piste s'en rapprocherait).
+  const flagPole = mat(0xcccccc);
   for (let k = 0; k < 8; k++) {
-    const x = 150 + k * 8;
-    ctx.scene.add(cyl(0.05, 0.05, 4, mat(0xcccccc), x, 2, -91.5, 6));
+    const p = track.atStart(-32 + k * 8, -(track.width / 2 + 4.6));
+    const dx = Math.sin(p.h), dz = Math.cos(p.h); // sens de la course
+    ctx.scene.add(cyl(0.05, 0.05, 4, flagPole, p.x, 2, p.z, 6));
+    ctx.colliders.addCircle(p.x, p.z, 0.2, 4);
     const f = new T.Mesh(new T.PlaneGeometry(1.4, 0.9), flagMat);
-    f.position.set(x + 0.7, 3.6, -91.5);
+    f.position.set(p.x + dx * 0.7, 3.6, p.z + dz * 0.7);
+    f.rotation.y = p.h - Math.PI / 2; // face aux stands et aux tribunes, bord vers la piste
     ctx.scene.add(f);
   }
   ctx.lamps.add(150, -74, -Math.PI / 2);

@@ -20,6 +20,8 @@ export interface TouchContext {
   atOwnHome: boolean;
   decorating: boolean;
   hasPassengers: boolean;
+  /** au volant de sa voiture */
+  inCar: boolean;
 }
 
 /** Simule une touche du clavier : les modules qui écoutent `keydown` réagissent exactement comme au clavier. */
@@ -59,7 +61,7 @@ export class TouchControls {
   private handlers: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
   private menuItems: { el: HTMLElement; when?: (c: TouchContext) => boolean }[] = [];
   /** fourni par le village : état du jeu pour adapter le menu */
-  context: () => TouchContext = () => ({ online: false, atOwnHome: false, decorating: false, hasPassengers: false });
+  context: () => TouchContext = () => ({ online: false, atOwnHome: false, decorating: false, hasPassengers: false, inCar: false });
 
   constructor(private canvas: HTMLCanvasElement, private input: Input, private hud: Hud, private onStart: () => void) {}
 
@@ -129,6 +131,7 @@ export class TouchControls {
       ['✅', 'Terminer la décoration', () => pressKey('KeyF'), (c) => c.decorating],
       ['🔄', 'Tourner le meuble', () => pressKey('KeyR'), (c) => c.decorating],
       ['🚗', 'Mes passagers', () => pressKey('KeyX'), (c) => c.hasPassengers],
+      ['🧲', 'Appeler ma voiture', () => this.input.tapVirtual('callCar'), (c) => !c.inCar],
       ['😀', 'Émotes', () => pressKey('KeyG'), (c) => c.online],
       ['🤝', 'Amis', () => pressKey('KeyL'), (c) => c.online],
       ['📜', 'Journal de quêtes', () => this.input.tapVirtual('journal')],
@@ -140,7 +143,7 @@ export class TouchControls {
       ['🗺️', 'Carte', () => this.input.tapVirtual('map')],
       ['📯', 'Klaxon', () => this.input.tapVirtual('horn')],
       ['📻', 'Radio (voiture)', () => this.input.tapVirtual('radio')],
-      ['🎵', 'Son et musique', () => this.input.tapVirtual('sound')],
+      ['🔊', 'Réglages du son', () => this.input.tapVirtual('sound')],
       ['❔', 'Aide', () => this.input.tapVirtual('help')],
       // triche du mode hors ligne : en ligne, le serveur tient les comptes
       ['🛠️', 'Admin : +20 🪙', () => document.getElementById('admin')?.click(), (c) => !c.online],

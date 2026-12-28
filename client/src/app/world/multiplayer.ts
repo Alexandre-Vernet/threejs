@@ -230,6 +230,17 @@ export class Multiplayer {
     if (!this.player.inCar) car.place(pose.x, pose.z, pose.h);
   }
 
+  /** J'ai ramené ma voiture près de moi : elle est garée là pour tout le monde. */
+  announceCarParked() {
+    const c = this.player.car;
+    if (c && this.net.online) this.net.send({ t: 'park', x: round2(c.pos.x), z: round2(c.pos.z), h: round2(c.heading) });
+  }
+
+  /** vrai si je suis inscrit à une course entre joueurs (la voiture ne se téléporte pas pendant une course) */
+  get racing() {
+    return !!this.netRace?.isRacer;
+  }
+
   private onStatus(status: NetStatus, detail?: string) {
     const hud = this.ctx.hud;
     if (!this.joined) {

@@ -6,6 +6,7 @@ import { Input } from '../core/input';
 import { Rng } from '../core/rng';
 import { Hud } from '../ui/hud';
 import { BigMap } from '../ui/bigmap';
+import { SoundPanel } from '../ui/sound-panel';
 import { PerfMeter } from '../ui/perf';
 import { Minimap } from '../ui/minimap';
 import { TouchControls, isTouchDevice } from '../ui/touch';
@@ -61,6 +62,7 @@ export class Village {
   player!: Player;
   private minimap!: Minimap;
   private bigmap!: BigMap;
+  private soundPanel!: SoundPanel;
   /** compteur de performance (?debug) */
   perf?: PerfMeter;
   npcs?: Npcs;
@@ -239,6 +241,7 @@ export class Village {
     this.minimap = new Minimap(hud.minimapCanvas, ctx);
     this.bigmap = new BigMap(ctx, (g) => this.minimap.paintBackground(g), this.canvas);
     hud.minimapCanvas.addEventListener('click', () => this.bigmap.open());
+    this.soundPanel = new SoundPanel(sfx, this.canvas);
 
     // Fusion de la géométrie statique : on simule quelques secondes pour repérer ce qui bouge,
     // puis tout le reste (des milliers d'objets) est regroupé en quelques gros maillages.
@@ -282,6 +285,7 @@ export class Village {
       atOwnHome: mp.homes.atOwnHome,
       decorating: mp.homes.decorating,
       hasPassengers: mp.rides.driving,
+      inCar: this.player.inCar,
     });
     if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
     document.addEventListener('pointerlockchange', () => {
@@ -400,6 +404,18 @@ export class Village {
     }, 'image/png');
   }
 
+  /** Touche U : ramène ma voiture à côté de moi (sauf pendant une course) et prévient les autres joueurs. */
+  private callCar() {
+    const { player, hud } = this;
+    if (this.race && this.race.state !== 'idle') return hud.toast('🏁 Pas de téléportation de voiture pendant une course.', 2200);
+    if (this.multiplayer?.racing) return hud.toast('🏁 Pas de téléportation de voiture pendant une course.', 2200);
+    const r = player.summonCar();
+    if (r.message) hud.toast(r.message, 2600);
+    if (!r.done) return;
+    hud.toast('🚗 Votre voiture est là !', 1800);
+    this.multiplayer?.announceCarParked();
+  }
+
   /** Avance la simulation d'un pas (sans rendu) : utilisé par la boucle de jeu et par les tests. */
   update(dt: number) {
     const { ctx, input, player, hud } = this;
@@ -451,7 +467,14 @@ export class Village {
       ctx.game.emit('photo');
     }
     if (input.pressed('journal')) ctx.quests?.toggleJournal();
-    if (input.pressed('sound')) hud.toast(ctx.sfx.cycleSound(), 2000);
+    // M : menu du son · Maj+M : couper / rétablir tout le son d'un coup
+    if (input.pressed('sound')) {
+      if (input.down('sprint') && !input.touchMode) {
+        ctx.sfx.setMuted(!ctx.sfx.muted);
+        hud.toast(ctx.sfx.muted ? '🔇 Son coupé' : '🔊 Son rétabli', 1800);
+      } else this.soundPanel.toggle();
+    }
+    if (input.pressed('callCar')) this.callCar();
     ctx.sfx.night = ctx.env.night;
     player.update(dt);
     this.multiplayer?.update(dt);

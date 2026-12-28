@@ -122,7 +122,12 @@ Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` 
 * **À pied** : marcher, courir (`Shift`), sauter, s'accroupir ; on entre dans les bâtiments avec `E` sur la porte.
 * **En voiture** : `E` près de sa voiture pour conduire, `Z`/`S` accélérer et freiner (marche arrière), `Q`/`D` tourner,
   `Espace` frein à main, `Shift` turbo, `H` klaxon, `B` radio, `E` pour descendre. Hors de la route ou de la piste, la
-  voiture ralentit ; les autres voitures et les passants s'écartent ou s'arrêtent.
+  voiture ralentit ; les autres voitures et les passants s'écartent ou s'arrêtent. **La souris (ou le glisser du doigt)
+  fait tourner la caméra autour de la voiture**, de haut en bas et jusqu'à la voir de face ; sans y toucher, elle revient
+  derrière la voiture au bout de 2,5 s.
+* **Appeler sa voiture** (`U`, ☰ « Appeler ma voiture » sur téléphone) : elle se téléporte à quelques mètres devant vous
+  (sur le côté s'il n'y a pas de place), avec une petite gerbe d'étincelles ; les autres joueurs la voient garée là.
+  Impossible en voiture, dans un bâtiment ou pendant une course.
 * **En vol** (`V`, ☰ « Mode vol » sur téléphone) : pour survoler le village (`Espace` monte, `Ctrl` descend).
 * **Autres** : la montgolfière du camping, le train de la gare (on monte à bord), la voiture d'un autre joueur comme
   passager, et « rejoindre un ami » depuis la liste d'amis.
@@ -142,7 +147,8 @@ Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` 
 | `T` / `Y` / `R` | vitesse du temps / +3 h / météo (soleil → pluie → neige) |
 | `J` | journal de quêtes |
 | `N` / `I` | carte en plein écran (aussi en touchant la minimap ; `Maj+N` masque la minimap) / aide |
-| `M` | son et musique → son seul → silence |
+| `M` | menu du son : volume général, effets, pluie et vent, musique et radio (`Maj+M` coupe ou rétablit tout) |
+| `U` | ramener sa voiture près de soi |
 
 ### Sur téléphone et tablette
 
@@ -150,7 +156,7 @@ Tout se joue aussi au doigt (paysage ou portrait) : joystick à gauche (pousser 
 regarder, boutons ✋ Action (parler, entrer, conduire, monter en voiture…), sauter, s'accroupir, ❄️ Lancer (🛋️ Poser
 en décoration), et en voiture frein, turbo, klaxon, radio. En ligne : 💬 chat, 🎒 poches, 👥 joueurs (avec le code de
 récupération). Le menu ☰ regroupe le reste et s'adapte au contexte : émotes, amis, journal de quêtes, photo, mode
-vol, temps et météo (hors ligne), carte, son et musique, aide, plein écran, et selon le moment « Décorer ma maison »,
+vol, temps et météo (hors ligne), carte, réglages du son, aide, plein écran, et selon le moment « Appeler ma voiture », « Décorer ma maison »,
 « Tourner le meuble », « Terminer la décoration », « Mes passagers ». L'aide (`I` ou ☰ « Aide ») existe dans les deux
 versions.
 
@@ -181,7 +187,7 @@ URL utiles : `?offline` (pas de connexion au serveur), `?debug` (compteur d'imag
 * **Votre voiture** (hors ligne : garée sur l'îlot sud-ouest du rond-point ; en ligne : sur le parking public, voir « Vie sociale ») : `E` pour conduire.
 * **Pièces dorées** à trouver (37) ; avec 10 pièces, le maire offre un feu d'artifice.
 * Ciel dynamique (soleil, lune, étoiles, nuages), lampadaires, fenêtres des commerces et phares allumés la nuit, pluie, neige, lucioles.
-* **Sons** : ambiance (oiseaux le jour, hulotte la nuit, pluie), bruitages (pas, portes, klaxon, pièces), radio de la voiture et musique d'ambiance ; `M` (☰ « Son et musique » sur téléphone) passe de « son et musique » à « son seul » puis au silence, réglage mémorisé dans le navigateur.
+* **Sons** : ambiance (oiseaux le jour, hulotte la nuit, pluie), bruitages (pas, portes, klaxon, pièces), radio de la voiture et musique d'ambiance ; `M` (☰ « Réglages du son » sur téléphone) ouvre un menu avec quatre curseurs (général, effets sonores, pluie et vent, musique et radio), un interrupteur pour la musique d'ambiance et un bouton « Valeurs par défaut ». La pluie est à mi-course par défaut (elle était trop forte) ; les réglages sont mémorisés dans le navigateur.
 
 ## Architecture du client (`client/src/app`)
 
