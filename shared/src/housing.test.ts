@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   CRAFTS,
+  DISTRICT_PLOTS,
   DOOR_ZONE,
+  HOME_KINDS,
+  MAX_HOME_D,
+  MAX_HOME_W,
+  PLOT_COUNT,
+  VILLAGE_PLOTS,
   FURNITURE,
   HOME_D,
   HOME_W,
@@ -10,6 +16,8 @@ import {
   checkPlacement,
   footprint,
   furnitureDef,
+  homeKind,
+  plotKind,
   type PlacedFurniture,
 } from './housing';
 import { ITEMS, shopGood, shopOffers } from './items';
@@ -160,5 +168,50 @@ describe('messages des maisons', () => {
       recipe: 'vase',
       rid: 1,
     });
+  });
+});
+
+describe('types de logement', () => {
+  it('les 32 maisons du village, puis le quartier des Tilleuls (tous les types)', () => {
+    assert.equal(PLOT_COUNT, VILLAGE_PLOTS + DISTRICT_PLOTS.length);
+    for (let p = 0; p < VILLAGE_PLOTS; p++) assert.equal(plotKind(p), 'maison');
+    for (const k of Object.keys(HOME_KINDS)) assert.ok(DISTRICT_PLOTS.includes(k as never), k);
+    assert.equal(plotKind(PLOT_COUNT - 1), 'chateau');
+  });
+
+  it('pièces de largeur paire (porte centrée), plus grandes pour les logements plus grands', () => {
+    for (const [k, def] of Object.entries(HOME_KINDS)) {
+      assert.equal(def.w % 2, 0, k);
+      assert.ok(def.w <= MAX_HOME_W && def.d <= MAX_HOME_D, k);
+    }
+    const area = (k: keyof typeof HOME_KINDS) => HOME_KINDS[k].w * HOME_KINDS[k].d;
+    assert.ok(area('appartement') < area('maison') && area('maison') < area('loft'));
+    assert.ok(area('loft') < area('villa') && area('villa') < area('chateau'));
+    assert.ok(HOME_KINDS.chateau.maxFurniture > HOME_KINDS.villa.maxFurniture);
+  });
+
+  it('le placement suit la taille de la pièce (bords et porte)', () => {
+    const chateau = homeKind(PLOT_COUNT - 1);
+    assert.equal(checkPlacement([], 'table', 20, 15, 0), 'bounds'); // hors d'une maison
+    assert.equal(checkPlacement([], 'table', 20, 15, 0, undefined, chateau), null);
+    assert.equal(
+      checkPlacement([], 'chair', chateau.w / 2, chateau.d - 1, 0, undefined, chateau),
+      'door',
+    );
+    const flat = HOME_KINDS.appartement;
+    assert.equal(checkPlacement([], 'table', flat.w - 1, 0, 0, undefined, flat), 'bounds');
+  });
+
+  it('le protocole accepte les cases d’une grande pièce', () => {
+    const m = parseClientMessage(
+      JSON.stringify({ t: 'place', item: 'table', x: MAX_HOME_W - 2, z: MAX_HOME_D - 3, rot: 0 }),
+    );
+    assert.equal(m?.t, 'place');
+    assert.equal(
+      parseClientMessage(
+        JSON.stringify({ t: 'place', item: 'table', x: MAX_HOME_W + 1, z: 0, rot: 0 }),
+      ),
+      null,
+    );
   });
 });

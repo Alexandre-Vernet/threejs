@@ -2,23 +2,66 @@ import type { ItemDef } from './items';
 
 /** Maisons des joueurs : parcelles, meubles, règles de placement et d'accès. Partagé par le client et le serveur. */
 
-/** Nombre de parcelles : les 32 maisons des rues du village (numérotées dans l'ordre de construction). */
-export const PLOT_COUNT = 32;
+/** Types de logement : taille de la pièce (cases de 1 m, porte au milieu du mur sud) et nombre de meubles permis. */
+export type HomeKind = 'maison' | 'appartement' | 'loft' | 'villa' | 'chateau';
 
-/** Pièce intérieure d'une maison (en cases de 1 m) : porte au milieu du mur sud. */
-export const HOME_W = 14;
-export const HOME_D = 10;
+export interface HomeKindDef {
+  name: string;
+  icon: string;
+  w: number;
+  d: number;
+  maxFurniture: number;
+}
 
-/** Nombre maximal de meubles posés dans une maison. */
-export const MAX_FURNITURE = 40;
+export const HOME_KINDS: Readonly<Record<HomeKind, HomeKindDef>> = {
+  maison: { name: 'Maison', icon: '🏠', w: 14, d: 10, maxFurniture: 40 },
+  appartement: { name: 'Appartement', icon: '🏢', w: 12, d: 9, maxFurniture: 32 },
+  loft: { name: 'Loft', icon: '🏭', w: 18, d: 11, maxFurniture: 50 },
+  villa: { name: 'Villa', icon: '🏡', w: 22, d: 14, maxFurniture: 70 },
+  chateau: { name: 'Château', icon: '🏰', w: 30, d: 20, maxFurniture: 120 },
+};
+
+/** Parcelles 0 à 31 : les maisons des rues du village (numérotées dans l'ordre de construction). */
+export const VILLAGE_PLOTS = 32;
+
+/** Parcelles suivantes : le quartier résidentiel des Tilleuls, dans l'ordre (le client construit les portes ainsi). */
+export const DISTRICT_PLOTS: readonly HomeKind[] = [
+  ...Array<HomeKind>(6).fill('maison'),
+  ...Array<HomeKind>(8).fill('appartement'),
+  ...Array<HomeKind>(3).fill('loft'),
+  ...Array<HomeKind>(4).fill('villa'),
+  'chateau',
+];
+
+/** Nombre total de parcelles habitables. */
+export const PLOT_COUNT = VILLAGE_PLOTS + DISTRICT_PLOTS.length;
+
+/** Type de logement d'une parcelle. */
+export const plotKind = (plot: number): HomeKind =>
+  plot < VILLAGE_PLOTS ? 'maison' : (DISTRICT_PLOTS[plot - VILLAGE_PLOTS] ?? 'maison');
+
+/** Caractéristiques (taille, meubles permis) du logement d'une parcelle. */
+export const homeKind = (plot: number): HomeKindDef => HOME_KINDS[plotKind(plot)];
+
+/** Pièce d'une maison du village (taille par défaut). */
+export const HOME_W = HOME_KINDS.maison.w;
+export const HOME_D = HOME_KINDS.maison.d;
+
+/** Plus grande pièce (château) : bornes des coordonnées acceptées par le protocole. */
+export const MAX_HOME_W = Math.max(...Object.values(HOME_KINDS).map((k) => k.w));
+export const MAX_HOME_D = Math.max(...Object.values(HOME_KINDS).map((k) => k.d));
+
+/** Nombre maximal de meubles posés dans une maison du village (voir `homeKind(plot).maxFurniture`). */
+export const MAX_FURNITURE = HOME_KINDS.maison.maxFurniture;
 
 /** Cases réservées devant la porte (il faut pouvoir entrer) : [x0, x1[ × [z0, z1[. */
-export const DOOR_ZONE = {
-  x0: HOME_W / 2 - 1,
-  x1: HOME_W / 2 + 1,
-  z0: HOME_D - 2,
-  z1: HOME_D,
-} as const;
+export const doorZone = (w: number, d: number) => ({
+  x0: w / 2 - 1,
+  x1: w / 2 + 1,
+  z0: d - 2,
+  z1: d,
+});
+export const DOOR_ZONE = doorZone(HOME_W, HOME_D);
 
 /** Cases occupées par l'établi (coin nord-ouest de la pièce) : on n'y pose pas de meuble. */
 export const WORKBENCH_ZONE = { x0: 0, x1: 3, z0: 0, z1: 1 } as const;
@@ -143,6 +186,7 @@ export function checkPlacement(
   z: number,
   rot: number,
   ignoreUid?: number,
+  size: { w: number; d: number } = { w: HOME_W, d: HOME_D },
 ): PlaceError | null {
   const def = furnitureDef(id);
   if (!def) return 'unknown';
@@ -150,15 +194,9 @@ export function checkPlacement(
   if (!Number.isInteger(x) || !Number.isInteger(z)) return 'bounds';
   const fp = footprint(def, rot);
   const box = { x, z, w: fp.w, d: fp.d };
-  if (x < 0 || z < 0 || x + fp.w > HOME_W || z + fp.d > HOME_D) return 'bounds';
-  if (
-    overlaps(box, {
-      x: DOOR_ZONE.x0,
-      z: DOOR_ZONE.z0,
-      w: DOOR_ZONE.x1 - DOOR_ZONE.x0,
-      d: DOOR_ZONE.z1 - DOOR_ZONE.z0,
-    })
-  )
+  if (x < 0 || z < 0 || x + fp.w > size.w || z + fp.d > size.d) return 'bounds';
+  const door = doorZone(size.w, size.d);
+  if (overlaps(box, { x: door.x0, z: door.z0, w: door.x1 - door.x0, d: door.z1 - door.z0 }))
     return 'door';
   if (
     overlaps(box, {

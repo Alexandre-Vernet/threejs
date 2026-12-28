@@ -131,8 +131,8 @@ export class HomeUi {
 
   // ---------- réglages de la maison ----------
 
-  openSettings(owner: string, perm: HomePerm, allowed: string[], handlers: { save: (perm: HomePerm, allowed: string[]) => void; leave: () => void }) {
-    this.show(`🏠 Maison de ${owner}`);
+  openSettings(title: string, perm: HomePerm, allowed: string[], handlers: { save: (perm: HomePerm, allowed: string[]) => void; leave: () => void }) {
+    this.show(title);
     let current = perm;
     const radios = h('div', 'rv-perms');
     const list = h('textarea', 'rv-compose-text');
@@ -159,10 +159,10 @@ export class HomeUi {
       handlers.save(current, list.value.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean).slice(0, MAX_ALLOWED));
       this.close();
     };
-    const leave = h('button', 'rv-leave', 'Quitter cette maison…');
+    const leave = h('button', 'rv-leave', 'Quitter ce logement…');
     leave.type = 'button';
     leave.onclick = () => {
-      if (confirm('Quitter cette maison ? Vos meubles reviendront dans vos poches.')) {
+      if (confirm('Quitter ce logement ? Vos meubles reviendront dans vos poches.')) {
         handlers.leave();
         this.close();
       }
@@ -181,7 +181,9 @@ export class HomeUi {
     this.decor.hidden = false;
     this.decor.replaceChildren();
     this.decor.append(h('div', 'rv-decor-title', `🛋️ Décoration (${state.count}/${state.max})`));
-    this.decor.append(h('div', 'rv-decor-hint', state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner'));
+    this.decor.append(h('div', 'rv-decor-hint', document.body.classList.contains('touch')
+      ? state.pickup ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le ranger.' : 'Visez le sol puis 🛋️ Poser · ☰ : tourner'
+      : state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner'));
     if (!state.items.length) this.decor.append(h('div', 'rv-decor-hint', 'Aucun meuble en poche : achetez-en chez l’antiquaire, ou fabriquez-en à l’établi.'));
     for (const it of state.items) {
       const b = h('button', !state.pickup && state.selected === it.id ? 'on' : '', `${it.icon} ${it.name} ×${it.qty}`);

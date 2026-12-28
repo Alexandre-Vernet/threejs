@@ -123,6 +123,8 @@ export interface Ctx {
   crowds: { zone: Rect; count: number; kids?: boolean }[];
   /** zones où planter des arbres supplémentaires (sous-bois) */
   treeZones: { zone: Rect; count: number }[];
+  /** arbres plantés à un endroit précis (alignements le long des rues) */
+  treeSpots?: { x: number; z: number }[];
   /** PNJ à créer (boutiquiers, pêcheur, gens assis…) */
   npcSpawns: NpcSpawn[];
   /** fait s'envoler les oiseaux autour d'un point (cloche, pétard…) */

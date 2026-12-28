@@ -9,7 +9,14 @@ import type {
   TradeError,
   TradeView,
 } from './social';
-import { HOME_D, HOME_PERMS, HOME_W, MAIL_MAX_LENGTH, MAX_ALLOWED, PLOT_COUNT } from './housing';
+import {
+  HOME_PERMS,
+  MAIL_MAX_LENGTH,
+  MAX_ALLOWED,
+  MAX_HOME_D,
+  MAX_HOME_W,
+  PLOT_COUNT,
+} from './housing';
 import type { HomeError, HomePerm, HomeSummary, HomeView, MailInfo } from './housing';
 import type { ItemStack } from './items';
 import type { BallState, GoalSide, RaceView, RideError, RideView } from './minigames';
@@ -788,8 +795,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       if (
         !isString(item, 40) ||
         item.length === 0 ||
-        !isInt(x, 0, HOME_W) ||
-        !isInt(z, 0, HOME_D) ||
+        !isInt(x, 0, MAX_HOME_W) ||
+        !isInt(z, 0, MAX_HOME_D) ||
         !isInt(rot, 0, 3)
       )
         return null;

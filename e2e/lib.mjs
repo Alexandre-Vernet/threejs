@@ -124,20 +124,32 @@ export const waitFor = (page, fn, arg, timeout = 20000) =>
 export const send = (page, msg) =>
   page.evaluate((m) => window.__village.multiplayer.net.send(m), msg);
 
-/** Déclenche l'interaction dont le libellé commence par `prefix` ; renvoie le libellé ou null. */
+/**
+ * Déclenche l'interaction dont le libellé commence par `prefix` (la plus proche du joueur, comme au clavier) ;
+ * renvoie le libellé ou null.
+ */
 export const interact = (page, prefix) =>
   page.evaluate((prefix) => {
-    const it = window.__village.ctx.interactables.find((i) => {
+    const v = window.__village;
+    const me = v.player.pos;
+    const label = (i) => {
       try {
-        return (i.label() ?? '').startsWith(prefix);
+        return i.label() ?? '';
       } catch {
-        return false;
+        return '';
       }
-    });
+    };
+    const near = v.ctx.interactables
+      .filter((i) => label(i).startsWith(prefix))
+      .sort(
+        (a, b) =>
+          Math.hypot(a.pos.x - me.x, a.pos.z - me.z) - Math.hypot(b.pos.x - me.x, b.pos.z - me.z),
+      );
+    const it = near[0];
     if (!it) return null;
-    const label = it.label();
+    const text = label(it);
     it.action();
-    return label;
+    return text;
   }, prefix);
 
 /** Téléporte le joueur (et prévient le serveur tout de suite : il vérifie les distances). */

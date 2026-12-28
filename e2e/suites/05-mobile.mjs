@@ -92,9 +92,13 @@ export default async function (browser, t) {
   await p.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG' })));
 
   // chez soi : « Décorer ma maison » apparaît et fonctionne
-  const plot = await p.evaluate(
-    () => window.__village.ctx.interiors.doors.find((d) => d.plot !== undefined).plot,
-  );
+  // une maison libre (les autres suites partagent le même serveur)
+  const plot = await p.evaluate(() => {
+    const v = window.__village;
+    return v.ctx.interiors.doors.find(
+      (d) => d.plot !== undefined && !v.multiplayer.homes.summaries.has(d.plot),
+    ).plot;
+  });
   await p.evaluate((plot) => window.__village.multiplayer.net.send({ t: 'claim', plot }), plot);
   await waitFor(p, (pl) => window.__village.multiplayer.homes.myPlot === pl, plot);
   const door = await p.evaluate((pl) => {

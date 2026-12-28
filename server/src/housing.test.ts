@@ -5,7 +5,9 @@ import {
   MAX_FURNITURE,
   PLOT_COUNT,
   STARTER_FURNITURE,
+  VILLAGE_PLOTS,
   countItem,
+  homeKind,
 } from '@rivecourt/shared';
 import { Housing } from './housing';
 import { MemoryStore, SqliteStore, newProfile, type Profile, type ProfileStore } from './store';
@@ -315,5 +317,41 @@ describe('maisons et courrier dans SQLite', () => {
     again.release(alice);
     assert.equal(new Housing(db, () => now).get(3), undefined);
     db.close();
+  });
+});
+
+describe('quartier résidentiel', () => {
+  const CHATEAU = PLOT_COUNT - 1;
+
+  it('emménager gratuitement dans le château, meubler toute la grande pièce', () => {
+    const money = alice.money;
+    assert.equal(housing.claim(alice, CHATEAU).ok, true);
+    assert.equal(alice.money, money); // pas de loyer ni de prix
+    const big = homeKind(CHATEAU);
+    assert.equal(housing.place(alice, 'table', big.w - 2, big.d - 4, 0).ok, true); // hors d'une maison du village
+    assert.deepEqual(housing.place(alice, 'chair', big.w / 2, big.d - 1, 0), {
+      ok: false,
+      error: 'door',
+    });
+  });
+
+  it('la limite de meubles dépend du logement', () => {
+    housing.claim(alice, CHATEAU);
+    alice.inventory = [{ id: 'plant', qty: 200 }];
+    const big = homeKind(CHATEAU);
+    let placed = 0;
+    for (let z = 1; z < big.d - 2; z++)
+      for (let x = 0; x < big.w; x++) if (housing.place(alice, 'plant', x, z, 0).ok) placed++;
+    assert.equal(placed, big.maxFurniture);
+    assert.ok(placed > MAX_FURNITURE);
+  });
+
+  it('un seul logement : déménager d’une maison du village vers un appartement', () => {
+    housing.claim(alice, 3);
+    const flat = VILLAGE_PLOTS + 6;
+    assert.deepEqual(housing.claim(alice, flat), { ok: false, error: 'has-home' });
+    assert.equal(housing.move(alice, flat).ok, true);
+    assert.equal(housing.byOwner('hash-Alice')?.plot, flat);
+    assert.equal(housing.get(3), undefined);
   });
 });

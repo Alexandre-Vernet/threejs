@@ -4,11 +4,11 @@ import {
   MAILBOX_CAPACITY,
   MAIL_MAX_LENGTH,
   MAX_ALLOWED,
-  MAX_FURNITURE,
   PLOT_COUNT,
   STARTER_FURNITURE,
   addToInventory,
   checkPlacement,
+  homeKind,
   furnitureDef,
   nicknameKey,
   normalizeNickname,
@@ -211,8 +211,9 @@ export class Housing {
     const home = this.byOwner(p.tokenHash);
     if (!home) return fail('no-home');
     if (!furnitureDef(itemId)) return fail('unknown');
-    if (home.furniture.length >= MAX_FURNITURE) return fail('limit');
-    const err = checkPlacement(home.furniture, itemId, x, z, rot);
+    const kind = homeKind(home.plot);
+    if (home.furniture.length >= kind.maxFurniture) return fail('limit');
+    const err = checkPlacement(home.furniture, itemId, x, z, rot, undefined, kind);
     if (err) return fail(err);
     const inventory = removeFromInventory(p.inventory, itemId, 1);
     if (!inventory) return fail('missing');

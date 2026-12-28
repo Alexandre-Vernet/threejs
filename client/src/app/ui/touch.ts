@@ -10,6 +10,8 @@ export interface TouchState {
   flying: boolean;
   /** une action est possible (texte de l'invite) */
   prompt: string | null;
+  /** mode décoration : le bouton « Lancer » pose le meuble visé */
+  decorating?: boolean;
 }
 
 /** Contexte du jeu qui fait apparaître des entrées du menu ☰ (en ligne, chez soi, en décoration, avec passagers). */
@@ -335,7 +337,7 @@ export class TouchControls {
   /** Adapte les boutons au contexte (à pied, en voiture, en vol, action possible). */
   sync(s: TouchState) {
     if (!this.input.touchMode) return;
-    const key = `${s.inCar}|${s.flying}|${s.prompt}`;
+    const key = `${s.inCar}|${s.flying}|${s.prompt}|${!!s.decorating}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     const b = this.btns;
@@ -354,7 +356,8 @@ export class TouchControls {
     label('crouch', s.flying ? '⬇️' : '⤓', s.flying ? 'Descendre' : 'Accroupi');
     label('sprint', s.inCar ? '🚀' : '🏃', s.inCar ? 'Turbo' : 'Courir');
     show('throw', !s.inCar);
-    label('throw', '❄️', 'Lancer');
+    if (s.decorating) label('throw', '🛋️', 'Poser');
+    else label('throw', '❄️', 'Lancer');
     show('horn', s.inCar);
     label('horn', '📯', 'Klaxon');
     show('radio', s.inCar);

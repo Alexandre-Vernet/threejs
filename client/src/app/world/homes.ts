@@ -1,17 +1,17 @@
 import * as T from 'three';
 import {
   CRAFTS,
-  HOME_D,
-  HOME_W,
   ITEMS,
-  MAX_FURNITURE,
   PLOT_COUNT,
   WORKBENCH_ZONE,
   checkPlacement,
   countItem,
   footprint,
   furnitureDef,
+  homeKind,
+  plotKind,
   type ClientMessage,
+  type HomeKind,
   type HomeError,
   type HomeResultMessage,
   type HomeView,
@@ -24,7 +24,7 @@ import { HomeUi, type DecorState } from '../ui/home-ui';
 import type { MenuRow } from '../ui/online';
 import type { Ctx } from './context';
 import { makeFurniture } from './furniture-models';
-import type { RoomKit } from './interiors';
+import type { FloorKind, RoomKit } from './interiors';
 import { box, cyl, mat, signTexture } from './kit';
 
 /** Ce dont les maisons ont besoin du mode en ligne. */
@@ -54,6 +54,18 @@ const ERROR_TEXT: Partial<Record<HomeError, string>> = {
 };
 
 const FLOOR_Y = 0;
+
+/** Décor de la pièce vide selon le type de logement. */
+export const ROOM_LOOK: Record<HomeKind, { floor: FloorKind; wall: number; accent: number; h?: number }> = {
+  maison: { floor: 'wood', wall: 0xf1e6d2, accent: 0xb08968 },
+  appartement: { floor: 'lino', wall: 0xeef1f4, accent: 0x8d99ae },
+  loft: { floor: 'concrete', wall: 0xd9cfc4, accent: 0x3d3d3d, h: 4.6 },
+  villa: { floor: 'tile', wall: 0xfbf6ec, accent: 0xc9a66b, h: 3.8 },
+  chateau: { floor: 'marble', wall: 0xf3ead7, accent: 0xb8860b, h: 5.2 },
+};
+
+/** Nom affiché d'un logement habité (« Villa de Léa »). */
+export const homeTitle = (plot: number, owner: string) => `${homeKind(plot).name} de ${owner}`;
 
 /**
  * Maisons des joueurs : écriteaux et boîtes aux lettres devant les maisons du village, pièce personnalisable à l'intérieur
@@ -97,15 +109,14 @@ export class HomeSystem {
     const interiors = ctx.interiors!;
     // pièces des maisons (construites à la première visite)
     for (let plot = 0; plot < PLOT_COUNT; plot++) {
+      const kind = homeKind(plot), look = ROOM_LOOK[plotKind(plot)];
       interiors.register({
         key: `home:${plot}`,
-        title: 'Maison',
-        icon: '🏠',
-        w: HOME_W,
-        d: HOME_D,
-        floor: 'wood',
-        wall: 0xf1e6d2,
-        accent: 0xb08968,
+        title: kind.name,
+        icon: kind.icon,
+        w: kind.w,
+        d: kind.d,
+        ...look,
         build: (k) => this.buildRoom(k, plot),
       });
     }
@@ -223,7 +234,7 @@ export class HomeSystem {
       const right = new T.Vector3(out.z, 0, -out.x);
       const yaw = Math.atan2(out.x, out.z);
       // écriteau au-dessus de la porte
-      const plate = new T.Mesh(new T.PlaneGeometry(1.7, 0.42), new T.MeshStandardMaterial({ map: signTexture('Maison', '#3a2a1a', '#f4e4b8', 512, 128), roughness: 0.6 }));
+      const plate = new T.Mesh(new T.PlaneGeometry(1.7, 0.42), new T.MeshStandardMaterial({ map: signTexture(homeKind(plot).name, '#3a2a1a', '#f4e4b8', 512, 128), roughness: 0.6 }));
       plate.position.copy(door.pos).addScaledVector(out, -0.82).setY(3.0);
       plate.rotation.y = yaw;
       plate.visible = false;
@@ -296,7 +307,7 @@ export class HomeSystem {
         if (ex.plate.userData['owner'] !== key) {
           ex.plate.userData['owner'] = key;
           m.map?.dispose();
-          m.map = signTexture(`Maison de ${owner}`, '#3a2a1a', '#f4e4b8', 512, 128);
+          m.map = signTexture(homeTitle(plot, owner), '#3a2a1a', '#f4e4b8', 512, 128);
           m.needsUpdate = true;
         }
         // drapeau levé quand il y a du courrier
@@ -344,8 +355,9 @@ export class HomeSystem {
     const plot = Number(key.slice(5));
     this.currentPlot = plot;
     const owner = this.summaries.get(plot) ?? this.views.get(plot)?.owner ?? '';
-    this.ctx.hud.setPlace(`🏠 Maison de ${owner}`);
-    this.ctx.game.visit(`home:${plot}`, '🏠', `Maison de ${owner}`);
+    const icon = homeKind(plot).icon;
+    this.ctx.hud.setPlace(`${icon} ${homeTitle(plot, owner)}`);
+    this.ctx.game.visit(`home:${plot}`, icon, homeTitle(plot, owner));
   }
 
   private onExit() {
@@ -366,8 +378,9 @@ export class HomeSystem {
     const mine = () => this.views.get(plot)?.mine ?? false;
 
     // établi (coin nord-ouest)
-    const zx = (WORKBENCH_ZONE.x0 + WORKBENCH_ZONE.x1) / 2 - HOME_W / 2;
-    const zz = (WORKBENCH_ZONE.z0 + WORKBENCH_ZONE.z1) / 2 - HOME_D / 2;
+    const W = k.w, D = k.d;
+    const zx = (WORKBENCH_ZONE.x0 + WORKBENCH_ZONE.x1) / 2 - W / 2;
+    const zz = (WORKBENCH_ZONE.z0 + WORKBENCH_ZONE.z1) / 2 - D / 2;
     const bench = k.grp(zx, zz);
     k.box(2.9, 0.12, 0.9, 0x8a5a2b, 0, 0.92, 0, bench);
     for (const sx of [-1, 1]) k.box(0.1, 0.9, 0.7, 0x5a3b24, sx * 1.3, 0.45, 0, bench);
@@ -377,10 +390,10 @@ export class HomeSystem {
     k.solidAt(zx, zz, 3, 1);
     k.act(zx, zz + 1.4, 2.6, () => (mine() ? 'Établi : fabriquer un meuble' : null), () => this.openWorkbench());
     // tableau des réglages (mur ouest)
-    k.label('MAISON', '#3a2a1a', '#f4e4b8', 1.6, 0.5, -HOME_W / 2 + 0.07, 2.2, 0, Math.PI / 2);
-    k.act(-HOME_W / 2 + 1.4, 0, 2.2, () => (mine() ? 'Régler l’accès à la maison' : null), () => this.openSettings(plot));
+    k.label(homeKind(plot).name.toUpperCase(), '#3a2a1a', '#f4e4b8', 1.6, 0.5, -W / 2 + 0.07, 2.2, 0, Math.PI / 2);
+    k.act(-W / 2 + 1.4, 0, 2.2, () => (mine() ? 'Régler l’accès au logement' : null), () => this.openSettings(plot));
     // paillasson
-    k.box(1.6, 0.03, 0.8, 0x44302a, 0, 0.02, HOME_D / 2 - 0.5, k.g, false);
+    k.box(1.6, 0.03, 0.8, 0x44302a, 0, 0.02, D / 2 - 0.5, k.g, false);
     void ctx;
     this.renderFurniture(plot);
   }
@@ -406,7 +419,7 @@ export class HomeSystem {
   private openSettings(plot: number) {
     const view = this.views.get(plot);
     if (!view?.mine) return;
-    this.ui.openSettings(view.owner, view.perm, view.allowed ?? [], {
+    this.ui.openSettings(`${homeKind(plot).icon} ${homeTitle(plot, view.owner)}`, view.perm, view.allowed ?? [], {
       save: (perm, allowed) => this.host.send({ t: 'settings', perm, allowed }),
       leave: () => {
         this.host.send({ t: 'release' });
@@ -445,7 +458,7 @@ export class HomeSystem {
       const def = furnitureDef(f.id);
       if (!def) continue;
       const fp = footprint(def, f.rot);
-      const lx = f.x + fp.w / 2 - HOME_W / 2, lz = f.z + fp.d / 2 - HOME_D / 2;
+      const lx = f.x + fp.w / 2 - k.w / 2, lz = f.z + fp.d / 2 - k.d / 2;
       const g = makeFurniture(def, f.rot);
       g.position.set(lx, FLOOR_Y, lz);
       g.userData['uid'] = f.uid;
@@ -521,7 +534,7 @@ export class HomeSystem {
     if (!this.decorating || !view) return;
     const items = this.furnitureOwned();
     if (this.selected && !items.some((i) => i.id === this.selected)) this.selected = items[0]?.id ?? null;
-    const state: DecorState = { items, selected: this.selected, pickup: this.pickup, count: view.furniture.length, max: MAX_FURNITURE, status: this.status };
+    const state: DecorState = { items, selected: this.selected, pickup: this.pickup, count: view.furniture.length, max: homeKind(view.plot).maxFurniture, status: this.status };
     this.ui.setDecor(state, {
       select: (id) => {
         this.selected = id;
@@ -542,7 +555,8 @@ export class HomeSystem {
     const view = this.myView();
     const kit = this.currentPlot === null ? undefined : this.kits.get(this.currentPlot);
     if (!view || !kit || !this.ctx.interiors?.inside) return this.setDecorating(false);
-    const locked = document.pointerLockElement === this.ctx.renderer.domElement;
+    // au doigt (pas de verrouillage du pointeur) : on vise le centre de l'écran et le bouton « Poser » remplace le clic
+    const locked = document.pointerLockElement === this.ctx.renderer.domElement || this.input.touchMode;
     // point visé sur le sol
     this.raycaster.setFromCamera(new T.Vector2(0, 0), this.ctx.camera);
     const ray = this.raycaster.ray;
@@ -567,9 +581,9 @@ export class HomeSystem {
       return;
     }
     const fp = footprint(def, this.rot);
-    const x = Math.round(lx + HOME_W / 2 - fp.w / 2);
-    const z = Math.round(lz + HOME_D / 2 - fp.d / 2);
-    const err: PlaceError | null = checkPlacement(view.furniture, def.id, x, z, this.rot);
+    const x = Math.round(lx + kit.w / 2 - fp.w / 2);
+    const z = Math.round(lz + kit.d / 2 - fp.d / 2);
+    const err: PlaceError | null = checkPlacement(view.furniture, def.id, x, z, this.rot, undefined, kit);
     const key = `${def.id}|${this.rot}`;
     if (this.ghostKey !== key) {
       this.ghostKey = key;
@@ -588,7 +602,7 @@ export class HomeSystem {
       this.ghost.add(this.ghostModel);
       this.footprintPlane.scale.set(fp.w, fp.d, 1);
     }
-    const cx = kit.ox + x + fp.w / 2 - HOME_W / 2, cz = kit.oz + z + fp.d / 2 - HOME_D / 2;
+    const cx = kit.ox + x + fp.w / 2 - kit.w / 2, cz = kit.oz + z + fp.d / 2 - kit.d / 2;
     this.ghost.position.set(cx, FLOOR_Y, cz);
     this.footprintPlane.position.set(0, 0.04, 0);
     (this.footprintPlane.material as T.MeshBasicMaterial).color.setHex(err ? 0xe63946 : 0x4cd964);
@@ -620,7 +634,7 @@ export class HomeSystem {
       this.ghostKey = '';
     }
     this.footprintPlane.scale.set(fp.w, fp.d, 1);
-    this.ghost.position.set(kit.ox + piece.x + fp.w / 2 - HOME_W / 2, FLOOR_Y, kit.oz + piece.z + fp.d / 2 - HOME_D / 2);
+    this.ghost.position.set(kit.ox + piece.x + fp.w / 2 - kit.w / 2, FLOOR_Y, kit.oz + piece.z + fp.d / 2 - kit.d / 2);
     (this.footprintPlane.material as T.MeshBasicMaterial).color.setHex(0xffb703);
     this.ghost.visible = true;
   }

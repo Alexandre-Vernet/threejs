@@ -44,6 +44,8 @@ export function scatterTrees(ctx: Ctx) {
 
   // sous-bois
   for (const t of ctx.treeZones) fill(t.zone, t.count);
+  // alignements (rues plantées)
+  for (const t of ctx.treeSpots ?? []) place(t.x, t.z, true);
   // arbres épars dans tout le village (arrière-cours, bords de champs…)
   fill({ minX: -L.mapLimit, maxX: L.mapLimit, minZ: -L.mapLimit, maxZ: L.mapLimit }, 560);
 

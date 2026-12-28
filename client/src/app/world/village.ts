@@ -28,6 +28,7 @@ import { buildObservatory } from './observatory';
 import { buildFireStation } from './firestation';
 import { buildFerris } from './ferris';
 import { buildDistricts } from './district';
+import { buildResidential } from './residential';
 import { updateDayFill } from './kit';
 import { buildStreetProps } from './streetprops';
 import { buildStreets } from './buildings';
@@ -202,6 +203,7 @@ export class Village {
     hud.setLoading(0.94, 'Les nouveaux quartiers…');
     await new Promise((r) => setTimeout(r));
     buildDistricts(ctx);
+    buildResidential(ctx);
     buildGame(ctx);
     scatterTrees(ctx);
     scatterGrassDetail(ctx);
@@ -451,7 +453,7 @@ export class Village {
     this.multiplayer?.update(dt);
     ctx.sfx.listener.copy(this.camera.position);
     player.updateInteractions();
-    this.touch?.sync({ inCar: player.inCar, flying: player.flying, prompt: hud.promptVisible ? 'oui' : null });
+    this.touch?.sync({ inCar: player.inCar, flying: player.flying, prompt: hud.promptVisible ? 'oui' : null, decorating: !!this.multiplayer?.homes?.decorating });
     ctx.env.update(dt, player.pos, this.camera);
     updateDayFill(ctx.env.night);
     const indoor = !!ctx.interiors?.inside;

@@ -89,11 +89,17 @@ export default async function (browser, t) {
     await p.evaluate(() => window.__village.bigmap.isOpen),
   );
   await p.click('.bigmap-tools button[title="Fermer"]');
-  await p.keyboard.down('ShiftLeft');
-  await sleep(1200);
-  await holdKey(p, 'KeyN', 1500);
-  await p.keyboard.up('ShiftLeft');
-  await sleep(1500);
+  // rendu logiciel lent : on réessaie tant que la minimap est visible
+  for (let k = 0; k < 3; k++) {
+    if (await p.evaluate(() => document.getElementById('minimap').classList.contains('hidden')))
+      break;
+    await p.keyboard.down('ShiftLeft');
+    await sleep(1200);
+    await holdKey(p, 'KeyN', 1500);
+    await p.keyboard.up('ShiftLeft');
+    await sleep(1500);
+    if (await p.evaluate(() => window.__village.bigmap.isOpen)) await p.keyboard.press('Escape');
+  }
   t.check(
     'Maj+N masque la minimap',
     await p.evaluate(
