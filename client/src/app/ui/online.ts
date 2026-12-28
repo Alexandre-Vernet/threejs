@@ -66,6 +66,9 @@ export class OnlineUi {
   private form = h('form', 'rv-chat-form');
   private input = h('input', 'rv-chat-input');
   private chatBtn = h('button', 'rv-chat-btn', '💬');
+  /** accès tactile aux poches (K) et à la liste des joueurs (Tab) */
+  private pocketsBtn = h('button', 'rv-chat-btn rv-q-pockets', '🎒');
+  private playersBtn = h('button', 'rv-chat-btn rv-q-players', '👥');
   private chatEnabled = false;
   private lines: { el: HTMLElement; at: number }[] = [];
   private fadeTimer?: ReturnType<typeof setInterval>;
@@ -107,7 +110,19 @@ export class OnlineUi {
     this.chatBtn.type = 'button';
     this.chatBtn.title = 'Chat (Entrée)';
     this.chatBtn.addEventListener('click', () => this.openChat());
-    hud.append(this.chat, this.chatBtn, this.panel, this.pockets, this.menu);
+    for (const [b, title, fn] of [
+      [this.pocketsBtn, 'Poches (K)', () => this.togglePockets()],
+      [this.playersBtn, 'Joueurs (Tab)', () => this.togglePanel()],
+    ] as const) {
+      b.type = 'button';
+      b.title = title;
+      b.hidden = true;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fn();
+      });
+    }
+    hud.append(this.chat, this.chatBtn, this.pocketsBtn, this.playersBtn, this.panel, this.pockets, this.menu);
     this.pockets.hidden = true;
     this.menu.hidden = true;
     this.chat.hidden = true;
@@ -256,6 +271,7 @@ export class OnlineUi {
     this.chatEnabled = on;
     this.chat.hidden = !on;
     this.chatBtn.hidden = !on;
+    this.pocketsBtn.hidden = this.playersBtn.hidden = !on;
     this.statusEl.hidden = !on;
     if (!on) {
       this.closeChat(false);

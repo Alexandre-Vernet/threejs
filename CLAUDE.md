@@ -41,9 +41,9 @@ npm run server                 # serveur de jeu (tsx watch, port 3001)
 npm start                      # client Angular (port 4200, proxy /ws → 3001 via client/proxy.conf.json)
 npm run test:server            # tests server + shared (la vraie suite de tests)
 npm run typecheck              # shared, server, client
-npm run lint                   # eslint (shared, server)
-npm run format:check           # prettier (shared, server) ; formater aussi les fichiers client modifiés :
-npx prettier --write <fichiers>
+npm run lint                   # eslint (shared, server, client, e2e)
+npm run format:check           # prettier (shared, server, e2e) ; le client est exclu (.prettierignore : style compact)
+npm run e2e                    # tests dans le navigateur (client lancé avec npm start ; voir e2e/README.md)
 npm run load-test -w server -- ws://127.0.0.1:3001/ws 16 60   # test de charge (voir docs/EXPLOITATION.md)
 ```
 
@@ -73,21 +73,25 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
 
 ## Tests dans le navigateur
 
-Puppeteer (`puppeteer-core` + Chrome installé) dans un dossier temporaire hors du dépôt, avec deux contextes de
-navigateur pour simuler deux joueurs. Options Chrome : `--use-gl=angle --use-angle=swiftshader
---enable-unsafe-swiftshader --no-sandbox --disable-renderer-backgrounding --disable-background-timer-throttling`.
-Ouvrir `http://localhost:4200/?debug`, remplir `.rv-join-name`, cliquer `.rv-join-go`, puis piloter via
-`window.__village` (téléportation, `multiplayer.net.send`, `ctx.interactables`…). Pièges connus :
+Dans `e2e/` (puppeteer-core + Chrome installé, chemin dans `CHROME_PATH` au besoin) : `npm run e2e` lance toutes
+les suites, `npm run e2e -- 02-homes` une seule. Le script démarre son propre serveur de jeu (base en mémoire,
+limites relevées) ; le client doit tourner (`npm start`). Une nouvelle feature = une suite nouvelle ou complétée,
+**avec sa version mobile** (`newPage(browser, t, 'nom', 'iPhone 13 landscape')`). Détails et outils :
+[e2e/README.md](e2e/README.md). Le jeu se pilote via `window.__village` (`?debug`) ; `__village.perf.stats` donne
+images/s, dessins et triangles. Pièges connus :
 
-- **Limite de nouveaux profils** (10 par heure et par adresse) : utiliser des pseudos uniques à chaque essai et
-  lancer le serveur de test avec `MAX_NEW_PROFILES_PER_HOUR=100` (et `MAX_PER_IP=32` pour le test de charge).
+- **Limite de nouveaux profils** (10 par heure et par adresse) : `npm run e2e` la relève ; pour un serveur lancé à
+  la main, `MAX_NEW_PROFILES_PER_HOUR=100` (et `MAX_PER_IP=32` pour le test de charge). Pseudos uniques (`RUN`).
 - **Processus orphelin** : arrêter la tâche qui a lancé `tsx` laisse souvent le processus enfant sur le port 3001 ;
   le retrouver par son PID (port 3001, ligne de commande `tsx … src/index.ts`) et l'arrêter.
+- **Performance** : sur PC, `?debug` affiche le compteur en bas de l'écran ; viser 60 images/s sur PC et 30 sur
+  téléphone. La suite `01-village` échoue au-delà de 1500 appels de dessin par image (garde-fou de régression).
 - **Rendu logiciel lent** (1 à 2 images/s) : une touche n'est vue que si elle reste enfoncée au moins une image ;
   attendre plusieurs secondes avant de vérifier un effet du rendu. Forcer un `move` récent avant une requête dont le
   serveur vérifie la distance.
 - **`vite-error-overlay`** passager pendant que le serveur de dev recompile : relancer.
-- Mobile : `page.emulate(KnownDevices['iPhone 13 landscape'])` et `page.tap(...)`.
+- Mobile : `page.emulate(KnownDevices['iPhone 13 landscape'])` et `page.tap(...)`. Une touche clavier sans bouton
+  passe par le menu ☰ (`ui/touch.ts`, entrées affichées selon le contexte via `TouchContext`).
 
 ## Déploiement
 

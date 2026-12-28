@@ -5,7 +5,6 @@ import { pay } from './civic';
 import { Ctx } from './context';
 import { STOCKS, WOOD, art, bistro, counter, glass, metal, plant, rug, shelfUnit } from './furniture';
 import { FloorKind, RoomKit, RoomSpec } from './interiors';
-import { mat } from './kit';
 import { Purchase } from './shops2';
 
 /** Boutiques : une pièce meublée par commerce (comptoir, rayonnages, tables…) avec son commerçant et son achat. */

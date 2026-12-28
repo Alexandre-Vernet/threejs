@@ -1,0 +1,44 @@
+# Tests dans le navigateur
+
+Ces tests jouent au jeu comme des joueurs : ils ouvrent de vrais onglets Chrome (sans écran), rejoignent le village,
+se téléportent, parlent aux habitants, emménagent, montent en voiture… et vérifient le résultat.
+
+```bash
+npm start          # dans un terminal : le client sur http://localhost:4200
+npm run e2e        # dans un autre : toutes les suites
+npm run e2e -- 02-homes 05-mobile   # seulement certaines suites
+```
+
+`npm run e2e` démarre lui-même un serveur de jeu sur le port 3001 (base en mémoire : monde neuf à chaque fois,
+limites de profils relevées). Si un serveur tourne déjà sur ce port, arrêtez-le, ou relancez avec
+`E2E_REUSE_SERVER=1` (il doit alors avoir `MAX_NEW_PROFILES_PER_HOUR` et `MAX_PER_IP` relevés).
+
+Les captures d'écran sont écrites dans `e2e/out/` (ignoré par git). La sortie liste chaque vérification, puis un
+bilan par suite ; le code de sortie est 1 si une vérification échoue.
+
+## Suites
+
+| Suite        | Ce qui est vérifié                                                                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `01-village` | arrivée, guide des premiers pas, deux joueurs se voient et discutent, son et musique (`M`), compteur de performance et garde-fou sur le nombre de dessins, bouton « Admin » masqué en ligne |
+| `02-homes`   | emménager, kit de meubles, poser un meuble, entrer chez soi, mode décoration, **déménager** (ancienne maison libérée, meubles rendus, pas de second kit), quitter, reprendre une maison     |
+| `03-social`  | saison, voiture partagée (monter, suivre, avatar caché, descendre), ballon synchronisé, course entre joueurs avec prime                                                                     |
+| `04-map`     | redimensionnements sans effacer le canvas (anti-clignotement), grande carte (`N`, molette, `Échap`, clic sur la minimap, `Maj+N`)                                                           |
+| `05-mobile`  | iPhone émulé : boutons 💬 🎒 👥, liste des joueurs et code de récupération, menu ☰ selon le contexte (émotes, amis, décorer, tourner, terminer), carte au toucher                          |
+
+## Écrire une suite
+
+Un fichier `suites/NN-nom.mjs` exporte `async function (browser, t)` ; `t.check(libellé, condition, détail)`
+enregistre une vérification. Les outils communs sont dans `lib.mjs` : `newPage` (contexte isolé, appareil émulé
+possible), `join`, `teleport`, `interact` (déclenche l'interaction dont le libellé commence par un texte),
+`send` (message brut au serveur), `waitFor`, `holdKey`, `shot`. Les erreurs JavaScript des pages font échouer la
+suite.
+
+Pièges du rendu logiciel (1 à 2 images par seconde) :
+
+- une touche doit rester enfoncée au moins une image : `holdKey(page, 'KeyN', 900)` plutôt que `keyboard.press` ;
+- laisser plusieurs secondes avant de vérifier un effet du rendu ;
+- conduire ou viser est trop lent : envoyer directement les messages au serveur (`send`) ;
+- les pseudos doivent être uniques d'un essai à l'autre (`RUN`) ;
+- le serveur de développement peut afficher une erreur passagère pendant qu'il recompile : `join` recharge la
+  page tant qu'elle est là ; ne modifiez pas le client pendant un test.

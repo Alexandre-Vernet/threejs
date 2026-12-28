@@ -333,6 +333,10 @@ body.touch {
   background: rgba(15, 20, 30, 0.85);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
 
+  .menu-item[hidden] {
+    display: none;
+  }
+
   .menu-item {
     display: flex;
     align-items: center;
@@ -634,6 +638,30 @@ body.touch {
     right: 14px;
     bottom: 160px;
   }
+
+  /* poches et joueurs : au-dessus du chat, même colonne */
+  .hud .rv-q-pockets:not([hidden]) {
+    bottom: 206px;
+  }
+
+  .hud .rv-q-players:not([hidden]) {
+    bottom: 252px;
+  }
+}
+
+body.touch .hud .rv-chat-btn:not([hidden]) {
+  display: block;
+  left: auto;
+  right: 14px;
+  bottom: 160px;
+}
+
+body.touch .hud .rv-q-pockets:not([hidden]) {
+  bottom: 206px;
+}
+
+body.touch .hud .rv-q-players:not([hidden]) {
+  bottom: 252px;
 }
 
 .hud .rv-players {
@@ -1482,4 +1510,21 @@ body.touch .festival-panel {
 
 body.touch .bigmap .bigmap-hint {
   display: none;
+}
+
+/* ---------- Compteur de performance (?debug, ui/perf.ts) ---------- */
+
+.perf-meter {
+  position: fixed;
+  left: 50%;
+  bottom: calc(4px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #9fe7a8;
+  font: 600 11px ui-monospace, Consolas, monospace;
+  pointer-events: none;
+  white-space: nowrap;
 }

@@ -73,7 +73,7 @@ export class RideSystem {
   }
 
   /** vrai si j'ai des passagers */
-  private get driving(): boolean {
+  get driving(): boolean {
     return !!this.view && this.view.car === this.selfId && this.view.riders.length > 0;
   }
 

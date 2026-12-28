@@ -316,7 +316,7 @@ export class Hub {
       case 'donate':
         return this.onDonate(s, msg.item, msg.rid);
       case 'claim':
-        return this.onClaim(s, msg.plot);
+        return msg.move ? this.onMove(s, msg.plot) : this.onClaim(s, msg.plot);
       case 'release':
         return this.onRelease(s);
       case 'visit':
@@ -904,11 +904,29 @@ export class Hub {
     this.sendInventory(s);
     this.broadcastHomes();
     this.homeResult(s, 'release', r, r.home.plot);
-    // ceux qui visitaient sont reconduits dehors
+    this.evictVisitors(r.home.plot);
+  }
+
+  /** Déménagement : l'ancienne maison est libérée (meubles rendus), la nouvelle attribuée. */
+  private onMove(s: Session, plot: number) {
+    const r = this.housing.move(s.profile!, plot);
+    if (!r.ok) return this.homeResult(s, 'claim', r, plot);
+    this.log(`🏠 ${s.name} déménage de la maison n°${r.old.plot} à la n°${plot}`);
+    this.sendInventory(s);
+    this.broadcastHomes();
+    this.homeResult(s, 'release', { ok: true }, r.old.plot);
+    this.evictVisitors(r.old.plot);
+    this.homeResult(s, 'claim', r, plot);
+    this.pushMailbox(s.profile!.tokenHash);
+    this.pushHome(r.home);
+  }
+
+  /** Ceux qui visitaient une maison libérée sont reconduits dehors. */
+  private evictVisitors(plot: number) {
     for (const t of this.players.values()) {
-      if (t.viewing !== r.home.plot) continue;
+      if (t.viewing !== plot) continue;
       t.viewing = undefined;
-      this.homeResult(t, 'evicted', { ok: false, error: 'unknown' }, r.home.plot);
+      this.homeResult(t, 'evicted', { ok: false, error: 'unknown' }, plot);
     }
   }
 

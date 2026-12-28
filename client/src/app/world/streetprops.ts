@@ -5,7 +5,6 @@ import { box, cyl, mat, signTexture } from './kit';
 import { ARMS, L, armPoint } from './layout';
 import { PlayerCar } from './player';
 import { addBench, addSign, addTrashBin } from './props';
-import { makeCar } from './vehicle';
 
 function addBusStop(ctx: Ctx, x: number, z: number, yaw: number) {
   const g = new T.Group();
@@ -27,7 +26,7 @@ function addBusStop(ctx: Ctx, x: number, z: number, yaw: number) {
 
 /** Parking avec des voitures garées, panneaux, arrêt de bus, mobilier urbain, et la voiture du joueur. */
 export function buildStreetProps(ctx: Ctx) {
-  const { scene, rng } = ctx;
+  const { scene } = ctx;
 
   // panneaux « 30 » avant chaque entrée de rond-point
   for (const arm of ARMS) {

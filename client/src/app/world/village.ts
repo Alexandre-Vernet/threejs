@@ -6,6 +6,7 @@ import { Input } from '../core/input';
 import { Rng } from '../core/rng';
 import { Hud } from '../ui/hud';
 import { BigMap } from '../ui/bigmap';
+import { PerfMeter } from '../ui/perf';
 import { Minimap } from '../ui/minimap';
 import { TouchControls, isTouchDevice } from '../ui/touch';
 import { Ctx, Interactable } from './context';
@@ -57,6 +58,8 @@ export class Village {
   player!: Player;
   private minimap!: Minimap;
   private bigmap!: BigMap;
+  /** compteur de performance (?debug) */
+  perf?: PerfMeter;
   npcs?: Npcs;
   traffic?: Traffic;
   race?: Race;
@@ -222,7 +225,10 @@ export class Village {
     new Birds(ctx, new T.Vector3(62, 0, -50));
 
     this.applyUrlParams();
-    if (new URLSearchParams(location.search).has('debug')) (window as unknown as Record<string, unknown>)['__village'] = this;
+    if (new URLSearchParams(location.search).has('debug')) {
+      (window as unknown as Record<string, unknown>)['__village'] = this;
+      this.perf = new PerfMeter(this.renderer);
+    }
     this.player.update(0);
     this.minimap = new Minimap(hud.minimapCanvas, ctx);
     this.bigmap = new BigMap(ctx, (g) => this.minimap.paintBackground(g), this.canvas);
@@ -264,6 +270,13 @@ export class Village {
     new Guide(ctx, () => this.player.pos);
     this.multiplayer = new Multiplayer(ctx, this.player, this.canvas, this.input);
     if (this.circuit && this.race) this.multiplayer.attachCircuit(this.circuit, this.race);
+    const mp = this.multiplayer;
+    this.touch.context = () => ({
+      online: mp.net.online,
+      atOwnHome: mp.homes.atOwnHome,
+      decorating: mp.homes.decorating,
+      hasPassengers: mp.rides.driving,
+    });
     if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
@@ -316,9 +329,11 @@ export class Village {
     const loop = (now: number) => {
       if (this.disposed) return;
       this.raf = requestAnimationFrame(loop);
-      const dt = Math.min(Math.max((now - this.last) / 1000, 0), 0.1);
+      const raw = now - this.last;
+      const dt = Math.min(Math.max(raw / 1000, 0), 0.1);
       this.last = now;
       this.frame(dt);
+      this.perf?.tick(raw);
     };
     this.raf = requestAnimationFrame(loop);
   }

@@ -5,7 +5,6 @@ import {
   MUSEUM_ITEMS,
   RECIPES,
   SHOP_BUYS,
-  SHOP_GOODS,
   countItem,
   dayIndex,
   decodeSnap,

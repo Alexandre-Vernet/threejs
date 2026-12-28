@@ -68,7 +68,7 @@ export class Sfx {
       if (this.ctx.state === 'suspended') await this.ctx.resume();
       return;
     }
-    const Ctor = window.AudioContext ?? (window as any)['webkitAudioContext'];
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
     this.ctx = new Ctor();
     this.master = this.ctx.createGain();

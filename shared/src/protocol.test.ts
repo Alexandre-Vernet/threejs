@@ -174,4 +174,16 @@ describe('messages sociaux', () => {
     // nettement plus court que la liste d'objets
     assert.ok(JSON.stringify(p).length < JSON.stringify(list).length / 2);
   });
+
+  it('lit la demande de déménagement', () => {
+    assert.deepEqual(parseClientMessage(JSON.stringify({ t: 'claim', plot: 2, move: true })), {
+      t: 'claim',
+      plot: 2,
+      move: true,
+    });
+    assert.deepEqual(parseClientMessage(JSON.stringify({ t: 'claim', plot: 2, move: 'oui' })), {
+      t: 'claim',
+      plot: 2,
+    });
+  });
 });

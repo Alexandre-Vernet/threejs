@@ -707,6 +707,24 @@ describe('maisons', () => {
     assert.equal(a.conn.last('homeResult')?.error, 'has-home');
   });
 
+  it('déménager : le visiteur de l’ancienne maison est reconduit dehors, le village voit le changement', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    const b = open('Bobby', 'token-bobby-0002');
+    a.send({ t: 'claim', plot: 3 });
+    b.send({ t: 'visit', plot: 3 });
+    a.send({ t: 'claim', plot: 6, move: true });
+    assert.deepEqual(a.conn.last('homeResult'), {
+      t: 'homeResult',
+      op: 'claim',
+      ok: true,
+      plot: 6,
+    });
+    assert.deepEqual(b.conn.last('homes')?.homes, [{ plot: 6, owner: 'Alice' }]);
+    assert.equal(b.conn.last('homeResult')?.op, 'evicted');
+    assert.equal(a.conn.last('home')?.view.plot, 6);
+  });
+
   it('décorer : le propriétaire et les visiteurs voient chaque changement', () => {
     const { open } = village();
     const a = open('Alice', 'token-alice-0001');

@@ -37,7 +37,7 @@ export interface HomeHost {
 
 const ERROR_TEXT: Partial<Record<HomeError, string>> = {
   taken: 'Cette maison est déjà habitée.',
-  'has-home': 'Vous avez déjà une maison : quittez-la d’abord pour en changer.',
+  'has-home': 'Vous avez déjà un logement : quittez-le ou déménagez.',
   'no-home': 'Il faut d’abord une maison.',
   locked: '🔒 Cette maison est fermée aux visiteurs.',
   full: '🎒 Vos poches sont pleines.',
@@ -198,7 +198,7 @@ export class HomeSystem {
     }
     if (r.op === 'claim') {
       this.myPlot = r.plot ?? null;
-      hud.banner('🏠 Bienvenue chez vous !', 'Meubles offerts dans vos poches · une lettre du maire vous attend dans la boîte aux lettres', 6000);
+      hud.banner('🏠 Bienvenue chez vous !', 'Vos meubles sont dans vos poches (F pour décorer) · une lettre du maire vous attend dans la boîte aux lettres', 6000);
       this.ctx.sfx.melody([523, 659, 784, 1047], 0.13);
     } else if (r.op === 'release') {
       this.myPlot = null;
@@ -258,8 +258,16 @@ export class HomeSystem {
       ctx.interactables.push({
         pos: spot,
         radius: 1.9,
-        label: () => (this.host.online() && !this.summaries.has(plot) && this.myPlot === null ? 'Emménager dans cette maison (gratuit)' : null),
-        action: () => this.host.send({ t: 'claim', plot }),
+        label: () => {
+          if (!this.host.online() || this.summaries.has(plot)) return null;
+          return this.myPlot === null ? 'Emménager ici (gratuit)' : 'Déménager ici (vos meubles reviennent dans vos poches)';
+        },
+        action: () => {
+          if (this.myPlot === null) return this.host.send({ t: 'claim', plot });
+          // un seul logement par joueur : on quitte l'ancien, ses meubles reviennent dans les poches
+          if (confirm('Déménager ici ? Vous quitterez votre logement actuel et vos meubles reviendront dans vos poches.'))
+            this.host.send({ t: 'claim', plot, move: true });
+        },
       });
       // boîte aux lettres
       ctx.interactables.push({
@@ -470,6 +478,11 @@ export class HomeSystem {
     if (this.currentPlot === null || this.currentPlot !== this.myPlot) return undefined;
     const v = this.views.get(this.currentPlot);
     return v?.mine ? v : undefined;
+  }
+
+  /** dans sa propre maison, en ligne : la décoration est possible */
+  get atOwnHome(): boolean {
+    return this.host.online() && !!this.myView();
   }
 
   toggleDecor() {

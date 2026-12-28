@@ -52,6 +52,35 @@ describe('emménager', () => {
     assert.equal(housing.get(1), undefined);
   });
 
+  it('quitter rend les meubles posés, et on peut reprendre une autre maison (sans second kit)', () => {
+    housing.claim(alice, 3);
+    assert.equal(housing.place(alice, 'bed', 4, 2, 0).ok, true);
+    assert.equal(countItem(alice.inventory, 'bed'), 0);
+    const left = housing.release(alice);
+    assert.equal(left.ok, true);
+    assert.equal(countItem(alice.inventory, 'bed'), 1, 'le lit revient dans les poches');
+    assert.equal(housing.get(3), undefined, 'la maison est libre');
+    const again = housing.claim(alice, 9);
+    assert.equal(again.ok, true);
+    for (const s of STARTER_FURNITURE)
+      assert.equal(countItem(alice.inventory, s.id), s.qty, `${s.id} : pas de second kit offert`);
+  });
+
+  it('déménage en une fois : ancienne maison libérée, meubles rendus, nouvelle attribuée', () => {
+    housing.claim(alice, 3);
+    housing.place(alice, 'table', 4, 2, 0);
+    housing.claim(bob, 5);
+    assert.deepEqual(housing.move(alice, 5), { ok: false, error: 'taken' });
+    assert.equal(housing.byOwner('hash-Alice')?.plot, 3, 'refus : rien ne change');
+    assert.deepEqual(housing.move(alice, 3), { ok: false, error: 'invalid' });
+    const r = housing.move(alice, 8);
+    assert.equal(r.ok, true);
+    assert.equal(housing.byOwner('hash-Alice')?.plot, 8);
+    assert.equal(housing.get(3), undefined);
+    assert.equal(countItem(alice.inventory, 'table'), 1);
+    assert.deepEqual(housing.move(bob, PLOT_COUNT), { ok: false, error: 'unknown' });
+  });
+
   it('survit à un redémarrage du serveur', () => {
     housing.claim(alice, 7);
     const again = new Housing(store, () => now);

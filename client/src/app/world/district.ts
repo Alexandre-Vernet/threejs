@@ -1,10 +1,10 @@
 import * as T from 'three';
-import { headingY, rand } from '../core/rng';
+import { headingY } from '../core/rng';
 import { buildShop } from './buildings';
 import {
   buildApartments, buildBowling, buildConcertHall, buildGarage, buildGasStation, buildGym, buildHospital, buildLibrary,
   buildMuseum, buildPolice, buildSchool, buildSkatepark, buildSquare, buildStadium, buildSupermarket, buildTennis,
-  buildWaterTower, pay,
+  buildWaterTower,
 } from './civic';
 import { Ctx } from './context';
 import { box, cyl, mat, signTexture } from './kit';

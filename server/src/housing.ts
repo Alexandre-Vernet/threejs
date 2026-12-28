@@ -23,6 +23,9 @@ import {
 import { maskBannedWords } from './profanity';
 import type { HomeRecord, MailRecord, Profile, ProfileStore } from './store';
 
+/** Marque (dans `Profile.claims`) : le kit de meubles de bienvenue a déjà été offert à ce profil. */
+const KIT_CLAIM = 'home:kit';
+
 export type HomeResult<T = object> = ({ ok: true } & T) | { ok: false; error: HomeError };
 const fail = (error: HomeError): { ok: false; error: HomeError } => ({ ok: false, error });
 
@@ -121,18 +124,24 @@ export class Housing {
 
   // ---------- emménager / partir ----------
 
-  claim(p: Profile, plot: number): HomeResult<{ home: HomeRecord }> {
+  claim(p: Profile, plot: number): HomeResult<{ home: HomeRecord; firstHome: boolean }> {
     if (!Number.isInteger(plot) || plot < 0 || plot >= PLOT_COUNT) return fail('unknown');
     if (this.byOwner(p.tokenHash)) return fail('has-home');
     if (this.homes.has(plot)) return fail('taken');
-    // le kit de meubles doit tenir dans les poches : tout ou rien
-    let inventory = p.inventory;
-    for (const s of STARTER_FURNITURE) {
-      const next = addToInventory(inventory, s.id, s.qty);
-      if (!next) return fail('full');
-      inventory = next;
+    // le kit de meubles n'est offert qu'une fois par profil : sinon, quitter puis reprendre une maison en boucle
+    // fabriquerait des meubles à volonté (qu'on peut ensuite offrir par courrier ou échanger)
+    const firstHome = !p.claims[KIT_CLAIM];
+    if (firstHome) {
+      // le kit doit tenir dans les poches : tout ou rien
+      let inventory = p.inventory;
+      for (const s of STARTER_FURNITURE) {
+        const next = addToInventory(inventory, s.id, s.qty);
+        if (!next) return fail('full');
+        inventory = next;
+      }
+      p.inventory = inventory;
+      p.claims[KIT_CLAIM] = this.now();
     }
-    p.inventory = inventory;
     const home: HomeRecord = {
       plot,
       ownerHash: p.tokenHash,
@@ -148,10 +157,29 @@ export class Housing {
     this.store.addMail({
       toHash: p.tokenHash,
       from: 'Le maire',
-      text: 'Bienvenue chez vous ! Voici quelques meubles pour commencer. Posez-les avec le mode décoration (touche F), et fabriquez-en d’autres à l’établi avec vos trouvailles.',
+      text: firstHome
+        ? 'Bienvenue chez vous ! Voici quelques meubles pour commencer. Posez-les avec le mode décoration (touche F), et fabriquez-en d’autres à l’établi avec vos trouvailles.'
+        : 'Bienvenue dans votre nouveau logement ! Vos meubles sont dans vos poches : installez-les avec le mode décoration (touche F).',
       at: this.now(),
     });
-    return { ok: true, home };
+    return { ok: true, home, firstHome };
+  }
+
+  /**
+   * Déménagement : quitte la maison actuelle (meubles rendus dans les poches) et prend celle-ci, en une seule
+   * opération. Rien ne change si la nouvelle maison n'est pas libre ou si les meubles ne tiennent pas dans les poches.
+   */
+  move(p: Profile, plot: number): HomeResult<{ home: HomeRecord; old: HomeRecord }> {
+    if (!Number.isInteger(plot) || plot < 0 || plot >= PLOT_COUNT) return fail('unknown');
+    const current = this.byOwner(p.tokenHash);
+    if (!current) return fail('no-home');
+    if (current.plot === plot) return fail('invalid');
+    if (this.homes.has(plot)) return fail('taken');
+    const left = this.release(p);
+    if (!left.ok) return left;
+    const r = this.claim(p, plot);
+    if (!r.ok) return r; // impossible ici : la maison est libre et le kit déjà reçu
+    return { ok: true, home: r.home, old: left.home };
   }
 
   /** Quitte la maison : tous les meubles reviennent dans les poches (il faut la place nécessaire). */
@@ -165,6 +193,7 @@ export class Housing {
       inventory = next;
     }
     p.inventory = inventory;
+    p.claims[KIT_CLAIM] ??= home.claimedAt; // maisons prises avant l'arrivée de cette marque : le kit a été donné
     this.homes.delete(home.plot);
     this.store.deleteHome(home.plot);
     return { ok: true, home };

@@ -12,6 +12,20 @@ export interface TouchState {
   prompt: string | null;
 }
 
+/** Contexte du jeu qui fait apparaître des entrées du menu ☰ (en ligne, chez soi, en décoration, avec passagers). */
+export interface TouchContext {
+  online: boolean;
+  atOwnHome: boolean;
+  decorating: boolean;
+  hasPassengers: boolean;
+}
+
+/** Simule une touche du clavier : les modules qui écoutent `keydown` réagissent exactement comme au clavier. */
+const pressKey = (code: string) => {
+  window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }));
+  window.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
+};
+
 interface Btn {
   el: HTMLButtonElement;
   action?: Action;
@@ -41,6 +55,9 @@ export class TouchControls {
   private btns: Record<string, Btn> = {};
   private lastKey = '';
   private handlers: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
+  private menuItems: { el: HTMLElement; when?: (c: TouchContext) => boolean }[] = [];
+  /** fourni par le village : état du jeu pour adapter le menu */
+  context: () => TouchContext = () => ({ online: false, atOwnHome: false, decorating: false, hasPassengers: false });
 
   constructor(private canvas: HTMLCanvasElement, private input: Input, private hud: Hud, private onStart: () => void) {}
 
@@ -105,7 +122,13 @@ export class TouchControls {
     // menu ☰ : toutes les autres touches
     this.button(r, 'menu', '☰', 'tbtn menu-btn', undefined, false, () => this.toggleMenu());
     this.menu.className = 'touch-menu hidden';
-    const items: [string, string, () => void][] = [
+    const items: [string, string, () => void, ((c: TouchContext) => boolean)?][] = [
+      ['🛋️', 'Décorer ma maison', () => pressKey('KeyF'), (c) => c.atOwnHome && !c.decorating],
+      ['✅', 'Terminer la décoration', () => pressKey('KeyF'), (c) => c.decorating],
+      ['🔄', 'Tourner le meuble', () => pressKey('KeyR'), (c) => c.decorating],
+      ['🚗', 'Mes passagers', () => pressKey('KeyX'), (c) => c.hasPassengers],
+      ['😀', 'Émotes', () => pressKey('KeyG'), (c) => c.online],
+      ['🤝', 'Amis', () => pressKey('KeyL'), (c) => c.online],
       ['📜', 'Journal de quêtes', () => this.input.tapVirtual('journal')],
       ['📸', 'Photo', () => this.input.tapVirtual('photo')],
       ['🕊️', 'Mode vol', () => this.input.tapVirtual('fly')],
@@ -117,19 +140,21 @@ export class TouchControls {
       ['📻', 'Radio (voiture)', () => this.input.tapVirtual('radio')],
       ['🎵', 'Son et musique', () => this.input.tapVirtual('sound')],
       ['❔', 'Aide', () => this.input.tapVirtual('help')],
-      ['🛠️', 'Admin : +20 🪙', () => document.getElementById('admin')?.click()],
+      // triche du mode hors ligne : en ligne, le serveur tient les comptes
+      ['🛠️', 'Admin : +20 🪙', () => document.getElementById('admin')?.click(), (c) => !c.online],
       ['⛶', 'Plein écran', () => this.fullscreen()],
     ];
-    for (const [icon, label, fn] of items) {
+    for (const [icon, label, fn, when] of items) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'menu-item';
       b.innerHTML = `<span>${icon}</span>${label}`;
       this.bindTap(b, () => {
         fn();
-        if (label !== 'Plein écran') this.toggleMenu(false);
+        if (label !== 'Plein écran' && label !== 'Tourner le meuble') this.toggleMenu(false);
       });
       this.menu.appendChild(b);
+      this.menuItems.push({ el: b, when });
     }
     r.appendChild(this.menu);
 
@@ -196,6 +221,10 @@ export class TouchControls {
 
   private toggleMenu(force?: boolean) {
     const open = force ?? this.menu.classList.contains('hidden');
+    if (open) {
+      const c = this.context();
+      for (const it of this.menuItems) it.el.hidden = !!it.when && !it.when(c);
+    }
     this.menu.classList.toggle('hidden', !open);
   }
 

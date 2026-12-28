@@ -172,6 +172,8 @@ export interface DonateMessage {
 export interface ClaimMessage {
   t: 'claim';
   plot: number;
+  /** déménager : quitter sa maison actuelle (meubles rendus) pour celle-ci */
+  move?: boolean;
 }
 
 /** Quitter sa maison (les meubles reviennent dans les poches). */
@@ -774,6 +776,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     case 'visit': {
       const { plot } = data;
       if (!isInt(plot, 0, PLOT_COUNT - 1)) return null;
+      if (data['t'] === 'claim' && data['move'] === true) return { t: 'claim', plot, move: true };
       return { t: data['t'] as 'claim' | 'visit', plot };
     }
     case 'release':
