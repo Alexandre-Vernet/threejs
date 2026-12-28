@@ -277,13 +277,17 @@ describe('chat', () => {
     assert.match(a.conn.last('notice')!.text, /déjà envoyé/);
   });
 
-  it('donne l’historique récent aux nouveaux arrivants', () => {
+  it('ne montre pas aux nouveaux arrivants les messages envoyés avant leur connexion', () => {
     const a = join('Alice');
     a.send({ t: 'chat', text: 'premier' });
     const b = join('Bob');
+    assert.equal('history' in (b.conn.last('welcome') ?? {}), false);
+    assert.equal(b.conn.of('chat').length, 0, 'aucun message ancien reçu');
+    // les messages envoyés ensuite lui parviennent normalement
+    a.send({ t: 'chat', text: 'second' });
     assert.deepEqual(
-      b.conn.last('welcome')?.history.map((h) => h.text),
-      ['premier'],
+      b.conn.of('chat').map((m) => m.text),
+      ['second'],
     );
   });
 });

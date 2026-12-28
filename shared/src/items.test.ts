@@ -138,8 +138,12 @@ describe('marché', () => {
 });
 
 describe('boutiques à plusieurs articles', () => {
-  it('la quincaillerie vend la canne, le filet, la pelle et un lampadaire', () => {
-    assert.deepEqual(shopOffers('hardware'), ['rod', 'net', 'shovel', 'lamp']);
+  it('la quincaillerie vend la canne, le filet, la pelle, des luminaires et de l’électroménager', () => {
+    const offers = shopOffers('hardware');
+    assert.deepEqual(offers.slice(0, 3), ['rod', 'net', 'shovel']);
+    for (const id of ['lamp', 'chandelier', 'fridge', 'computer'])
+      assert.ok(offers.includes(id), id);
+    assert.equal(new Set(offers).size, offers.length, 'aucun doublon');
     assert.equal(shopGood('hardware')?.item.id, 'rod');
     assert.deepEqual(
       [

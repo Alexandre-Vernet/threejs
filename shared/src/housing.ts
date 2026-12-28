@@ -1,4 +1,4 @@
-import type { ItemDef } from './items';
+import { furnitureDef, type FurnitureDef } from './furniture';
 
 /** Maisons des joueurs : parcelles, meubles, règles de placement et d'accès. Partagé par le client et le serveur. */
 
@@ -14,11 +14,11 @@ export interface HomeKindDef {
 }
 
 export const HOME_KINDS: Readonly<Record<HomeKind, HomeKindDef>> = {
-  maison: { name: 'Maison', icon: '🏠', w: 14, d: 10, maxFurniture: 40 },
-  appartement: { name: 'Appartement', icon: '🏢', w: 12, d: 9, maxFurniture: 32 },
-  loft: { name: 'Loft', icon: '🏭', w: 18, d: 11, maxFurniture: 50 },
-  villa: { name: 'Villa', icon: '🏡', w: 22, d: 14, maxFurniture: 70 },
-  chateau: { name: 'Château', icon: '🏰', w: 30, d: 20, maxFurniture: 120 },
+  maison: { name: 'Maison', icon: '🏠', w: 14, d: 10, maxFurniture: 60 },
+  appartement: { name: 'Appartement', icon: '🏢', w: 12, d: 9, maxFurniture: 48 },
+  loft: { name: 'Loft', icon: '🏭', w: 18, d: 11, maxFurniture: 75 },
+  villa: { name: 'Villa', icon: '🏡', w: 22, d: 14, maxFurniture: 100 },
+  chateau: { name: 'Château', icon: '🏰', w: 30, d: 20, maxFurniture: 160 },
 };
 
 /** Parcelles 0 à 31 : les maisons des rues du village (numérotées dans l'ordre de construction). */
@@ -75,59 +75,6 @@ export const MAIL_MAX_LENGTH = 140;
 /** Nombre maximal de lettres dans une boîte aux lettres. */
 export const MAILBOX_CAPACITY = 20;
 
-/** Un meuble du catalogue. `layer: 'floor'` : tapis (se pose sous les autres meubles). */
-export interface FurnitureDef extends ItemDef {
-  /** emprise au sol en cases (largeur × profondeur, avant rotation) */
-  fw: number;
-  fd: number;
-  layer: 'floor' | 'object';
-  /** forme dessinée par le client */
-  model: string;
-}
-
-const f = (
-  id: string,
-  name: string,
-  icon: string,
-  fw: number,
-  fd: number,
-  model: string,
-  price?: number,
-  layer: 'floor' | 'object' = 'object',
-): FurnitureDef => ({
-  id,
-  name,
-  icon,
-  category: 'furniture',
-  fw,
-  fd,
-  layer,
-  model,
-  ...(price !== undefined ? { price } : {}),
-});
-
-/** Meubles : achetés chez l'antiquaire, le fleuriste et la quincaillerie, ou fabriqués à l'établi (sans prix). */
-export const FURNITURE: readonly FurnitureDef[] = [
-  f('chair', 'Chaise en bois', '🪑', 1, 1, 'chair', 3),
-  f('table', 'Table', '🟫', 2, 1, 'table', 6),
-  f('sofa', 'Canapé', '🛋️', 3, 1, 'sofa', 14),
-  f('bed', 'Lit', '🛏️', 2, 3, 'bed', 12),
-  f('shelf', 'Bibliothèque', '📚', 2, 1, 'shelf', 8),
-  f('wardrobe', 'Armoire', '🚪', 2, 1, 'wardrobe', 10),
-  f('tv', 'Télévision', '📺', 2, 1, 'tv', 15),
-  f('rug', 'Tapis', '🟥', 3, 2, 'rug', 6, 'floor'),
-  f('lamp', 'Lampadaire', '💡', 1, 1, 'lamp', 5),
-  f('plant', 'Plante verte', '🪴', 1, 1, 'plant', 4),
-  // fabriqués à l'établi
-  f('aquarium', 'Aquarium', '🐠', 2, 1, 'aquarium'),
-  f('lampe_lucioles', 'Lampe à lucioles', '🏮', 1, 1, 'firefly'),
-  f('vase', 'Vase fleuri', '🏺', 1, 1, 'vase'),
-  f('vitrine_fossile', 'Vitrine à fossiles', '🦴', 2, 1, 'fossilcase'),
-];
-
-const BY_ID = new Map(FURNITURE.map((d) => [d.id, d]));
-export const furnitureDef = (id: string): FurnitureDef | undefined => BY_ID.get(id);
-
 /** Recettes de l'établi : des trouvailles deviennent un meuble unique. */
 export interface CraftRecipe {
   id: string;
@@ -167,7 +114,8 @@ export function footprint(
   return rot % 2 === 0 ? { w: def.fw, d: def.fd } : { w: def.fd, d: def.fw };
 }
 
-export type PlaceError = 'unknown' | 'bounds' | 'door' | 'reserved' | 'overlap' | 'rotation';
+export type PlaceError =
+  'unknown' | 'bounds' | 'door' | 'reserved' | 'overlap' | 'rotation' | 'wall';
 
 const overlaps = (
   a: { x: number; z: number; w: number; d: number },
@@ -195,23 +143,38 @@ export function checkPlacement(
   const fp = footprint(def, rot);
   const box = { x, z, w: fp.w, d: fp.d };
   if (x < 0 || z < 0 || x + fp.w > size.w || z + fp.d > size.d) return 'bounds';
-  const door = doorZone(size.w, size.d);
-  if (overlaps(box, { x: door.x0, z: door.z0, w: door.x1 - door.x0, d: door.z1 - door.z0 }))
-    return 'door';
-  if (
-    overlaps(box, {
-      x: WORKBENCH_ZONE.x0,
-      z: WORKBENCH_ZONE.z0,
-      w: WORKBENCH_ZONE.x1 - WORKBENCH_ZONE.x0,
-      d: WORKBENCH_ZONE.z1 - WORKBENCH_ZONE.z0,
-    })
-  )
-    return 'reserved';
+  // un élément mural se pose contre un mur, le dos tourné vers lui : rot 0 = mur nord, 1 = ouest, 2 = sud, 3 = est
+  if (def.layer === 'wall') {
+    const onWall =
+      rot === 0
+        ? z === 0
+        : rot === 1
+          ? x === 0
+          : rot === 2
+            ? z + fp.d === size.d
+            : x + fp.w === size.w;
+    if (!onWall) return 'wall';
+  }
+  // un lustre est suspendu au plafond : la porte et l'établi ne le gênent pas
+  if (def.layer !== 'ceiling') {
+    const door = doorZone(size.w, size.d);
+    if (overlaps(box, { x: door.x0, z: door.z0, w: door.x1 - door.x0, d: door.z1 - door.z0 }))
+      return 'door';
+    if (
+      overlaps(box, {
+        x: WORKBENCH_ZONE.x0,
+        z: WORKBENCH_ZONE.z0,
+        w: WORKBENCH_ZONE.x1 - WORKBENCH_ZONE.x0,
+        d: WORKBENCH_ZONE.z1 - WORKBENCH_ZONE.z0,
+      })
+    )
+      return 'reserved';
+  }
   for (const other of placed) {
     if (other.uid === ignoreUid) continue;
     const od = furnitureDef(other.id);
     if (!od) continue;
-    if (od.layer !== def.layer) continue; // un tapis passe sous les meubles
+    if (od.layer !== def.layer) continue; // un tapis passe sous les meubles, un tableau est au-dessus, un lustre au plafond
     const ofp = footprint(od, other.rot);
     if (overlaps(box, { x: other.x, z: other.z, w: ofp.w, d: ofp.d })) return 'overlap';
   }

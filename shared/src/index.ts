@@ -1,6 +1,7 @@
 export * from './activities';
 export * from './cars';
 export * from './constants';
+export * from './furniture';
 export * from './housing';
 export * from './items';
 export * from './nickname';

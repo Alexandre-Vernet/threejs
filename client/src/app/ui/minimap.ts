@@ -71,6 +71,11 @@ export class Minimap {
         g.beginPath();
         g.arc(d.x, d.z, d.size / k, 0, Math.PI * 2);
         g.fill();
+        if (d.ring) {
+          g.strokeStyle = d.ring;
+          g.lineWidth = 1.5 / k;
+          g.stroke();
+        }
       }
     }
     g.restore();

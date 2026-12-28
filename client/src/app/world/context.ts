@@ -62,7 +62,7 @@ export interface PlayerLike {
   teleportTo(x: number, y: number, z: number, yaw?: number): void;
   readonly flying: boolean;
   car?: { pos: T.Vector3; heading: number; speed: number; occupied: boolean; frozen: boolean; offTrack: boolean; place(x: number, z: number, heading: number): void };
-  ride(obj: T.Object3D | null, offset?: T.Vector3): void;
+  ride(obj: T.Object3D | null, offset?: T.Vector3, chase?: () => number): void;
   readonly isRiding: boolean;
   /** repose les pieds au sol (entrée dans un bâtiment) */
   stopFlying(): void;
@@ -85,6 +85,8 @@ export interface MinimapDot {
   z: number;
   color: string;
   size: number;
+  /** couleur du contour (les vrais joueurs sont cerclés de blanc pour les distinguer des habitants) */
+  ring?: string;
   /** nom affiché à côté du point sur la grande carte (joueurs) */
   label?: string;
 }

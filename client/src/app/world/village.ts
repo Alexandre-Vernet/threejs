@@ -43,6 +43,8 @@ import { RandomEvents } from './events';
 import { Effects } from './effects';
 import { Environment, Weather } from './environment';
 import { Player, PlayerCar } from './player';
+import { FURNITURE } from '@rivecourt/shared';
+import { makeFurniture } from './furniture-models';
 import { buildTerrain } from './terrain';
 import { Traffic } from './traffic';
 
@@ -229,6 +231,8 @@ export class Village {
     this.applyUrlParams();
     if (new URLSearchParams(location.search).has('debug')) {
       (window as unknown as Record<string, unknown>)['__village'] = this;
+    // catalogue de décoration et fabrique de modèles : les tests dans le navigateur vérifient chaque article
+    (window as unknown as Record<string, unknown>)['__furniture'] = { all: FURNITURE, make: makeFurniture };
       this.perf = new PerfMeter(this.renderer);
     }
     this.player.update(0);

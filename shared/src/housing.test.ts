@@ -9,18 +9,17 @@ import {
   MAX_HOME_W,
   PLOT_COUNT,
   VILLAGE_PLOTS,
-  FURNITURE,
   HOME_D,
   HOME_W,
   STARTER_FURNITURE,
   checkPlacement,
   footprint,
-  furnitureDef,
   homeKind,
   plotKind,
   type PlacedFurniture,
 } from './housing';
-import { ITEMS, shopGood, shopOffers } from './items';
+import { FURNITURE, FURNITURE_GROUPS, furnitureDef, furnitureSoldBy } from './furniture';
+import { ITEMS, SHOP_GOODS, shopGood, shopOffers } from './items';
 import { parseClientMessage } from './protocol';
 
 const at = (uid: number, id: string, x: number, z: number, rot = 0): PlacedFurniture => ({
@@ -31,19 +30,72 @@ const at = (uid: number, id: string, x: number, z: number, rot = 0): PlacedFurni
   rot,
 });
 
+const SHOPS = ['antiques', 'florist', 'hardware', 'books', 'toys'];
+
+describe('grand catalogue de décoration', () => {
+  it('propose plus de cent articles, répartis dans tous les rayons', () => {
+    assert.ok(FURNITURE.length >= 120, `${FURNITURE.length} articles`);
+    for (const g of FURNITURE_GROUPS)
+      assert.ok(FURNITURE.filter((d) => d.group === g.id).length >= 6, g.id);
+  });
+
+  it('couvre les familles demandées : meubles, rideaux, lustres, tapis, ordinateur, bureau, plantes, tableaux', () => {
+    for (const id of [
+      'sofa',
+      'curtain_red',
+      'chandelier',
+      'rug_round',
+      'computer',
+      'desk',
+      'monstera',
+      'painting_sea',
+    ])
+      assert.ok(furnitureDef(id), id);
+  });
+
+  it('chaque article vendu l’est par un commerce qui existe et qui a un article principal', () => {
+    for (const d of FURNITURE) {
+      if (d.price === undefined) continue;
+      assert.ok(d.shop && SHOP_GOODS[d.shop], `${d.id} : commerce ${d.shop}`);
+    }
+    for (const shop of SHOPS) assert.ok(furnitureSoldBy(shop).length >= 5, shop);
+  });
+
+  it('les articles d’une même forme se distinguent (couleur ou taille)', () => {
+    const seen = new Map<string, string>();
+    for (const d of FURNITURE) {
+      const key = [
+        d.model,
+        d.fw,
+        d.fd,
+        d.tint ?? '',
+        d.tint2 ?? '',
+        d.model === 'painting' ? d.id : '',
+      ].join('|');
+      assert.equal(seen.get(key), undefined, `${d.id} ressemble à ${seen.get(key)}`);
+      seen.set(key, d.id);
+    }
+  });
+
+  it('les prix restent à la portée des joueurs (de 2 à 40 pièces)', () => {
+    for (const d of FURNITURE.filter((d) => d.price !== undefined))
+      assert.ok(d.price! >= 2 && d.price! <= 40, d.id);
+  });
+});
+
 describe('catalogue de meubles', () => {
   it('chaque meuble est aussi un objet des poches, avec une emprise valide', () => {
     for (const f of FURNITURE) {
       assert.equal(ITEMS[f.id]?.category, 'furniture', f.id);
-      assert.ok(f.fw >= 1 && f.fd >= 1 && f.fw * f.fd <= 6, f.id);
+      assert.ok(f.fw >= 1 && f.fd >= 1 && f.fw * f.fd <= 12, f.id);
     }
     assert.equal(new Set(FURNITURE.map((f) => f.id)).size, FURNITURE.length);
   });
 
   it('les meubles vendus ont un prix, ceux de l’établi n’en ont pas', () => {
-    for (const shop of ['antiques', 'florist', 'hardware']) {
+    for (const shop of SHOPS) {
       for (const id of shopOffers(shop).filter((i) => ITEMS[i]!.category === 'furniture'))
-        assert.ok(shopGood(shop, id)!.price >= 3, `${shop}/${id}`);
+        assert.ok(shopGood(shop, id)!.price >= 2, `${shop}/${id}`);
     }
     for (const c of CRAFTS) assert.equal(furnitureDef(c.furniture)?.price, undefined, c.id);
   });
@@ -60,7 +112,7 @@ describe('catalogue de meubles', () => {
   });
 
   it('chaque meuble de la boutique est achetable quelque part', () => {
-    const sold = new Set(['antiques', 'florist', 'hardware'].flatMap(shopOffers));
+    const sold = new Set(SHOPS.flatMap(shopOffers));
     for (const f of FURNITURE.filter((f) => f.price !== undefined)) assert.ok(sold.has(f.id), f.id);
   });
 });
@@ -117,6 +169,49 @@ describe('placement', () => {
     assert.equal(checkPlacement([], 'trampoline', 1, 1, 0), 'unknown');
     assert.equal(checkPlacement([], 'chair', 1, 1, 4), 'rotation');
     assert.equal(checkPlacement([], 'chair', 1.5, 1, 0), 'bounds');
+  });
+});
+
+describe('placement mural et plafond', () => {
+  it('un élément mural se pose contre un mur, le dos tourné vers lui', () => {
+    assert.equal(checkPlacement([], 'painting_sea', 5, 0, 0), null); // mur nord
+    assert.equal(checkPlacement([], 'painting_sea', 5, 3, 0), 'wall');
+    assert.equal(checkPlacement([], 'painting_portrait', 0, 4, 1), null); // mur ouest
+    assert.equal(checkPlacement([], 'painting_portrait', 1, 4, 1), 'wall');
+    assert.equal(checkPlacement([], 'painting_portrait', HOME_W - 1, 4, 3), null); // mur est
+    assert.equal(checkPlacement([], 'painting_portrait', HOME_W - 2, 4, 3), 'wall');
+    assert.equal(checkPlacement([], 'painting_sea', 2, HOME_D - 1, 2), null); // mur sud, hors porte
+    assert.equal(checkPlacement([], 'painting_sea', 2, HOME_D - 2, 2), 'wall');
+  });
+
+  it('un rideau tourné vers le mauvais côté est refusé, une fois tourné il passe', () => {
+    assert.equal(checkPlacement([], 'curtain_red', 6, 0, 2), 'wall');
+    assert.equal(checkPlacement([], 'curtain_red', 6, 0, 0), null);
+    // tourné d'un quart de tour : l'emprise est 1 de large × 2 de profondeur, collée au mur ouest
+    assert.equal(checkPlacement([], 'curtain_red', 0, 5, 1), null);
+  });
+
+  it('un meuble ne gêne pas un tableau accroché derrière lui, mais deux tableaux se superposent mal', () => {
+    const placed = [at(1, 'sofa', 4, 0)];
+    assert.equal(checkPlacement(placed, 'painting_landscape', 4, 0, 0), null);
+    const wallPlaced = [at(2, 'painting_landscape', 4, 0)];
+    assert.equal(checkPlacement(wallPlaced, 'painting_portrait', 5, 0, 0), 'overlap');
+    assert.equal(checkPlacement(wallPlaced, 'painting_portrait', 6, 0, 0), null);
+  });
+
+  it('l’établi et la porte réservent aussi le mur', () => {
+    assert.equal(checkPlacement([], 'painting_portrait', 1, 0, 0), 'reserved');
+    assert.equal(checkPlacement([], 'painting_portrait', DOOR_ZONE.x0, HOME_D - 1, 2), 'door');
+  });
+
+  it('un lustre est suspendu : il passe au-dessus des meubles, de la porte et de l’établi', () => {
+    const placed = [at(1, 'table', 6, 4)];
+    assert.equal(checkPlacement(placed, 'chandelier', 6, 4, 0), null);
+    assert.equal(checkPlacement([], 'chandelier', DOOR_ZONE.x0, DOOR_ZONE.z0, 0), null);
+    assert.equal(checkPlacement([], 'chandelier', 0, 0, 0), null);
+    // mais deux lustres ne se superposent pas, et il doit rester dans la pièce
+    assert.equal(checkPlacement([at(2, 'chandelier', 6, 4)], 'pendant', 6, 4, 0), 'overlap');
+    assert.equal(checkPlacement([], 'chandelier_big', HOME_W - 1, 2, 0), 'bounds');
   });
 });
 

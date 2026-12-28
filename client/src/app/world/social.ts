@@ -51,6 +51,7 @@ export class SocialSystem {
   private project: ProjectState = { done: [], top: [] };
   private selfId = 0;
   private selfName = '';
+  private friendKeys = new Set<string>();
 
   constructor(
     private ctx: Ctx,
@@ -85,11 +86,21 @@ export class SocialSystem {
     this.deps.send({ t: 'trade', op: 'invite', id });
   }
 
+  /** vrai si ce joueur est dans ma liste d'amis (son étiquette porte une étoile) */
+  isFriend(name: string): boolean {
+    return this.friendKeys.has(name.toLowerCase());
+  }
+
+  private setFriends(state: FriendsState) {
+    this.friendKeys = new Set(state.friends.map((f) => f.name.toLowerCase()));
+    this.ui.setFriends(state);
+  }
+
   onWelcome(selfId: number, selfName: string, friends: FriendsState, project: ProjectState) {
     this.selfId = selfId;
     this.selfName = selfName;
     this.ui.enable(true);
-    this.ui.setFriends(friends);
+    this.setFriends(friends);
     this.project = project;
     this.ui.setProject(project);
     this.projects.setState(project);
@@ -109,7 +120,7 @@ export class SocialSystem {
     const hud = this.ctx.hud;
     switch (msg.t) {
       case 'friends':
-        this.ui.setFriends(msg.state);
+        this.setFriends(msg.state);
         return true;
       case 'friendResult': {
         if (!msg.ok) {

@@ -69,6 +69,45 @@ export default async function (browser, t) {
     ),
     JSON.stringify(await b.evaluate(() => window.__rideEvents)),
   );
+  // caméra à la 3e personne : on voit la voiture de l'extérieur (et non l'habitacle), et le regard tourne autour
+  const camInfo = () =>
+    b.evaluate(() => {
+      const v = window.__village;
+      const r = window.remote(window.NA_);
+      const cam = v.ctx.camera;
+      if (!r?.pose) return null;
+      const dx = r.pose.x - cam.position.x,
+        dz = r.pose.z - cam.position.z;
+      const look = cam.getWorldDirection(cam.position.clone());
+      const d = Math.hypot(dx, dz);
+      return {
+        d: +d.toFixed(1),
+        y: +cam.position.y.toFixed(1),
+        facing: +((look.x * dx + look.z * dz) / d).toFixed(2),
+        x: +cam.position.x.toFixed(1),
+        z: +cam.position.z.toFixed(1),
+      };
+    });
+  await sleep(2500);
+  const cam1 = await camInfo();
+  t.check(
+    'passager : caméra à la 3e personne, derrière la voiture et tournée vers elle',
+    !!cam1 && cam1.d > 5 && cam1.d < 9.5 && cam1.y > 1 && cam1.facing > 0.9,
+    JSON.stringify(cam1),
+  );
+  await b.evaluate(() => (window.__village.player.yaw += Math.PI / 2)); // regard libre : un quart de tour
+  await sleep(2500);
+  const cam2 = await camInfo();
+  t.check(
+    'le regard libre fait tourner la caméra autour de la voiture',
+    !!cam2 &&
+      !!cam1 &&
+      Math.hypot(cam2.x - cam1.x, cam2.z - cam1.z) > 5 &&
+      cam2.d > 5 &&
+      cam2.d < 9.5 &&
+      cam2.facing > 0.9,
+    JSON.stringify(cam2),
+  );
   t.check(
     'Pil voit Cop dans ses passagers',
     await waitFor(a, () =>

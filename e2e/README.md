@@ -10,7 +10,7 @@ npm run e2e -- 02-homes 05-mobile   # seulement certaines suites
 ```
 
 `npm run e2e` démarre lui-même un serveur de jeu sur le port 3001 (base en mémoire : monde neuf à chaque fois,
-limites de profils relevées). Si un serveur tourne déjà sur ce port, arrêtez-le, ou relancez avec
+limites de profils relevées). Si un serveur tourne déjà sur ce port, arrêtez-le, ou relancez avec `E2E_PORT=3101` (le client doit alors être lancé avec un proxy `/ws` vers ce port : `ng serve --port 4300 --proxy-config …`, puis `E2E_URL=http://localhost:4300`), ou avec
 `E2E_REUSE_SERVER=1` (il doit alors avoir `MAX_NEW_PROFILES_PER_HOUR` et `MAX_PER_IP` relevés).
 
 Les captures d'écran sont écrites dans `e2e/out/` (ignoré par git). La sortie liste chaque vérification, puis un
@@ -26,6 +26,8 @@ bilan par suite ; le code de sortie est 1 si une vérification échoue.
 | `04-map`      | redimensionnements sans effacer le canvas (anti-clignotement), grande carte (`N`, molette, `Échap`, clic sur la minimap, `Maj+N`)                                                                                                                                       |
 | `05-mobile`   | iPhone émulé : boutons 💬 🎒 👥, liste des joueurs et code de récupération, menu ☰ selon le contexte (émotes, amis, décorer, tourner, terminer), carte au toucher                                                                                                      |
 | `06-district` | quartier des Tilleuls : 22 logements, château gratuit (pièce 30 × 20, meuble posé au fond), visite d'un autre joueur, déménagement vers un appartement, garde-fou de dessins vu du ciel ; au téléphone : prendre une villa et y entrer avec ✋, poser une table avec 🛋️ |
+| `07-decor`    | catalogue de décoration : chacun des articles se dessine aux bonnes dimensions (muraux collés au mur, lustres suspendus), cinq boutiques à onglets, achats, pose refusée/acceptée (mur, plafond), panneau de décoration ; au téléphone : menu d'achat dans l'écran, visée d'un mur → tableau tourné vers lui |
+| `08-hud`      | repérer les vrais joueurs : étiquette lisible de 12 à 120 m et visible à travers les décors de loin, flèche au bord de l'écran, minimap, étoile d'ami ; chat sans historique pour un nouvel arrivant ; au téléphone |
 
 ## Écrire une suite
 

@@ -21,6 +21,13 @@ export interface PlayerRow {
   muted: boolean;
 }
 
+/** Onglet d'un menu (rayons d'une boutique). */
+export interface MenuTab {
+  label: string;
+  on: boolean;
+  pick: () => void;
+}
+
 export interface MenuRow {
   label: string;
   sub?: string;
@@ -80,7 +87,7 @@ export class OnlineUi {
   private tab: 'pockets' | 'collection' | 'market' = 'pockets';
   private collection = new Set<string>();
   private menu = h('div', 'rv-pockets rv-menu');
-  private menuBuild?: () => { title: string; hint?: string; rows: MenuRow[] };
+  private menuBuild?: () => { title: string; hint?: string; tabs?: MenuTab[]; rows: MenuRow[] };
   private money = 0;
   private stacks: ItemStack[] = [];
   private recoveryCode = '';
@@ -454,7 +461,7 @@ export class OnlineUi {
   // ---------- menu (cuisine…) ----------
 
   /** Ouvre un menu d'actions ; `build` est rappelée à chaque rafraîchissement (les poches ont changé). */
-  openMenu(build: () => { title: string; hint?: string; rows: MenuRow[] }) {
+  openMenu(build: () => { title: string; hint?: string; tabs?: MenuTab[]; rows: MenuRow[] }) {
     this.menuBuild = build;
     this.menu.hidden = false;
     document.exitPointerLock?.();
@@ -480,6 +487,16 @@ export class OnlineUi {
     close.onclick = () => this.closeMenu();
     title.append(close);
     this.menu.append(title);
+    if (spec.tabs?.length) {
+      const tabs = h('div', 'rv-tabs rv-menu-tabs');
+      for (const t of spec.tabs) {
+        const b = h('button', t.on ? 'on' : '', t.label);
+        b.type = 'button';
+        b.onclick = t.pick;
+        tabs.append(b);
+      }
+      this.menu.append(tabs);
+    }
     for (const r of spec.rows) {
       const row = h('button', 'rv-menu-row');
       row.type = 'button';

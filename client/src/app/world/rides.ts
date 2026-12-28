@@ -97,8 +97,10 @@ export class RideSystem {
     const hud = this.ctx.hud;
     if (this.riding && !was) {
       this.placeSeat();
-      this.player.ride(this.seat, new T.Vector3(0, -0.35, 0));
-      hud.toast(`🚗 Vous êtes passager de ${view!.driver} · regard libre · E pour descendre`, 3500);
+      // caméra à la 3e personne autour de la voiture du conducteur (à l'intérieur, on ne verrait que l'habitacle)
+      const driverId = view!.car;
+      this.player.ride(this.seat, new T.Vector3(0, -0.35, 0), () => this.deps.remote.carPose(driverId)?.h ?? 0);
+      hud.toast(`🚗 Vous êtes passager de ${view!.driver} · souris : tourner autour · E pour descendre`, 3500);
     } else if (!this.riding && was) this.player.ride(null);
     // conducteur : annonce des passagers qui montent
     const riders = new Set(view && view.car === this.selfId ? view.riders.map((r) => r.id) : []);

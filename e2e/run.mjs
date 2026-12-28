@@ -1,5 +1,6 @@
 // Lance les tests dans le navigateur : npm run e2e [-- suite1 suite2 …]
-// Prérequis : le client tourne (npm start, port 4200). Le serveur de jeu est démarré ici, sur le port 3001, avec
+// Prérequis : le client tourne (npm start, port 4200). Le serveur de jeu est démarré ici, sur le port 3001 (ou
+// E2E_PORT, si le client est lancé avec un proxy vers ce port), avec
 // une base en mémoire (monde neuf à chaque fois) et des limites relevées (tous les joueurs viennent de la même adresse).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLIENT_URL, Suite, launch, sleep } from './lib.mjs';
 
+const PORT = process.env.E2E_PORT ?? '3001';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const all = fs
@@ -41,9 +43,9 @@ let server;
 if (process.env.E2E_REUSE_SERVER) {
   console.log('Serveur de jeu existant réutilisé (E2E_REUSE_SERVER).');
 } else {
-  if (await reachable('http://127.0.0.1:3001/health')) {
+  if (await reachable(`http://127.0.0.1:${PORT}/health`)) {
     console.error(
-      'Un serveur de jeu tourne déjà sur le port 3001 : arrêtez-le, ou relancez avec E2E_REUSE_SERVER=1 ' +
+      `Un serveur de jeu tourne déjà sur le port ${PORT} : arrêtez-le, ou relancez avec E2E_REUSE_SERVER=1 ` +
         '(il doit alors avoir MAX_NEW_PROFILES_PER_HOUR et MAX_PER_IP relevés).',
     );
     process.exit(2);
@@ -52,16 +54,16 @@ if (process.env.E2E_REUSE_SERVER) {
     cwd: path.join(root, 'server'),
     env: {
       ...process.env,
-      PORT: '3001',
+      PORT,
       MAX_NEW_PROFILES_PER_HOUR: '1000',
       MAX_PER_IP: '64',
       DB_PATH: '',
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
-  for (let i = 0; i < 60 && !(await reachable('http://127.0.0.1:3001/health')); i++)
+  for (let i = 0; i < 60 && !(await reachable(`http://127.0.0.1:${PORT}/health`)); i++)
     await sleep(500);
-  if (!(await reachable('http://127.0.0.1:3001/health'))) {
+  if (!(await reachable(`http://127.0.0.1:${PORT}/health`))) {
     console.error('Le serveur de jeu n’a pas démarré.');
     server.kill();
     process.exit(2);

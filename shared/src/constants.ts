@@ -26,7 +26,7 @@ export const INTEREST_RADIUS = 160;
 export const MAX_COORD = 5000;
 
 /** Version du protocole réseau : à incrémenter à chaque changement incompatible. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Emplacements dans les poches, et taille maximale d'une pile. */
 export const INVENTORY_SLOTS = 20;

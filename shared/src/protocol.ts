@@ -60,12 +60,6 @@ export interface PlayerSnap {
   st: PlayerState;
 }
 
-export interface ChatEntry {
-  id: number;
-  name: string;
-  text: string;
-}
-
 export type RejectReason =
   | 'version' // client et serveur n'ont pas la même version du protocole
   | 'bad-nickname' // pseudo invalide (longueur, caractères)
@@ -367,7 +361,6 @@ export interface WelcomeMessage {
   hps: number;
   weather: Weather;
   season: Season;
-  history: ChatEntry[];
   money: number;
   inventory: ItemStack[];
   /** pièces dorées déjà ramassées */

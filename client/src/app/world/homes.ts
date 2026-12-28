@@ -2,6 +2,7 @@ import * as T from 'three';
 import {
   CRAFTS,
   ITEMS,
+  FURNITURE_GROUPS,
   PLOT_COUNT,
   WORKBENCH_ZONE,
   checkPlacement,
@@ -11,6 +12,7 @@ import {
   homeKind,
   plotKind,
   type ClientMessage,
+  type FurnitureGroup,
   type HomeKind,
   type HomeError,
   type HomeResultMessage,
@@ -25,6 +27,7 @@ import type { MenuRow } from '../ui/online';
 import type { Ctx } from './context';
 import { makeFurniture } from './furniture-models';
 import type { FloorKind, RoomKit } from './interiors';
+import { clamp } from '../core/rng';
 import { box, cyl, mat, signTexture } from './kit';
 
 /** Ce dont les maisons ont besoin du mode en ligne. */
@@ -49,6 +52,7 @@ const ERROR_TEXT: Partial<Record<HomeError, string>> = {
   door: 'Laissez la porte dégagée.',
   reserved: 'Cet emplacement est réservé à l’établi.',
   overlap: 'Il y a déjà un meuble ici.',
+  wall: 'Cet objet se pose contre un mur : visez un mur.',
   invalid: 'Demande invalide.',
   unknown: 'Introuvable.',
 };
@@ -100,6 +104,8 @@ export class HomeSystem {
   private footprintPlane: T.Mesh;
   private raycaster = new T.Raycaster();
   private status = '';
+  /** rayon affiché dans la liste de décoration */
+  private decorGroup: FurnitureGroup | 'all' = 'all';
 
   constructor(
     private ctx: Ctx,
@@ -459,7 +465,7 @@ export class HomeSystem {
       if (!def) continue;
       const fp = footprint(def, f.rot);
       const lx = f.x + fp.w / 2 - k.w / 2, lz = f.z + fp.d / 2 - k.d / 2;
-      const g = makeFurniture(def, f.rot);
+      const g = makeFurniture(def, f.rot, k.h);
       g.position.set(lx, FLOOR_Y, lz);
       g.userData['uid'] = f.uid;
       root.add(g);
@@ -526,7 +532,16 @@ export class HomeSystem {
     return this.host
       .inventory()
       .filter((s) => ITEMS[s.id]?.category === 'furniture')
-      .map((s) => ({ id: s.id, name: ITEMS[s.id]!.name, icon: ITEMS[s.id]!.icon, qty: s.qty }));
+      .map((s) => ({ id: s.id, name: ITEMS[s.id]!.name, icon: ITEMS[s.id]!.icon, qty: s.qty, group: furnitureDef(s.id)?.group ?? 'deco' }));
+  }
+
+  /** Conseil de pose selon la couche de l'objet sélectionné. */
+  private tip(): string {
+    const layer = (this.selected && furnitureDef(this.selected)?.layer) || 'object';
+    if (layer === 'wall') return 'Visez un mur : l’objet s’y colle tout seul.';
+    if (layer === 'ceiling') return 'Visez le plafond ou le sol : l’objet se suspend au plafond.';
+    if (layer === 'floor') return 'Un tapis se pose sous les meubles.';
+    return '';
   }
 
   private refreshDecorPanel() {
@@ -534,8 +549,14 @@ export class HomeSystem {
     if (!this.decorating || !view) return;
     const items = this.furnitureOwned();
     if (this.selected && !items.some((i) => i.id === this.selected)) this.selected = items[0]?.id ?? null;
-    const state: DecorState = { items, selected: this.selected, pickup: this.pickup, count: view.furniture.length, max: homeKind(view.plot).maxFurniture, status: this.status };
+    const groups = FURNITURE_GROUPS.map((g) => ({ ...g, count: items.filter((i) => i.group === g.id).length })).filter((g) => g.count > 0);
+    if (this.decorGroup !== 'all' && !groups.some((g) => g.id === this.decorGroup)) this.decorGroup = 'all';
+    const state: DecorState = { items, selected: this.selected, pickup: this.pickup, count: view.furniture.length, max: homeKind(view.plot).maxFurniture, status: this.status, tip: this.tip(), groups, group: this.decorGroup };
     this.ui.setDecor(state, {
+      group: (g) => {
+        this.decorGroup = g;
+        this.refreshDecorPanel();
+      },
       select: (id) => {
         this.selected = id;
         this.pickup = false;
@@ -576,19 +597,40 @@ export class HomeSystem {
     }
 
     const def = this.selected ? furnitureDef(this.selected) : undefined;
-    if (!def || !hasFloor || !locked) {
+    const placedOnRoom = def?.layer === 'wall' || def?.layer === 'ceiling';
+    if (!def || !locked || (!placedOnRoom && !hasFloor)) {
       this.ghost.visible = false;
       return;
     }
+    let x: number, z: number;
+    if (placedOnRoom) {
+      // éléments muraux et de plafond : on vise un mur, le plafond ou le sol, n'importe où dans la pièce
+      const p = this.roomHit(kit);
+      if (!p) {
+        this.ghost.visible = false;
+        return;
+      }
+      const cx = clamp(p.x - kit.ox + kit.w / 2, 0, kit.w), cz = clamp(p.z - kit.oz + kit.d / 2, 0, kit.d);
+      if (def.layer === 'wall') {
+        // mur le plus proche du point visé ; le dos de l'objet est tourné vers lui (0 nord, 1 ouest, 2 sud, 3 est)
+        const dist = [cz, cx, kit.d - cz, kit.w - cx];
+        this.rot = dist.indexOf(Math.min(...dist));
+      }
+      const fpr = footprint(def, this.rot);
+      x = this.rot === 1 ? 0 : this.rot === 3 ? kit.w - fpr.w : clamp(Math.round(cx - fpr.w / 2), 0, kit.w - fpr.w);
+      z = this.rot === 0 ? 0 : this.rot === 2 ? kit.d - fpr.d : clamp(Math.round(cz - fpr.d / 2), 0, kit.d - fpr.d);
+    } else {
+      const fp0 = footprint(def, this.rot);
+      x = Math.round(lx + kit.w / 2 - fp0.w / 2);
+      z = Math.round(lz + kit.d / 2 - fp0.d / 2);
+    }
     const fp = footprint(def, this.rot);
-    const x = Math.round(lx + kit.w / 2 - fp.w / 2);
-    const z = Math.round(lz + kit.d / 2 - fp.d / 2);
     const err: PlaceError | null = checkPlacement(view.furniture, def.id, x, z, this.rot, undefined, kit);
     const key = `${def.id}|${this.rot}`;
     if (this.ghostKey !== key) {
       this.ghostKey = key;
       if (this.ghostModel) this.ghost.remove(this.ghostModel);
-      this.ghostModel = makeFurniture(def, this.rot);
+      this.ghostModel = makeFurniture(def, this.rot, kit.h);
       this.ghostModel.traverse((o) => {
         const m = o as T.Mesh;
         if (!m.isMesh) return;
@@ -613,6 +655,22 @@ export class HomeSystem {
       this.refreshDecorPanel();
     }
     if (!err && this.input.clicked() && countItem(this.host.inventory(), def.id) > 0) this.host.send({ t: 'place', item: def.id, x, z, rot: this.rot });
+  }
+
+  /** Point où le regard rencontre les murs, le plafond ou le sol de la pièce (la caméra est à l'intérieur). */
+  private roomHit(kit: RoomKit): T.Vector3 | null {
+    const { origin: o, direction: d } = this.raycaster.ray;
+    let best = Infinity;
+    const test = (t: number) => {
+      if (t > 1e-4 && t < best) best = t;
+    };
+    if (d.x > 1e-6) test((kit.ox + kit.w / 2 - o.x) / d.x);
+    else if (d.x < -1e-6) test((kit.ox - kit.w / 2 - o.x) / d.x);
+    if (d.z > 1e-6) test((kit.oz + kit.d / 2 - o.z) / d.z);
+    else if (d.z < -1e-6) test((kit.oz - kit.d / 2 - o.z) / d.z);
+    if (d.y > 1e-6) test((kit.h - o.y) / d.y);
+    else if (d.y < -1e-6) test((FLOOR_Y - o.y) / d.y);
+    return Number.isFinite(best) ? o.clone().addScaledVector(d, best) : null;
   }
 
   private uidOf(o: T.Object3D): number | undefined {

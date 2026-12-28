@@ -118,6 +118,25 @@ describe('décoration', () => {
     assert.equal(countItem(alice.inventory, 'chair'), 3, 'un refus ne consomme rien');
   });
 
+  it('pose un tableau contre un mur, un rideau tourné vers la pièce et un lustre au plafond', () => {
+    alice.inventory = [
+      { id: 'painting_sea', qty: 1 },
+      { id: 'curtain_blue', qty: 1 },
+      { id: 'chandelier', qty: 1 },
+      { id: 'table', qty: 1 },
+    ];
+    // au milieu de la pièce : pas de mur
+    assert.deepEqual(housing.place(alice, 'painting_sea', 5, 4, 0), { ok: false, error: 'wall' });
+    assert.equal(countItem(alice.inventory, 'painting_sea'), 1, 'un refus ne consomme rien');
+    assert.equal(housing.place(alice, 'painting_sea', 5, 0, 0).ok, true);
+    // contre le mur ouest, dos au mur (rot 1)
+    assert.equal(housing.place(alice, 'curtain_blue', 0, 5, 1).ok, true);
+    // le meuble et le lustre peuvent occuper la même case que le tableau
+    assert.equal(housing.place(alice, 'table', 5, 0, 0).ok, true);
+    assert.equal(housing.place(alice, 'chandelier', 5, 0, 0).ok, true);
+    assert.equal(housing.get(0)?.furniture.length, 4);
+  });
+
   it('range un meuble dans les poches', () => {
     housing.place(alice, 'table', 3, 3, 0);
     assert.equal(housing.pickup(alice, 1).ok, true);

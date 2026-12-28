@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { Input } from '../core/input';
-import { clamp, lerp } from '../core/rng';
+import { angleDiff, clamp, lerp } from '../core/rng';
 import { Ctx, DynamicObstacle, Interactable, PlayerLike, groundHeightAt } from './context';
 import { CarModel, makeCar } from './vehicle';
 import { L } from './layout';
@@ -47,7 +47,7 @@ export class Player implements PlayerLike {
     this.vel.set(0, 0, 0);
   }
 
-  private ridden: { obj: T.Object3D; offset: T.Vector3 } | null = null;
+  private ridden: { obj: T.Object3D; offset: T.Vector3; chase?: () => number; lastHeading?: number } | null = null;
   /** mode télescope : position fixe, regard libre ; on mémorise le regard d'avant pour le rendre à la sortie */
   private scope: { yaw: number; pitch: number; grace: number } | null = null;
 
@@ -73,9 +73,20 @@ export class Player implements PlayerLike {
     this.scope = null;
   }
 
-  /** Embarque sur un objet mobile (nacelle de montgolfière) ; null pour descendre. */
-  ride(obj: T.Object3D | null, offset = new T.Vector3()) {
-    this.ridden = obj ? { obj, offset } : null;
+  /**
+   * Embarque sur un objet mobile (nacelle de montgolfière, voiture d'un autre joueur) ; null pour descendre.
+   * Avec `chase` (cap de l'objet, en radians), la caméra passe à la 3e personne : elle tourne autour de l'objet
+   * (regard libre) et suit ses virages, pour qu'on voie la voiture et le village plutôt que l'intérieur de l'habitacle.
+   */
+  ride(obj: T.Object3D | null, offset = new T.Vector3(), chase?: () => number) {
+    this.ridden = obj ? { obj, offset, ...(chase ? { chase } : {}) } : null;
+    if (obj && chase) {
+      // on démarre derrière la voiture, un peu en hauteur
+      const h = chase();
+      this.ridden!.lastHeading = h;
+      this.yaw = h + Math.PI;
+      this.pitch = -0.2;
+    }
     this.vel.set(0, 0, 0);
     this.vy = 0;
     this.flying = false;
@@ -160,6 +171,7 @@ export class Player implements PlayerLike {
       this.pos.copy(this.ridden.obj.position).add(this.ridden.offset);
       this.obstacle.x = 1e6;
       this.obstacle.z = 1e6;
+      if (this.ridden.chase) return this.updateChaseCamera(this.ridden.chase());
       ctx.camera.position.set(this.pos.x, this.pos.y + 1.6, this.pos.z);
       ctx.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
       return;
@@ -289,6 +301,22 @@ export class Player implements PlayerLike {
     }
     if (inWater && !this.wasInWater) ctx.sfx.splash(this.pos);
     this.wasInWater = inWater;
+  }
+
+  /** Caméra à la 3e personne autour de l'objet porteur : le regard libre fait tourner la caméra autour de lui. */
+  private updateChaseCamera(heading: number) {
+    const r = this.ridden!;
+    // la caméra suit les virages de la voiture : le regard tourne avec elle
+    if (r.lastHeading !== undefined) this.yaw += angleDiff(heading, r.lastHeading);
+    r.lastHeading = heading;
+    this.pitch = clamp(this.pitch, -1.2, 0.35);
+    const focus = new T.Vector3(this.pos.x, this.pos.y + 0.35 + 1.3, this.pos.z);
+    const cp = Math.cos(this.pitch);
+    const dist = 7.5;
+    const cam = this.ctx.camera;
+    // direction du regard (-sin yaw cos p, sin p, -cos yaw cos p) : la caméra se place à l'opposé, à `dist` du foyer
+    cam.position.set(focus.x + Math.sin(this.yaw) * cp * dist, Math.max(0.6, focus.y - Math.sin(this.pitch) * dist), focus.z + Math.cos(this.yaw) * cp * dist);
+    cam.lookAt(focus);
   }
 
   private updateCarCamera(dt: number) {

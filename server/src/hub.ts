@@ -21,7 +21,6 @@ import {
   parseClientMessage,
   validateNickname,
   type CarPose,
-  type ChatEntry,
   type ClientMessage,
   type HelloMessage,
   type ItemStack,
@@ -138,7 +137,6 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 const REPORT_WINDOW_MS = 10 * 60_000;
 const REPORT_MUTE_THRESHOLD = 3;
 const MUTE_MS = 10 * 60_000;
-const HISTORY_SIZE = 20;
 const DUPLICATE_WINDOW_MS = 10_000;
 
 /**
@@ -155,7 +153,6 @@ export class Hub {
   private sessions = new Set<Session>();
   private players = new Map<number, Session>();
   private queue: Session[] = [];
-  private history: ChatEntry[] = [];
   /** signalements : cible → (signaleur → date) */
   private reports = new Map<number, Map<number, number>>();
   private readonly store: ProfileStore;
@@ -492,7 +489,6 @@ export class Hub {
       hps: this.clock.hps,
       weather: this.clock.weather,
       season: this.clock.season,
-      history: this.history,
       money: s.profile!.money,
       inventory: s.profile!.inventory,
       collected: s.profile!.collected,
@@ -539,9 +535,6 @@ export class Hub {
       return this.notice(s, 'Message déjà envoyé.');
     s.lastChat = { text: clean, at: now };
     const text = maskBannedWords(clean);
-    const entry: ChatEntry = { id: s.id, name: s.name, text };
-    this.history.push(entry);
-    if (this.history.length > HISTORY_SIZE) this.history.shift();
     this.broadcast({ t: 'chat', id: s.id, name: s.name, text });
   }
 

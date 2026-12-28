@@ -71,22 +71,103 @@ function makeSprite(canvas: HTMLCanvasElement, worldHeight: number): T.Sprite {
   return sprite;
 }
 
-function nameTag(name: string): T.Sprite {
+/** Hauteur de base (m) de l'étiquette d'un joueur, et taille minimale à l'écran (px) : elle reste lisible de loin. */
+const TAG_BASE_H = 0.34;
+const TAG_MAX_H = 16;
+/** au-delà de cette distance (m), l'étiquette se voit à travers les décors (on repère un joueur derrière une maison) */
+const TAG_THROUGH_WALLS = 28;
+/** les étiquettes s'estompent juste avant la limite de portée du serveur (160 m) */
+const TAG_FADE_END = 168;
+
+/**
+ * Étiquette d'un joueur : pastille colorée avec un bonhomme (jamais utilisée pour les habitants du village, qui n'ont
+ * pas d'étiquette), pseudo en gras, étoile pour un ami et, de loin, la distance.
+ */
+function drawTag(name: string, friend: boolean, dist: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
   const g = c.getContext('2d')!;
-  const font = '600 30px "Segoe UI", system-ui, sans-serif';
-  g.font = font;
-  const w = Math.ceil(g.measureText(name).width) + 36;
+  const nameFont = '700 34px "Segoe UI", system-ui, sans-serif';
+  const distFont = '600 26px "Segoe UI", system-ui, sans-serif';
+  const label = friend ? `${name} ★` : name;
+  const distText = dist > 0 ? `${dist} m` : '';
+  g.font = nameFont;
+  const nameW = Math.ceil(g.measureText(label).width);
+  g.font = distFont;
+  const distW = distText ? Math.ceil(g.measureText(distText).width) + 14 : 0;
+  const h = 64;
+  const w = 56 + nameW + distW + 20;
   c.width = w;
-  c.height = 52;
-  g.font = font;
-  g.fillStyle = 'rgba(20, 28, 44, 0.62)';
-  roundRect(g, 0, 0, w, 52, 22);
+  c.height = h;
+  const color = nameColor(name);
+  g.fillStyle = 'rgba(14, 20, 34, 0.86)';
+  roundRect(g, 0, 0, w, h, 32);
   g.fill();
-  g.fillStyle = nameColor(name);
+  g.lineWidth = 4;
+  g.strokeStyle = friend ? '#ffd23f' : color;
+  roundRect(g, 2, 2, w - 4, h - 4, 30);
+  g.stroke();
+  // pastille avec un bonhomme
+  g.fillStyle = color;
+  g.beginPath();
+  g.arc(34, h / 2, 21, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#10182a';
+  g.beginPath();
+  g.arc(34, h / 2 - 6, 6.5, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.ellipse(34, h / 2 + 13, 11, 9, 0, Math.PI, 0);
+  g.fill();
   g.textBaseline = 'middle';
-  g.fillText(name, 18, 28);
-  return makeSprite(c, 0.26);
+  g.font = nameFont;
+  g.fillStyle = friend ? '#ffe28a' : '#ffffff';
+  g.fillText(label, 62, h / 2 + 1);
+  if (distText) {
+    g.font = distFont;
+    g.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    g.fillText(distText, 62 + nameW + 14, h / 2 + 2);
+  }
+  return c;
+}
+
+/** Étiquette flottante au-dessus d'un joueur ; redessinée quand le statut d'ami ou la distance (par paliers de 5 m) change. */
+class NameTag {
+  readonly sprite: T.Sprite;
+  private key = '';
+  private ratio = 4;
+
+  constructor(private name: string) {
+    this.sprite = new T.Sprite(new T.SpriteMaterial({ transparent: true, depthWrite: false, fog: false }));
+    this.sprite.center.set(0.5, 0); // ancrée par le bas : elle grandit vers le haut, au-dessus de la tête
+    this.sprite.renderOrder = 20;
+    this.sprite.userData['dynamic'] = true;
+    this.redraw(false, 0);
+  }
+
+  /** Met à jour le texte si besoin, puis fixe la hauteur (m) de l'étiquette. */
+  update(friend: boolean, dist: number, height: number) {
+    const shown = dist < TAG_THROUGH_WALLS ? 0 : Math.round(dist / 5) * 5;
+    const key = `${friend ? 1 : 0}|${shown}`;
+    if (key !== this.key) this.redraw(friend, shown);
+    this.sprite.scale.set(this.ratio * height, height, 1);
+  }
+
+  private redraw(friend: boolean, shown: number) {
+    this.key = `${friend ? 1 : 0}|${shown}`;
+    const c = drawTag(this.name, friend, shown);
+    this.ratio = c.width / c.height;
+    const mat = this.sprite.material;
+    mat.map?.dispose();
+    const tex = new T.CanvasTexture(c);
+    tex.colorSpace = T.SRGBColorSpace;
+    mat.map = tex;
+    mat.needsUpdate = true;
+  }
+
+  dispose() {
+    this.sprite.material.map?.dispose();
+    this.sprite.material.dispose();
+  }
 }
 
 /** Découpe un texte en lignes de largeur maximale `maxW` (px) pour la police courante du contexte. */
@@ -139,6 +220,9 @@ class RemotePlayer {
   private current = '';
   private samples: Sample[] = [];
   private readonly tag: T.Sprite;
+  private readonly nameTag: NameTag;
+  /** hauteur actuelle de l'étiquette (m) : les bulles et émotes se placent au-dessus */
+  private tagH = TAG_BASE_H;
   private readonly model: T.Object3D;
   private car?: CarModel;
   private carBox?: BoxCollider;
@@ -165,6 +249,7 @@ class RemotePlayer {
     private ctx: Ctx,
     readonly info: PlayerInfo,
     heightScale: number,
+    private isFriend: () => boolean = () => false,
   ) {
     const path = CHARACTER_MODELS[info.avatar % CHARACTER_MODELS.length]!;
     this.model = ctx.assets.clone(path);
@@ -180,7 +265,8 @@ class RemotePlayer {
     for (const clip of ctx.assets.animations(path)) this.actions.set(clip.name, this.mixer.clipAction(clip));
     this.play('idle', 0);
 
-    this.tag = nameTag(info.name);
+    this.nameTag = new NameTag(info.name);
+    this.tag = this.nameTag.sprite;
     this.tag.position.y = 2.15;
     this.root.add(this.tag);
 
@@ -306,10 +392,24 @@ class RemotePlayer {
       else this.emoteFollow(now);
     }
 
-    // pseudo et bulle : s'estompent avec la distance
-    const fade = Math.min(1, Math.max(0, (70 - d) / 25));
-    (this.tag.material as T.SpriteMaterial).opacity = fade;
+    // étiquette : garde une taille lisible à l'écran quelle que soit la distance (30 px environ), se voit à travers les
+    // décors de loin, et ne s'estompe qu'aux portes de la portée du serveur
+    const cam3 = this.ctx.camera;
+    const viewH = Math.max(240, this.ctx.renderer.domElement.clientHeight);
+    const targetPx = Math.min(36, Math.max(22, viewH * 0.05));
+    const wanted = (targetPx * d * 2 * Math.tan((cam3.fov * Math.PI) / 360)) / viewH;
+    this.tagH = Math.min(TAG_MAX_H, Math.max(TAG_BASE_H, wanted));
+    this.nameTag.update(this.isFriend(), d, this.tagH);
+    const fade = Math.min(1, Math.max(0, (TAG_FADE_END - d) / 24));
+    const tagMat = this.tag.material as T.SpriteMaterial;
+    tagMat.opacity = fade;
+    const through = d > TAG_THROUGH_WALLS;
+    if (tagMat.depthTest === through) {
+      tagMat.depthTest = !through;
+      tagMat.needsUpdate = true;
+    }
     this.tag.visible = fade > 0.02 && !this.ctx.hud.uiHidden;
+    this.bubbleFollow();
     if (this.bubble) {
       if (now > this.bubble.until) this.clearBubble();
       else {
@@ -361,7 +461,7 @@ class RemotePlayer {
     if (!e) return;
     const left = Math.max(0, e.until - now) / EMOTE_MS;
     // l'icône monte doucement puis s'estompe
-    e.sprite.position.set(0, this.tag.position.y + 0.45 + (1 - left) * 0.5, 0);
+    e.sprite.position.set(0, this.tag.position.y + this.tagH + 0.4 + (1 - left) * 0.5, 0);
     (e.sprite.material as T.SpriteMaterial).opacity = Math.min(1, left * 4);
     e.sprite.visible = !this.ctx.hud.uiHidden;
   }
@@ -385,7 +485,7 @@ class RemotePlayer {
   private bubbleFollow() {
     if (!this.bubble) return;
     // le texte ne doit pas tourner avec le corps : la bulle est un sprite, on la maintient au-dessus du pseudo
-    this.bubble.sprite.position.set(0, this.tag.position.y + 0.18 + this.bubble.height / 2, 0);
+    this.bubble.sprite.position.set(0, this.tag.position.y + this.tagH + 0.1 + this.bubble.height / 2, 0);
   }
 
   say(text: string, now: number) {
@@ -414,8 +514,7 @@ class RemotePlayer {
       if (i >= 0) this.ctx.obstacles.splice(i, 1);
     }
     if (this.carBox) this.carBox.enabled = false;
-    (this.tag.material as T.SpriteMaterial).map?.dispose();
-    this.tag.material.dispose();
+    this.nameTag.dispose();
     this.mixer.stopAllAction();
   }
 }
@@ -428,14 +527,19 @@ export class RemotePlayers {
   private heightScale = 1;
   /** joueurs masqués par l'utilisateur : leurs bulles ne s'affichent pas */
   muted = (_name: string) => false;
+  /** amis du joueur : leur étiquette porte une étoile dorée */
+  friend = (_name: string) => false;
 
   constructor(private ctx: Ctx) {
     const sample = ctx.assets.clone(CHARACTER_MODELS[0]!, false);
     const h = new T.Box3().setFromObject(sample).getSize(new T.Vector3()).y;
     this.heightScale = 1.75 / h;
     ctx.updaters.push((dt) => this.update(dt));
+    // les vrais joueurs se distinguent des habitants (points blancs) : gros point coloré cerclé de blanc, doré pour un ami
     ctx.minimapSources.push(() =>
-      [...this.players.values()].filter((p) => !p.hidden).map((p) => ({ x: p.x, z: p.z, color: '#7ce0ff', size: 2.6 })),
+      [...this.players.values()]
+        .filter((p) => !p.hidden)
+        .map((p) => ({ x: p.x, z: p.z, color: this.friend(p.info.name) ? '#ffd23f' : '#2ec4ff', size: 3.6, ring: '#ffffff' })),
     );
   }
 
@@ -456,7 +560,7 @@ export class RemotePlayers {
 
   add(info: PlayerInfo) {
     if (this.players.has(info.id)) return;
-    const p = new RemotePlayer(this.ctx, info, this.heightScale);
+    const p = new RemotePlayer(this.ctx, info, this.heightScale, () => this.friend(info.name));
     p.setParked(this.poses.get(info.id));
     this.players.set(info.id, p);
     this.ctx.obstacles.push(p.obstacle);
@@ -513,6 +617,14 @@ export class RemotePlayers {
   /** Position actuelle de la voiture d'un joueur (au volant ou garée), s'il est présent. */
   carPose(id: number): CarPose | undefined {
     return this.players.get(id)?.pose;
+  }
+
+  /** Joueurs affichés, avec la position de leur tête (flèches de repérage hors écran). */
+  markerTargets(): { id: number; name: string; x: number; y: number; z: number; friend: boolean }[] {
+    const out: { id: number; name: string; x: number; y: number; z: number; friend: boolean }[] = [];
+    for (const [id, p] of this.players)
+      if (!p.hidden) out.push({ id, name: p.info.name, x: p.x, y: p.root.position.y + 2, z: p.z, friend: this.friend(p.info.name) });
+    return out;
   }
 
   /** Joueurs dont on connaît la position (ceux qui sont assez près pour que le serveur nous les envoie). */

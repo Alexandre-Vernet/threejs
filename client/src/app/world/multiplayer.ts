@@ -1,4 +1,6 @@
 import {
+  FURNITURE_GROUPS,
+  furnitureDef,
   GOODS_PRICE,
   carColor,
   ITEMS,
@@ -33,6 +35,7 @@ import type { Ctx } from './context';
 import type { Player } from './player';
 import { RemotePlayers } from './remote-players';
 import { SocialSystem } from './social';
+import { PlayerMarkers } from '../ui/player-markers';
 import { RideSystem } from './rides';
 import { NetRace } from './net-race';
 import { applySeason } from './seasons';
@@ -81,6 +84,8 @@ export class Multiplayer {
   readonly homes: HomeSystem;
   /** amis, émotes, échanges, projets du village */
   readonly social: SocialSystem;
+  /** flèches de repérage des joueurs hors écran */
+  readonly markers: PlayerMarkers;
   /** voiture partagée (passagers) */
   readonly rides: RideSystem;
   /** course entre joueurs (branchée sur le circuit par `attachCircuit`) */
@@ -114,6 +119,8 @@ export class Multiplayer {
     );
     this.remote.muted = (name) => this.muted.has(muteKey(name));
     this.social = new SocialSystem(ctx, player, { send: (m) => this.net.send(m), online: () => this.net.online, remote: this.remote });
+    this.remote.friend = (name) => this.social.isFriend(name);
+    this.markers = new PlayerMarkers(ctx, this.remote);
     this.ui = new OnlineUi(canvas);
     this.rides = new RideSystem(ctx, player, {
       send: (m) => {
@@ -309,7 +316,6 @@ export class Multiplayer {
           this.joined = true;
           this.ui.hideJoin();
           this.ui.enableChat(true);
-          for (const h of msg.history) if (!this.muted.has(muteKey(h.name))) this.ui.addChat({ name: h.name, text: h.text });
           this.ui.addChat({ name: '', text: `Bienvenue à Rivecourt, ${msg.name} ! Entrée : discuter · Tab : joueurs`, system: true });
           this.ctx.hud.toast(`🏡 Bienvenue, ${msg.name} !`, 3000);
           this.ctx.game.emit('online');
@@ -606,22 +612,52 @@ export class Multiplayer {
     return [...this.collection];
   }
 
-  /** Menu d'un commerce qui vend plusieurs articles (outils de la quincaillerie). */
+  /**
+   * Menu d'un commerce qui vend plusieurs articles (outils, meubles, décoration). Quand l'étal est grand, des onglets
+   * séparent les rayons (salon, chambre, lumières…).
+   */
   private openShop(shop: string, keeper: string) {
     if (!this.net.online) return;
+    const offers = shopOffers(shop);
+    // rayon d'un article : celui du meuble, ou « Articles » pour le reste (outils, produits du comptoir)
+    const groupOf = (id: string) => furnitureDef(id)?.group ?? 'articles';
+    const tabs = [
+      ...(offers.some((id) => groupOf(id) === 'articles') ? [{ id: 'articles', label: '🛒 Articles' }] : []),
+      ...FURNITURE_GROUPS.filter((g) => offers.some((id) => groupOf(id) === g.id)).map((g) => ({ id: g.id as string, label: `${g.icon} ${g.label}` })),
+    ];
+    const tabbed = offers.length > 6 && tabs.length > 1;
+    // on s'ouvre sur le rayon le mieux fourni (les plantes chez le fleuriste, les lampes à la quincaillerie…)
+    const sizeOf = (id: string) => offers.filter((o) => groupOf(o) === id).length;
+    let tab = [...tabs].sort((x, y) => sizeOf(y.id) - sizeOf(x.id))[0]?.id ?? 'articles';
     this.ui.openMenu(() => ({
       title: `🛒 ${keeper} — articles en vente`,
-      hint: 'Les outils s’usent à chaque utilisation. Échap pour fermer.',
-      rows: shopOffers(shop).map((id) => {
-        const def = ITEMS[id]!;
-        const price = def.price ?? GOODS_PRICE;
-        return {
-          label: `${def.icon} ${def.name} — ${price} 🪙`,
-          sub: def.durability ? `${def.durability} utilisations${countItem(this.inventory, id) ? ` · vous en avez ${countItem(this.inventory, id)}` : ''}` : undefined,
-          enabled: this.ctx.game.coins >= price,
-          onPick: () => this.ctx.game.buyGoods?.(shop, () => undefined, id),
-        };
-      }),
+      hint: tabbed ? 'Achetez, puis placez vos achats chez vous avec F. Échap pour fermer.' : 'Les outils s’usent à chaque utilisation. Échap pour fermer.',
+      tabs: tabbed
+        ? tabs.map((t) => ({
+            label: t.label,
+            on: t.id === tab,
+            pick: () => {
+              tab = t.id;
+              this.ui.refreshMenu();
+            },
+          }))
+        : undefined,
+      rows: offers
+        .filter((id) => !tabbed || groupOf(id) === tab)
+        .map((id) => {
+          const def = ITEMS[id]!;
+          const price = def.price ?? GOODS_PRICE;
+          const have = countItem(this.inventory, id);
+          const furniture = furnitureDef(id);
+          const size = furniture ? `${furniture.fw}×${furniture.fd} cases${furniture.layer === 'wall' ? ' · se pose au mur' : furniture.layer === 'ceiling' ? ' · se suspend au plafond' : furniture.layer === 'floor' ? ' · se pose au sol, sous les meubles' : ''}` : '';
+          const detail = def.durability ? `${def.durability} utilisations` : size;
+          return {
+            label: `${def.icon} ${def.name} — ${price} 🪙`,
+            sub: [detail, have ? `vous en avez ${have}` : ''].filter(Boolean).join(' · ') || undefined,
+            enabled: this.ctx.game.coins >= price,
+            onPick: () => this.ctx.game.buyGoods?.(shop, () => undefined, id),
+          };
+        }),
     }));
   }
 

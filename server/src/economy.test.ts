@@ -113,6 +113,21 @@ describe('achats', () => {
     assert.deepEqual(buy(p, 'bakery'), { ok: false, error: 'funds' });
   });
 
+  it('vend la décoration dans cinq commerces, chacun avec ses rayons', () => {
+    p.money = 200;
+    assert.deepEqual(buy(p, 'antiques', 'sofa_red'), { ok: true, item: 'sofa_red' });
+    assert.deepEqual(buy(p, 'antiques', 'curtain_blue'), { ok: true, item: 'curtain_blue' });
+    assert.deepEqual(buy(p, 'hardware', 'chandelier'), { ok: true, item: 'chandelier' });
+    assert.deepEqual(buy(p, 'hardware', 'computer'), { ok: true, item: 'computer' });
+    assert.deepEqual(buy(p, 'florist', 'monstera'), { ok: true, item: 'monstera' });
+    assert.deepEqual(buy(p, 'books', 'desk'), { ok: true, item: 'desk' });
+    assert.deepEqual(buy(p, 'toys', 'teddy'), { ok: true, item: 'teddy' });
+    assert.equal(p.money, 200 - 14 - 6 - 18 - 22 - 6 - 12 - 6);
+    // un article d'un autre commerce n'est pas à vendre ici
+    assert.deepEqual(buy(p, 'florist', 'desk'), { ok: false, error: 'unknown' });
+    assert.deepEqual(buy(p, 'antiques', 'chandelier'), { ok: false, error: 'unknown' });
+  });
+
   it('refuse un commerce sans article et des poches pleines (sans débiter)', () => {
     p.money = 5;
     assert.deepEqual(buy(p, 'bank'), { ok: false, error: 'unknown' });

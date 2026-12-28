@@ -56,7 +56,7 @@ importe `./quests` et `./events` qui n'existent pas encore. C'est le chantier de
 
 ### 4.1 Multijoueur
 - Présence des autres joueurs : nom, avatar interpolé, animations (marche, course, assis, conduite)
-- Chat par bulle au-dessus de la tête, avec historique et filtre de mots
+- Chat par bulle au-dessus de la tête, avec filtre de mots (sans historique : un nouvel arrivant ne voit que les messages envoyés après lui)
 - Émotes (saluer, danser, rire, s'asseoir ensemble)
 - Boules de neige entre joueurs
 - Liste des joueurs connectés ; amis (visite chez un ami, téléportation vers lui)
@@ -164,7 +164,7 @@ Chaque phase a un livrable vérifiable. On ne passe à la suivante qu'une fois l
 
 ### Phase 4 — Maison et décoration
 - [x] Parcelles, attribution et libération : les 32 maisons du village sont les parcelles ; on emménage gratuitement dans une maison libre (une par joueur, kit de meubles offert), on la quitte quand on veut (les meubles reviennent dans les poches)
-- [x] Éditeur de meubles (mode décoration `F`, grille de 1 m, fantôme vert/rouge, rotation), catalogue de 14 meubles (antiquaire, fleuriste, quincaillerie) et établi (aquarium, lampe à lucioles, vase fleuri, vitrine à fossiles à partir des trouvailles)
+- [x] Éditeur de meubles (mode décoration `F`, grille de 1 m, fantôme vert/rouge, rotation), catalogue de plus de 140 articles en 10 rayons (antiquaire, quincaillerie, fleuriste, librairie, jouets ; éléments muraux et de plafond, onglets par rayon) et établi (aquarium, lampe à lucioles, vase fleuri, vitrine à fossiles à partir des trouvailles)
 - [x] Boîte aux lettres devant chaque maison habitée : lettres de 140 caractères avec un cadeau optionnel, une lettre toutes les 30 s, 20 lettres au plus, mots interdits masqués
 - [x] Visite et permissions : maison ouverte, réservée à une liste de pseudos, ou fermée ; les visiteurs voient les changements en direct
 

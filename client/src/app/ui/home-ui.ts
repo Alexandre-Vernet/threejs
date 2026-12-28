@@ -1,4 +1,4 @@
-import { MAIL_MAX_LENGTH, MAX_ALLOWED, itemDef, type HomePerm, type MailInfo } from '@rivecourt/shared';
+import { MAIL_MAX_LENGTH, MAX_ALLOWED, itemDef, type FurnitureGroup, type HomePerm, type MailInfo } from '@rivecourt/shared';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -19,6 +19,7 @@ export interface DecorItem {
   name: string;
   icon: string;
   qty: number;
+  group: FurnitureGroup;
 }
 
 export interface DecorState {
@@ -28,6 +29,11 @@ export interface DecorState {
   count: number;
   max: number;
   status: string;
+  /** conseil de pose pour l'objet sélectionné (mur, plafond…) */
+  tip: string;
+  /** rayons représentés dans les poches, et rayon affiché */
+  groups: { id: FurnitureGroup; label: string; icon: string; count: number }[];
+  group: FurnitureGroup | 'all';
 }
 
 const PERM_LABEL: Record<HomePerm, string> = {
@@ -172,7 +178,7 @@ export class HomeUi {
 
   // ---------- décoration ----------
 
-  setDecor(state: DecorState | null, handlers?: { select: (id: string) => void; pickup: () => void; done: () => void }) {
+  setDecor(state: DecorState | null, handlers?: { select: (id: string) => void; pickup: () => void; done: () => void; group: (g: FurnitureGroup | 'all') => void }) {
     if (!state || !handlers) {
       this.decor.hidden = true;
       this.decor.replaceChildren();
@@ -184,8 +190,23 @@ export class HomeUi {
     this.decor.append(h('div', 'rv-decor-hint', document.body.classList.contains('touch')
       ? state.pickup ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le ranger.' : 'Visez le sol puis 🛋️ Poser · ☰ : tourner'
       : state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner'));
-    if (!state.items.length) this.decor.append(h('div', 'rv-decor-hint', 'Aucun meuble en poche : achetez-en chez l’antiquaire, ou fabriquez-en à l’établi.'));
-    for (const it of state.items) {
+    if (state.tip && !state.pickup) this.decor.append(h('div', 'rv-decor-tip', state.tip));
+    if (!state.items.length) this.decor.append(h('div', 'rv-decor-hint', 'Aucun meuble en poche : achetez-en chez l’antiquaire, la quincaillerie, le fleuriste, la librairie ou le magasin de jouets, ou fabriquez-en à l’établi.'));
+    // rayons : on ne montre qu'une famille à la fois quand les poches se remplissent
+    if (state.groups.length > 1) {
+      const chips = h('div', 'rv-decor-groups');
+      const chip = (id: FurnitureGroup | 'all', label: string, text: string, on: boolean) => {
+        const b = h('button', on ? 'on' : '', text);
+        b.type = 'button';
+        b.title = label;
+        b.onclick = () => handlers.group(id);
+        chips.append(b);
+      };
+      chip('all', 'Tout', `Tout (${state.items.length})`, state.group === 'all');
+      for (const g of state.groups) chip(g.id, g.label, `${g.icon} ${g.count}`, state.group === g.id);
+      this.decor.append(chips);
+    }
+    for (const it of state.items.filter((i) => state.group === 'all' || i.group === state.group)) {
       const b = h('button', !state.pickup && state.selected === it.id ? 'on' : '', `${it.icon} ${it.name} ×${it.qty}`);
       b.type = 'button';
       b.onclick = () => handlers.select(it.id);
