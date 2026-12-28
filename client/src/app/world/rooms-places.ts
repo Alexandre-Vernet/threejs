@@ -256,11 +256,13 @@ function buildConcert(k: RoomKit, ctx: Ctx) {
   // rangées de fauteuils
   for (let r = 0; r < 4; r++) for (let c = -4; c <= 4; c++) {
     if (c === 0) continue;
-    const x = c * 1.1 + (c > 0 ? -0.4 : 0.4) * 1, z = 1 + r * 1.6, s = k.grp(x * 1.15, z);
+    const x = c + (c > 0 ? 0.6 : -0.6), z = 1 + r * 1.6, s = k.grp(x, z);
     k.box(0.8, 0.4, 0.7, 0x9d0208, 0, 0.35, 0, s);
     k.box(0.8, 0.7, 0.14, 0x9d0208, 0, 0.8, 0.3, s);
   }
-  k.solid(-w / 2 + 1, w / 2 - 1, 0.4, 5.3, 1);
+  // deux blocs de fauteuils séparés par une allée centrale (la porte est côté +z, la scène au fond)
+  k.solid(-5.1, -1.15, 0.4, 5.3, 1);
+  k.solid(1.15, 5.1, 0.4, 5.3, 1);
   k.npc({ x: 3.2, z: stageZ + 0.6, yaw: 0.2, name: 'Miles', role: 'Saxophoniste', anim: 'holding-both', radius: 6, lift: 0.5, lines: ['Un petit air de jazz ? Le public est… absent. Alors c\'est vous mon public !', 'Ce soir, big band au complet. Venez avec votre cravate.', 'Le swing, ça ne s\'apprend pas, ça se ressent.'] });
   k.act(4.5, stageZ + 1.2, 2.6, () => 'Jouer quelques notes', () => { ctx.sfx.melody([392, 440, 523, 587, 523, 440, 392, 330], 0.2, k.world(4.5, 1, stageZ)); ctx.game.emit('piano'); });
 }
@@ -320,12 +322,14 @@ function buildLibrary(k: RoomKit, ctx: Ctx) {
     for (const dz of [-0.9, 0.9]) for (const dx of [-0.8, 0.8]) chair(k, x + dx, z + dz, dz > 0 ? Math.PI : 0, 0x6b4226);
     lampStand(k, x, z + 0.1, 0x2a9d8f);
   }
-  const g = k.grp(0, d / 2 - 1.4);
+  // comptoir à gauche de l'entrée (le passage depuis la porte reste libre)
+  const deskX = -6.5;
+  const g = k.grp(deskX, d / 2 - 1.4);
   k.box(3.2, 0.95, 0.8, 0x6b4a2b, 0, 0.48, 0, g);
-  k.solidAt(0, d / 2 - 1.4, 3.2, 0.8, 0, 1);
+  k.solidAt(deskX, d / 2 - 1.4, 3.2, 0.8, 0, 1);
   plant(k, w / 2 - 0.8, d / 2 - 0.9);
-  k.npc({ x: 0, z: d / 2 - 2.2, yaw: Math.PI, name: 'M. Dewey', role: 'Bibliothécaire', anim: 'idle', radius: 5, lines: ['Chuuut… Ah non, vous pouvez parler, il n\'y a personne.', 'Le livre le plus emprunté ? « Comment attraper une pièce dorée ».', 'Nous prêtons aussi des films et des jeux de société. Et des parapluies.'] });
-  k.act(0, d / 2 - 3.2, 3.2, () => 'Emprunter un livre', () => { ctx.hud.toast('📖 Vous empruntez « Voyage au centre du rond-point ». À rendre sous trois semaines.', 3000); ctx.game.emit('borrow'); });
+  k.npc({ x: deskX, z: d / 2 - 2.4, yaw: Math.PI, name: 'M. Dewey', role: 'Bibliothécaire', anim: 'idle', radius: 5, lines: ['Chuuut… Ah non, vous pouvez parler, il n\'y a personne.', 'Le livre le plus emprunté ? « Comment attraper une pièce dorée ».', 'Nous prêtons aussi des films et des jeux de société. Et des parapluies.'] });
+  k.act(deskX, d / 2 - 3.2, 3.2, () => 'Emprunter un livre', () => { ctx.hud.toast('📖 Vous empruntez « Voyage au centre du rond-point ». À rendre sous trois semaines.', 3000); ctx.game.emit('borrow'); });
 }
 
 function buildBowling(k: RoomKit, ctx: Ctx) {

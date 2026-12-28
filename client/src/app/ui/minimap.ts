@@ -65,8 +65,13 @@ export class Minimap {
     g.setTransform(k * cos, k * sin, -k * sin, k * cos, e, f);
     const half = this.bg.width / 2;
     g.drawImage(this.bg, -half, -half);
+    const pins: { x: number; z: number; icon: string; color: string }[] = [];
     for (const src of this.ctx.minimapSources) {
       for (const d of src()) {
+        if (d.icon) {
+          pins.push({ x: d.x, z: d.z, icon: d.icon, color: d.color });
+          continue;
+        }
         g.fillStyle = d.color;
         g.beginPath();
         g.arc(d.x, d.z, d.size / k, 0, Math.PI * 2);
@@ -79,8 +84,32 @@ export class Minimap {
       }
     }
     g.restore();
-    // flèche du joueur
     g.setTransform(1, 0, 0, 1, 0, 0);
+    // repères (ma maison, ma voiture) : pastille avec icône, collée au bord du disque quand c'est trop loin
+    const R = size / 2 - 12;
+    g.font = '13px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const p of pins) {
+      let px = e + k * (cos * p.x - sin * p.z);
+      let py = f + k * (sin * p.x + cos * p.z);
+      const dx = px - size / 2, dy = py - size / 2, dist = Math.hypot(dx, dy);
+      const edge = dist > R;
+      if (edge) {
+        px = size / 2 + (dx / dist) * R;
+        py = size / 2 + (dy / dist) * R;
+      }
+      g.fillStyle = 'rgba(255,255,255,0.92)';
+      g.strokeStyle = p.color;
+      g.lineWidth = edge ? 3 : 2;
+      g.beginPath();
+      g.arc(px, py, 9, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#000';
+      g.fillText(p.icon, px, py + 1);
+    }
+    // flèche du joueur
     g.fillStyle = '#ff3b30';
     g.strokeStyle = '#fff';
     g.lineWidth = 2;

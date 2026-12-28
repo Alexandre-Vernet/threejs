@@ -89,6 +89,11 @@ export interface MinimapDot {
   ring?: string;
   /** nom affiché à côté du point sur la grande carte (joueurs) */
   label?: string;
+  /**
+   * Repère affiché comme une pastille avec cette icône (ma maison, ma voiture) au lieu d'un point. Sur la minimap,
+   * il reste collé au bord quand il est hors de portée : on sait toujours dans quelle direction il se trouve.
+   */
+  icon?: string;
 }
 
 /** Contexte partagé entre tous les modules du village. */

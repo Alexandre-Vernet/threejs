@@ -83,7 +83,8 @@ function buildTownHall(ctx: Ctx, x: number, z: number, yaw: number) {
   g.add(clock);
   // enseigne
   const sign = new T.Mesh(new T.PlaneGeometry(6, 0.9), new T.MeshStandardMaterial({ map: signTexture('MAIRIE', '#1c3d6e'), roughness: 0.6 }));
-  sign.position.set(0, 9.6, d / 2 + 3.9);
+  // 4 cm devant la face du fronton (à d/2 + 3,9) : à la même profondeur, l'enseigne scintillait
+  sign.position.set(0, 9.6, d / 2 + 3.94);
   g.add(sign);
   // mât et drapeaux
   const poleX = -w / 2 - 2.2, poleZ = d / 2 + 3;

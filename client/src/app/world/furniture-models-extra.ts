@@ -99,6 +99,16 @@ const drawPortrait = (c: CanvasRenderingContext2D, w: number, h: number, bg: str
   c.fill();
 };
 
+/** Tapis dessiné sur une texture (motifs) : fine épaisseur de base et plan texturé juste au-dessus. */
+const texRug = (g: T.Group, w: number, d: number, key: string, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void) => {
+  bx(g, w - 0.1, 0.03, d - 0.1, 0x3a2a20, 0, 0.015, 0, false);
+  const tex = cached(`rug:${key}`, 256, Math.max(64, Math.round((256 * d) / w)), draw);
+  const p = new T.Mesh(new T.PlaneGeometry(w - 0.2, d - 0.2), new T.MeshStandardMaterial({ map: tex, roughness: 1 }));
+  p.rotation.x = -Math.PI / 2;
+  p.position.y = 0.034;
+  g.add(p);
+};
+
 export const EXTRA_BUILDERS: Record<string, Builder> = {
   // ---------- canapés et fauteuils ----------
   sofacorner: (g, w, d, def) => {
@@ -827,5 +837,277 @@ export const EXTRA_BUILDERS: Record<string, Builder> = {
       }
     });
   },
-};
+  // ---------- tapis ----------
+  rugdiamond: (g, w, d, def) => {
+    const base = tintOr(def, 0xf1e8d6), ink = def.tint2 ?? 0x4a3b2a;
+    bx(g, w - 0.1, 0.03, d - 0.1, base, 0, 0.02, 0, false);
+    bx(g, w - 0.3, 0.034, 0.05, ink, 0, 0.022, (d - 0.3) / 2, false);
+    bx(g, w - 0.3, 0.034, 0.05, ink, 0, 0.022, -(d - 0.3) / 2, false);
+    const n = Math.floor((w - 0.5) / 0.6);
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < Math.max(1, Math.floor((d - 0.5) / 0.6)); j++) {
+        const dia = bx(g, 0.34, 0.036, 0.34, i % 2 === j % 2 ? ink : darker(ink, 1.6), -((n - 1) * 0.6) / 2 + i * 0.6, 0.024, -((Math.max(1, Math.floor((d - 0.5) / 0.6)) - 1) * 0.6) / 2 + j * 0.6, false);
+        dia.rotation.y = Math.PI / 4;
+      }
+  },
+  rugheart: (g, w, d, def) => {
+    const c = tintOr(def, 0xe63950);
+    const s = new T.Shape();
+    s.moveTo(0, -0.5);
+    s.bezierCurveTo(-0.9, 0.1, -0.5, 0.7, 0, 0.35);
+    s.bezierCurveTo(0.5, 0.7, 0.9, 0.1, 0, -0.5);
+    for (const [k, col, y] of [[1, c, 0.02], [0.72, lighter(c, 0.35), 0.026]] as const) {
+      const m = new T.Mesh(new T.ExtrudeGeometry(s, { depth: 0.03, bevelEnabled: false }), mat(col));
+      m.rotation.x = Math.PI / 2;
+      m.scale.set((w - 0.2) * k * 0.9, (d - 0.2) * k * 0.95, 1);
+      m.position.set(0, y + 0.03, 0.04);
+      g.add(m);
+    }
+  },
+  rugflower: (g, w, _d, def) => {
+    const c = tintOr(def, 0xff8fa3), c2 = def.tint2 ?? 0xffd23f;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2, r = w / 2 - 0.42;
+      cy(g, 0.32, 0.32, 0.03, i % 2 ? lighter(c, 0.25) : c, Math.cos(a) * r, 0.02, Math.sin(a) * r, 16);
+    }
+    cy(g, 0.5, 0.5, 0.036, c2, 0, 0.026, 0, 20);
+    cy(g, 0.28, 0.28, 0.04, darker(c2, 0.8), 0, 0.03, 0, 16);
+  },
+  rugoval: (g, w, d, def) => {
+    const c = tintOr(def, 0x8d5a3b), c2 = def.tint2 ?? 0xf0dcc0;
+    for (const [k, col, y] of [[1, c, 0.02], [0.82, c2, 0.025], [0.6, c, 0.03], [0.32, c2, 0.035]] as const) {
+      const m = cy(g, 0.5, 0.5, 0.03, col, 0, y, 0, 32);
+      m.scale.set((w - 0.1) * k, 1, (d - 0.1) * k);
+    }
+  },
+  rugcow: (g, w) => {
+    const base = sphere(w / 2 - 0.1, mat(0xf4f1ea), 0, 0.02, 0, 14);
+    base.scale.set(1, 0.05, 0.85);
+    g.add(base);
+    const patches: [number, number, number][] = [[-0.4, -0.2, 0.3], [0.35, 0.15, 0.36], [0.1, -0.45, 0.22], [-0.45, 0.4, 0.24], [0.55, -0.3, 0.18]];
+    for (const [x, z, r] of patches) {
+      const p = sphere(r, mat(0x1a1a1d), x, 0.045, z, 8);
+      p.scale.y = 0.12;
+      g.add(p);
+    }
+  },
+  rugcloud: (g, w) => {
+    cy(g, w / 2 - 0.05, w / 2 - 0.05, 0.02, 0x9fd0f0, 0, 0.012, 0, 24);
+    for (const [x, z, r] of [[-0.4, 0.1, 0.45], [0.0, -0.1, 0.55], [0.45, 0.1, 0.42], [-0.1, 0.3, 0.35]] as const) {
+      const s = sphere(r, mat(0xffffff), x, 0.03, z, 10);
+      s.scale.y = 0.14;
+      g.add(s);
+    }
+  },
+  rugtartan: (g, w, d) => texRug(g, w, d, 'tartan', (c, cw, ch) => {
+    c.fillStyle = '#1f5a3a';
+    c.fillRect(0, 0, cw, ch);
+    for (const [pos, col, wd] of [[0.15, '#b1222d', 0.12], [0.5, '#101820', 0.1], [0.82, '#b1222d', 0.12]] as const) {
+      c.globalAlpha = 0.85;
+      c.fillStyle = col;
+      c.fillRect(cw * pos, 0, cw * wd, ch);
+      c.fillRect(0, ch * pos, cw, ch * wd);
+    }
+    c.globalAlpha = 1;
+    c.fillStyle = '#f1d97a';
+    for (const p of [0.33, 0.66]) {
+      c.fillRect(cw * p, 0, 2, ch);
+      c.fillRect(0, ch * p, cw, 2);
+    }
+  }),
+  rugoriental: (g, w, d) => texRug(g, w, d, 'oriental', (c, cw, ch) => {
+    c.fillStyle = '#7a1f2b';
+    c.fillRect(0, 0, cw, ch);
+    c.strokeStyle = '#e2c275';
+    c.lineWidth = 6;
+    c.strokeRect(10, 10, cw - 20, ch - 20);
+    c.strokeStyle = '#2a3f6a';
+    c.lineWidth = 10;
+    c.strokeRect(28, 28, cw - 56, ch - 56);
+    c.fillStyle = '#2a3f6a';
+    c.beginPath();
+    c.ellipse(cw / 2, ch / 2, cw * 0.28, ch * 0.3, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#e2c275';
+    c.beginPath();
+    c.moveTo(cw / 2, ch * 0.28);
+    c.lineTo(cw * 0.66, ch / 2);
+    c.lineTo(cw / 2, ch * 0.72);
+    c.lineTo(cw * 0.34, ch / 2);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#7a1f2b';
+    c.beginPath();
+    c.arc(cw / 2, ch / 2, ch * 0.07, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#e2c275';
+    for (let i = 0; i < 12; i++) {
+      c.fillRect(cw * (0.1 + i * 0.07), ch * 0.1, 8, 8);
+      c.fillRect(cw * (0.1 + i * 0.07), ch * 0.9 - 8, 8, 8);
+    }
+  }),
+  rugrainbow: (g, w, d) => texRug(g, w, d, 'rainbow', (c, cw, ch) => {
+    c.fillStyle = '#f7f2e6';
+    c.fillRect(0, 0, cw, ch);
+    const cols = ['#e63946', '#f4a261', '#ffd23f', '#52b788', '#4a82c0', '#7b5ea7'];
+    cols.forEach((col, i) => {
+      c.strokeStyle = col;
+      c.lineWidth = ch * 0.09;
+      c.beginPath();
+      c.arc(cw / 2, ch * 0.95, ch * (0.82 - i * 0.1), Math.PI, 0);
+      c.stroke();
+    });
+  }),
+  ruggrass: (g, w, d) => texRug(g, w, d, 'grass', (c, cw, ch) => {
+    c.fillStyle = '#5aa24a';
+    c.fillRect(0, 0, cw, ch);
+    for (let i = 0; i < 700; i++) {
+      c.fillStyle = ['#6fbf5a', '#4a8f3d', '#86cf6a'][i % 3]!;
+      const x = ((i * 53) % 997) / 997 * cw, y = ((i * 89) % 991) / 991 * ch;
+      c.fillRect(x, y, 2, 7);
+    }
+  }),
+  rugyoga: (g, w, d, def) => {
+    const c = tintOr(def, 0x9b7fd1);
+    bx(g, w - 0.2, 0.025, d - 0.2, c, 0, 0.015, 0, false);
+    bx(g, w - 0.5, 0.028, 0.04, lighter(c, 0.5), 0, 0.02, 0, false);
+  },
+  rugstraw: (g, w, d) => texRug(g, w, d, 'straw', (c, cw, ch) => {
+    c.fillStyle = '#d9bf8a';
+    c.fillRect(0, 0, cw, ch);
+    c.strokeStyle = '#b89a63';
+    c.lineWidth = 3;
+    for (let x = 0; x < cw; x += 14) {
+      c.beginPath();
+      c.moveTo(x, 0);
+      c.lineTo(x, ch);
+      c.stroke();
+    }
+    c.strokeStyle = '#a58850';
+    c.lineWidth = 6;
+    c.strokeRect(6, 6, cw - 12, ch - 12);
+  }),
+  rugwelcome: (g, w, d) => texRug(g, w, d, 'welcome', (c, cw, ch) => {
+    c.fillStyle = '#8d6a3a';
+    c.fillRect(0, 0, cw, ch);
+    c.fillStyle = '#f4efe3';
+    c.font = `bold ${Math.round(ch * 0.2)}px "Segoe UI", sans-serif`;
+    c.textAlign = 'center';
+    c.fillText('WELCOME', cw / 2, ch * 0.58);
+    c.strokeStyle = '#f4efe3';
+    c.lineWidth = 4;
+    c.strokeRect(10, 10, cw - 20, ch - 20);
+  }),
 
+  // ---------- déco au sol ----------
+  basket: (g) => {
+    const m = cy(g, 0.3, 0.24, 0.38, 0xc9a77a, 0, 0.19, 0, 16);
+    m.userData['woven'] = true;
+    for (const y of [0.08, 0.2, 0.32]) {
+      const ring = new T.Mesh(new T.TorusGeometry(0.27 - (0.38 - y) * 0.12, 0.012, 4, 20), mat(0xa88556));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = y;
+      g.add(ring);
+    }
+    cy(g, 0.27, 0.27, 0.02, 0x9a7a52, 0, 0.38, 0, 16);
+    const b = bx(g, 0.4, 0.07, 0.34, 0xe0b0b8, 0, 0.42, 0);
+    b.rotation.y = 0.4;
+    ball(g, 0.1, 0xf4ecd8, 0.08, 0.5, 0.02, 6);
+  },
+  floorcushions: (g) => {
+    const cols = [0xd1763d, 0x7b5ea7, 0x2a9d8f];
+    cols.forEach((c, i) => {
+      const cu = bx(g, 0.62 - i * 0.08, 0.14, 0.62 - i * 0.08, c, 0, 0.07 + i * 0.14, 0);
+      cu.rotation.y = i * 0.5;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) ball(g, 0.05, darker(c, 0.8), Math.cos(i * 0.5) * sx * 0.25, 0.14 + i * 0.14, sz * 0.25, 4);
+    });
+  },
+  umbrellastand: (g) => {
+    cy(g, 0.17, 0.15, 0.55, 0x2a2e36, 0, 0.28, 0, 12);
+    cy(g, 0.18, 0.18, 0.03, 0xd4af37, 0, 0.55, 0, 12);
+    [[-0.05, 0xc0392b, 0.05], [0.06, 0x2c4a7a, -0.04], [0, 0x2a2e36, 0.1]].forEach(([x, c, z], i) => {
+      cy(g, 0.012, 0.012, 0.95, 0x6b4a2a, x as number, 0.9, z as number, 4).rotation.z = (i - 1) * 0.12;
+      cy(g, 0.05, 0.06, 0.18, c as number, (x as number) + (i - 1) * 0.1, 1.37, z as number, 8);
+    });
+  },
+  logbasket: (g) => {
+    cy(g, 0.3, 0.26, 0.34, 0x7a5a3a, 0, 0.17, 0, 14);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const log = cy(g, 0.07, 0.07, 0.5, i % 2 ? 0x8a5a33 : 0x6e4526, Math.cos(a) * 0.12, 0.42, Math.sin(a) * 0.12, 8);
+      log.rotation.z = 0.12 * Math.cos(a);
+      log.rotation.x = 0.12 * Math.sin(a);
+      cy(g, 0.055, 0.055, 0.012, 0xd9b88a, Math.cos(a) * 0.12, 0.67 + 0.01, Math.sin(a) * 0.12, 8);
+    }
+    const handle = new T.Mesh(new T.TorusGeometry(0.28, 0.015, 4, 16, Math.PI), mat(0x3a2a1a));
+    handle.position.y = 0.35;
+    g.add(handle);
+  },
+  magazinerack: (g) => {
+    bx(g, 0.5, 0.04, 0.3, WOOD, 0, 0.04, 0);
+    for (const sx of [-1, 1]) bx(g, 0.03, 0.55, 0.3, WOOD, sx * 0.24, 0.3, 0);
+    bx(g, 0.5, 0.03, 0.04, WOOD, 0, 0.12, 0.15);
+    const cols = [0xe63946, 0x4a82c0, 0xffd23f, 0x2a9d8f, 0xf4f1ea];
+    cols.forEach((c, i) => bx(g, 0.34, 0.3, 0.012, c, -0.12 + i * 0.06, 0.3, 0.02 - i * 0.012, false).rotation.x = -0.35);
+    bx(g, 0.5, 0.03, 0.04, WOOD, 0, 0.5, 0.15);
+  },
+  dogbed: (g) => {
+    const rim = new T.Mesh(new T.TorusGeometry(0.3, 0.1, 8, 20), mat(0x8a5a35));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.1;
+    g.add(rim);
+    cy(g, 0.3, 0.3, 0.1, 0xe9c9a0, 0, 0.07, 0, 18);
+    bx(g, 0.22, 0.05, 0.07, 0xf4efe3, 0.1, 0.15, 0.05).rotation.y = 0.6;
+    ball(g, 0.04, 0xf4efe3, 0.2, 0.15, 0.12, 5);
+    ball(g, 0.04, 0xf4efe3, 0.02, 0.15, -0.02, 5);
+  },
+  cattree: (g) => {
+    const carpet = 0xc9b79a;
+    bx(g, 0.7, 0.08, 0.7, carpet, 0, 0.04, 0);
+    cy(g, 0.09, 0.09, 1.7, 0xc9a77a, 0, 0.9, 0, 10);
+    for (const [y, r] of [[0.7, 0.34], [1.2, 0.3], [1.7, 0.28]] as const) {
+      cy(g, r, r, 0.07, carpet, 0.1 * (y > 1 ? -1 : 1), y, 0, 14);
+      cy(g, r + 0.01, r + 0.01, 0.02, 0x8a6f4e, 0.1 * (y > 1 ? -1 : 1), y - 0.04, 0, 14);
+    }
+    bx(g, 0.34, 0.28, 0.34, carpet, 0.12, 1.0, 0);
+    ball(g, 0.07, 0xe63946, 0.3, 0.95, 0.2, 5);
+    cy(g, 0.004, 0.004, 0.3, 0xe63946, 0.3, 1.1, 0.2, 3);
+  },
+  floorvase: (g) => {
+    const body = sphere(0.26, mat(0x4aa3a2), 0, 0.42, 0, 12);
+    body.scale.set(1, 1.7, 1);
+    g.add(body);
+    cy(g, 0.1, 0.16, 0.2, 0x4aa3a2, 0, 0.93, 0, 12);
+    cy(g, 0.14, 0.1, 0.05, 0xd4af37, 0, 1.06, 0, 12);
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.2, tilt = 0.18 + (i % 3) * 0.1, len = 0.7 + (i % 4) * 0.15;
+      const br = cy(g, 0.008, 0.012, len, 0x6b4a2a, Math.sin(tilt) * Math.cos(a) * len * 0.5, 1.06 + len / 2 * Math.cos(tilt), Math.sin(tilt) * Math.sin(a) * len * 0.5, 4);
+      br.rotation.z = -tilt * Math.cos(a);
+      br.rotation.x = tilt * Math.sin(a);
+      ball(g, 0.05, [0xe8a0b0, 0xf4e4b8, 0xcf8a4e][i % 3]!, Math.sin(tilt) * Math.cos(a) * len, 1.06 + len * Math.cos(tilt), Math.sin(tilt) * Math.sin(a) * len, 5);
+    }
+  },
+  suitcases: (g) => {
+    const specs: [number, number, number, number, number][] = [[0.7, 0.22, 0.46, 0x8a5a35, 0], [0.6, 0.2, 0.4, 0x2f5a6b, 0.12], [0.5, 0.18, 0.34, 0xb23a48, -0.08]];
+    let y = 0;
+    for (const [w, h, d, c, rot] of specs) {
+      const s = bx(g, w, h, d, c, 0.02 * y, y + h / 2, 0);
+      s.rotation.y = rot;
+      bx(g, w + 0.02, 0.025, d + 0.02, 0xd4af37, 0.02 * y, y + h * 0.5, 0, false).rotation.y = rot;
+      bx(g, 0.1, 0.04, 0.05, 0x2a2e36, 0.02 * y, y + h + 0.02, d / 2 - 0.1, false).rotation.y = rot;
+      y += h;
+    }
+  },
+  stump: (g) => {
+    cy(g, 0.26, 0.3, 0.42, 0x8a5a33, 0, 0.21, 0, 12);
+    cy(g, 0.25, 0.25, 0.01, 0xd9b88a, 0, 0.425, 0, 14);
+    for (const r of [0.18, 0.1]) {
+      const ring = new T.Mesh(new T.TorusGeometry(r, 0.006, 3, 16), mat(0xb08a5a));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.432;
+      g.add(ring);
+    }
+    ball(g, 0.06, 0xd9774a, 0.12, 0.47, 0.05, 6).scale.y = 0.6;
+    cy(g, 0.012, 0.016, 0.07, 0xf4efe3, 0.12, 0.45, 0.05, 5);
+  },
+};

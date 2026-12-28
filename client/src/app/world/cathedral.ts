@@ -120,7 +120,8 @@ export function buildCathedral(ctx: Ctx) {
   g.add(gm);
   for (let k = 0; k < 4; k++) g.add(box(10 - k * 0.8, 0.3, 1.1, dark, 0, 0.15 + k * 0.3, NZ1 + 2.3 - k * 0.7)); // marches
   // toitures
-  const nave = gableRoof(NZ1 - NZ0, 2 * NW, 8, roofMat, 0.8);
+  // la toiture s'arrête 0,2 m avant la face de la façade : son pignon ardoise coïncidait avec elle et scintillait
+  const nave = gableRoof(NZ1 - NZ0 - 0.4, 2 * NW, 8, roofMat, 0.8);
   nave.rotation.y = Math.PI / 2;
   nave.position.set(0, H, (NZ0 + NZ1) / 2);
   g.add(nave);

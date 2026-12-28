@@ -58,6 +58,8 @@ export class TouchControls {
   private started = false;
   private btns: Record<string, Btn> = {};
   private lastKey = '';
+  /** action du clic choisie (icône et nom court sur le gros bouton) */
+  private action = { icon: '❄️', name: 'Lancer' };
   private handlers: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
   private menuItems: { el: HTMLElement; when?: (c: TouchContext) => boolean }[] = [];
   /** fourni par le village : état du jeu pour adapter le menu */
@@ -337,6 +339,12 @@ export class TouchControls {
     this.joyKnob.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
   }
 
+  /** Le bouton « Lancer » prend l'icône de l'action choisie dans la barre des actions. */
+  setAction(icon: string, name: string) {
+    this.action = { icon, name: name.split(' ')[0]! };
+    this.lastKey = '';
+  }
+
   /** Adapte les boutons au contexte (à pied, en voiture, en vol, action possible). */
   sync(s: TouchState) {
     if (!this.input.touchMode) return;
@@ -360,7 +368,7 @@ export class TouchControls {
     label('sprint', s.inCar ? '🚀' : '🏃', s.inCar ? 'Turbo' : 'Courir');
     show('throw', !s.inCar);
     if (s.decorating) label('throw', '🛋️', 'Poser');
-    else label('throw', '❄️', 'Lancer');
+    else label('throw', this.action.icon, this.action.name);
     show('horn', s.inCar);
     label('horn', '📯', 'Klaxon');
     show('radio', s.inCar);

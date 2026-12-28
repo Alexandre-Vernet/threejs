@@ -151,6 +151,11 @@ export class HomeSystem {
       else if (e.code === 'KeyR' && this.decorating) {
         this.rot = (this.rot + 1) % 4;
         this.ghostKey = '';
+      } else if (this.decorating && e.code.startsWith('Arrow')) {
+        // flèches : ←/→ objet précédent / suivant, ↑/↓ rayon précédent / suivant
+        if (e.code === 'ArrowLeft') this.stepItem(-1);
+        else if (e.code === 'ArrowRight') this.stepItem(1);
+        else this.stepGroup(e.code === 'ArrowDown' ? 1 : -1);
       }
     });
     this.ui.onClose = () => {
@@ -520,8 +525,37 @@ export class HomeSystem {
     this.setDecorating(true);
   }
 
+  /** Passe à l'objet suivant (ou précédent) du rayon affiché, en bouclant. */
+  private stepItem(delta: number) {
+    const list = this.furnitureOwned().filter((i) => this.decorGroup === 'all' || i.group === this.decorGroup);
+    if (!list.length) return;
+    const at = list.findIndex((i) => i.id === this.selected);
+    this.selected = list[(at < 0 ? (delta > 0 ? 0 : list.length - 1) : (at + delta + list.length) % list.length)]!.id;
+    this.afterSelect();
+  }
+
+  /** Passe au rayon suivant (ou précédent) : « Tout », puis chaque rayon où l'on a quelque chose. */
+  private stepGroup(delta: number) {
+    const items = this.furnitureOwned();
+    const ids: (FurnitureGroup | 'all')[] = ['all', ...FURNITURE_GROUPS.filter((g) => items.some((i) => i.group === g.id)).map((g) => g.id)];
+    const at = Math.max(0, ids.indexOf(this.decorGroup));
+    this.decorGroup = ids[(at + delta + ids.length) % ids.length]!;
+    const first = items.find((i) => this.decorGroup === 'all' || i.group === this.decorGroup);
+    if (first) this.selected = first.id;
+    this.afterSelect();
+  }
+
+  private afterSelect() {
+    this.wallY = 0;
+    this.pickup = false;
+    this.ghostKey = '';
+    this.refreshDecorPanel();
+    this.ui.scrollDecorToSelection();
+  }
+
   private setDecorating(on: boolean) {
     this.decorating = on;
+    this.input.arrowsFree = on;
     this.pickup = false;
     this.ghost.visible = false;
     this.status = '';

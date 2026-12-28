@@ -63,7 +63,7 @@ export class Hud {
       <ul>
         <li><b>Pouce gauche</b> : joystick pour se déplacer (à fond = courir)</li>
         <li><b>Glisser à droite</b> : regarder autour de soi</li>
-        <li><b>Toucher l'écran</b> : interagir (parler, s'asseoir, conduire…) ou lancer une boule ❄️</li>
+        <li><b>Toucher l'écran</b> : interagir (parler, s'asseoir, conduire…) ou faire l'action choisie dans la barre du bas (❄️ boule de neige, 🫧 bulles, 🎉 confettis, 🎆 fusée, 🏮 lanterne, 🎈 ballon, 🌸 fleurs)</li>
         <li><b>⤒</b> sauter · <b>⤓</b> s'accroupir · <b>🏃</b> courir · <b>✋</b> action</li>
         <li>En voiture : <b>🛑</b> frein · <b>🚀</b> turbo · <b>📯</b> klaxon · <b>📻</b> radio · <b>🚪</b> sortir · glisser à droite : tourner la caméra autour de la voiture</li>
         <li>En ligne : <b>💬</b> discuter · <b>🎒</b> poches, marché, collection · <b>👥</b> joueurs, échanges, code de récupération</li>

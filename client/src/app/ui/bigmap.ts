@@ -246,10 +246,15 @@ export class BigMap {
 
     // points dynamiques (pièces, habitants, événements, joueurs)
     const labels: { x: number; y: number; text: string }[] = [];
+    const pins: { x: number; y: number; icon: string; color: string; label: string | undefined }[] = [];
     for (const src of this.ctx.minimapSources) {
       for (const d of src()) {
         const x = sx(d.x), y = sy(d.z);
         if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
+        if (d.icon) {
+          pins.push({ x, y, icon: d.icon, color: d.color, label: d.label });
+          continue;
+        }
         g.fillStyle = d.color;
         g.beginPath();
         g.arc(x, y, (d.label ? Math.max(3, d.size) : Math.max(1.2, d.size * 0.5 * Math.min(1.8, Math.sqrt(rel)))) * dpr, 0, Math.PI * 2);
@@ -270,6 +275,31 @@ export class BigMap {
     for (const l of labels) {
       g.strokeText(l.text, l.x, l.y - 6 * dpr);
       g.fillText(l.text, l.x, l.y - 6 * dpr);
+    }
+
+    // ma maison, ma voiture : pastilles avec icône
+    for (const p of pins) {
+      g.fillStyle = 'rgba(255,255,255,0.95)';
+      g.strokeStyle = p.color;
+      g.lineWidth = 3 * dpr;
+      g.beginPath();
+      g.arc(p.x, p.y, 13 * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.font = `${Math.round(17 * dpr)}px sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#000';
+      g.fillText(p.icon, p.x, p.y + dpr);
+      if (p.label) {
+        g.font = `700 ${Math.round(12 * dpr)}px 'Segoe UI', system-ui, sans-serif`;
+        g.textBaseline = 'top';
+        g.lineWidth = 3 * dpr;
+        g.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+        g.fillStyle = '#ffffff';
+        g.strokeText(p.label, p.x, p.y + 15 * dpr);
+        g.fillText(p.label, p.x, p.y + 15 * dpr);
+      }
     }
 
     // moi : flèche dans la direction du regard (nord en haut : la flèche tourne de -yaw)

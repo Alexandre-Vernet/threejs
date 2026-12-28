@@ -107,8 +107,15 @@ export class Multiplayer {
     ctx.minimapSources.push(() =>
       this.net.online ? this.remote.positions().map((p) => ({ x: p.x, z: p.z, color: '#ff7ad9', size: 3, label: p.name })) : [],
     );
-    // ma voiture sur la minimap
-    ctx.minimapSources.push(() => (this.net.online && this.player.car ? [{ x: this.player.car.pos.x, z: this.player.car.pos.z, color: '#4cc9f0', size: 3.4 }] : []));
+    // ma voiture (en ligne ou non) sur la minimap et la grande carte, sauf quand j'en suis le conducteur
+    ctx.minimapSources.push(() => (this.player.car && !this.player.inCar ? [{ x: this.player.car.pos.x, z: this.player.car.pos.z, color: '#4cc9f0', size: 3.4, icon: '🚗', label: 'Ma voiture' }] : []));
+    // ma maison (devant sa porte) sur les cartes : toujours visible, même loin
+    ctx.minimapSources.push(() => {
+      const plot = this.homes?.myPlot;
+      if (plot === null || plot === undefined || !this.net.online) return [];
+      const door = ctx.interiors?.doors.find((d) => d.plot === plot);
+      return door ? [{ x: door.pos.x, z: door.pos.z, color: '#2ecc71', size: 3.4, icon: '🏠', label: 'Ma maison' }] : [];
+    });
     this.homes = new HomeSystem(
       ctx,
       {

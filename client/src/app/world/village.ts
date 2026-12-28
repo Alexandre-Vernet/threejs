@@ -7,6 +7,8 @@ import { Rng } from '../core/rng';
 import { Hud } from '../ui/hud';
 import { BigMap } from '../ui/bigmap';
 import { SoundPanel } from '../ui/sound-panel';
+import { ActionBar } from '../ui/action-bar';
+import { ACTIONS, Actions } from './actions';
 import { PerfMeter } from '../ui/perf';
 import { Minimap } from '../ui/minimap';
 import { TouchControls, isTouchDevice } from '../ui/touch';
@@ -63,6 +65,8 @@ export class Village {
   private minimap!: Minimap;
   private bigmap!: BigMap;
   private soundPanel!: SoundPanel;
+  actions!: Actions;
+  private actionBar!: ActionBar;
   /** compteur de performance (?debug) */
   perf?: PerfMeter;
   npcs?: Npcs;
@@ -242,6 +246,8 @@ export class Village {
     this.bigmap = new BigMap(ctx, (g) => this.minimap.paintBackground(g), this.canvas);
     hud.minimapCanvas.addEventListener('click', () => this.bigmap.open());
     this.soundPanel = new SoundPanel(sfx, this.canvas);
+    this.actions = new Actions(ctx);
+    this.actionBar = new ActionBar(this.actions, this.canvas, (t) => hud.toast(t, 1600), () => !!this.multiplayer?.homes?.decorating || this.player.inCar);
 
     // Fusion de la géométrie statique : on simule quelques secondes pour repérer ce qui bouge,
     // puis tout le reste (des milliers d'objets) est regroupé en quelques gros maillages.
@@ -275,6 +281,11 @@ export class Village {
       if (!helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
     });
     this.touch.listen();
+    const barChange = this.actions.onChange;
+    this.actions.onChange = (i) => {
+      barChange(i);
+      this.touch?.setAction(ACTIONS[i]!.icon, ACTIONS[i]!.name);
+    };
     // mode en ligne : écran de connexion (?offline dans l'URL pour s'en passer)
     new Guide(ctx, () => this.player.pos);
     this.multiplayer = new Multiplayer(ctx, this.player, this.canvas, this.input);
@@ -450,11 +461,8 @@ export class Village {
       hud.toast(`Météo : ${w === 'clear' ? 'dégagé' : w === 'rain' ? 'pluie' : 'neige'} ${WEATHER_ICON[w]}`);
     }
     if (input.pressed('horn') && !player.inCar) ctx.sfx.honk(player.pos);
-    if (input.clicked() && !player.inCar && !this.multiplayer?.homes?.decorating) {
-      const dir = new T.Vector3();
-      this.camera.getWorldDirection(dir);
-      ctx.effects.throwBall(this.camera.position.clone().addScaledVector(dir, 0.6), dir);
-    }
+    if (input.clicked() && !player.inCar && !this.multiplayer?.homes?.decorating) this.actions.use();
+    this.actionBar.setVisible(!player.inCar && !this.multiplayer?.homes?.decorating);
 
     if (input.pressed('radio') && player.inCar) {
       const next = (ctx.sfx.radioStation + 1) % 4;

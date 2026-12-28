@@ -186,16 +186,17 @@ const EXTRAS: Record<string, (k: RoomKit, def: ShopDef) => void> = {
   buckets: (k) => {
     const cols = [0xff5a7a, 0xffd23f, 0xb86bff, 0xff8a3c, 0xffffff, 0x4cc9f0];
     for (let i = 0; i < 6; i++) {
-      const x = -3 + (i % 3) * 1.1 + (i < 3 ? 0 : 0.55), z = 1.2 + Math.floor(i / 3) * 1.4;
-      const g = k.grp(x + (i < 3 ? -2.2 : 2.2), z);
+      // trois seaux à gauche, trois à droite : le passage central reste libre jusqu'au comptoir
+      const x = i < 3 ? -5.2 + i * 1.1 : 3.0 + (i - 3) * 1.1, z = 1.2 + Math.floor(i / 3) * 1.4;
+      const g = k.grp(x, z);
       k.cyl(0.32, 0.26, 0.5, 0x9aa7b0, 0, 0.25, 0, g, 10);
       for (let n = 0; n < 7; n++) k.ball(0.13, cols[(i + n) % cols.length], Math.cos(n * 0.9) * 0.2, 0.62 + (n % 3) * 0.05, Math.sin(n * 0.9) * 0.2, g, 6);
-      k.solidAt(x + (i < 3 ? -2.2 : 2.2), z, 0.7, 0.7);
+      k.solidAt(x, z, 0.7, 0.7);
     }
   },
   crates: (k) => {
     for (let i = 0; i < 5; i++) {
-      const x = -4.6 + i * 1.3, g = k.grp(x, 2.2);
+      const x = i < 3 ? -5.2 + i * 1.3 : 3.4 + (i - 3) * 1.3, g = k.grp(x, 2.2);
       k.box(1.1, 0.5, 0.8, 0xb98a54, 0, 0.25, 0, g);
       for (let n = 0; n < 6; n++) k.ball(0.15, [0xe53935, 0xfb8c00, 0x7cb342, 0xfdd835, 0xe53935][i % 5], -0.35 + (n % 3) * 0.35, 0.58, -0.17 + Math.floor(n / 3) * 0.34, g, 7);
       k.solidAt(x, 2.2, 1.1, 0.8, 0, 0.6);
@@ -280,7 +281,7 @@ const EXTRAS: Record<string, (k: RoomKit, def: ShopDef) => void> = {
   bikes: (k) => {
     const cols = [0xe63946, 0x3a86ff, 0x2a9d8f, 0xffbe0b];
     for (let i = 0; i < 4; i++) {
-      const x = -4.6 + i * 1.7, g = k.grp(x, 2.2, Math.PI / 2 * (i % 2 ? 1 : -1));
+      const x = i < 2 ? -4.6 + i * 1.7 : 2.9 + (i - 2) * 1.7, g = k.grp(x, 2.2, (Math.PI / 2) * (i % 2 ? 1 : -1));
       for (const wx of [-0.55, 0.55]) k.cyl(0.33, 0.33, 0.05, 0x222222, wx, 0.34, 0, g, 14).rotation.z = Math.PI / 2;
       k.box(1.1, 0.05, 0.05, cols[i], 0, 0.62, 0, g, false);
       k.box(0.05, 0.4, 0.05, cols[i], 0.3, 0.45, 0, g, false);
@@ -359,12 +360,14 @@ const EXTRAS: Record<string, (k: RoomKit, def: ShopDef) => void> = {
     for (let i = 0; i < 6; i++) k.box(0.7, 0.9, 0.04, [0xe63946, 0x4cc9f0, 0xffbe0b][i % 3], -5 + i * 2, 2.1, back(k) + 0.1, k.g, false);
   },
   arcades: (k) => {
+    // trois bornes contre chaque mur latéral, face à la salle : l'allée centrale reste libre
     for (let i = 0; i < 6; i++) {
-      const x = -5.2 + i * 2.1, g = k.grp(x, 0.4 + (i % 2) * 3.4, i % 2 ? Math.PI : 0);
+      const left = i < 3, x = left ? -6.3 : 6.3, z = 0.2 + (i % 3) * 1.7;
+      const g = k.grp(x, z, left ? Math.PI / 2 : -Math.PI / 2);
       k.box(0.9, 1.9, 0.8, [0xd62828, 0x4361ee, 0x7209b7, 0x06d6a0][i % 4], 0, 0.95, 0, g);
       k.box(0.7, 0.55, 0.05, new T.MeshStandardMaterial({ color: 0x111111, emissive: [0xff5a7a, 0x57c7ff, 0xe9ff70][i % 3], emissiveIntensity: 0.9 }), 0, 1.45, 0.43, g, false);
       k.box(0.7, 0.1, 0.4, 0x222222, 0, 0.95, 0.5, g, false);
-      k.solidAt(x, 0.4 + (i % 2) * 3.4, 0.9, 0.8);
+      k.solidAt(x, z, 0.9, 0.8, left ? Math.PI / 2 : -Math.PI / 2);
     }
   },
   clock: (k) => {

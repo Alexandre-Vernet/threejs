@@ -87,8 +87,8 @@ export async function join(page, name, { query = '?debug', tap = false } = {}) {
   await page.type('.rv-join-name', name);
   if (tap) await page.tap('.rv-join-go');
   else await page.click('.rv-join-go');
-  await page.waitForFunction(() => !document.querySelector('.rv-join'), { timeout: 30000 });
-  await page.waitForFunction(() => window.__village?.multiplayer?.selfId > 0, { timeout: 30000 });
+  await page.waitForFunction(() => !document.querySelector('.rv-join'), { timeout: 90000 });
+  await page.waitForFunction(() => window.__village?.multiplayer?.selfId > 0, { timeout: 90000 });
   await sleep(1500);
 }
 

@@ -39,7 +39,7 @@ En ligne, le temps et la météo sont communs à tous (les touches `T` `Y` `R` s
 | `K` | affaires : poches (toucher un objet pour le jeter, après confirmation), collection des espèces découvertes, cours du jour |
 | `L` | liste d'amis : demandes, présence, **rejoindre un ami** (🚶), proposer un échange (🔄) |
 | `G` | émotes : saluer, approuver, refuser, se réjouir, envoyer un cœur (puis `1` à `5`, ou un clic) |
-| `F` | mode décoration (dans son propre logement) : clic pour poser un meuble, `R` pour le tourner |
+| `F` | mode décoration (dans son propre logement) : clic pour poser un meuble, `R` pour le tourner, `←` `→` pour changer d'objet et `↑` `↓` de rayon |
 | `X` | au volant avec des passagers : les faire descendre |
 
 Sur téléphone, les mêmes actions passent par les boutons 💬 (chat), 🎒 (poches), 👥 (joueurs) et le menu ☰ (voir
@@ -139,7 +139,8 @@ Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` 
 | Touche | Action |
 | --- | --- |
 | `Z Q S D` / `W A S D` / flèches | se déplacer (la même position physique fonctionne en AZERTY et en QWERTY) |
-| Souris | regarder (clic dans le jeu = lancer une boule de neige) |
+| Souris | regarder (clic dans le jeu = action choisie : boule de neige, bulles, confettis, fusée, lanterne, ballon, fleurs) |
+| `1`–`7` / molette | choisir l'action du clic (barre en bas de l'écran ; sur téléphone, toucher une case, le gros bouton prend son icône) |
 | `Shift` / `Espace` / `C` | courir / sauter (frein à main en voiture) / s'accroupir |
 | `E` | interagir : parler, s'asseoir, conduire, sonner la cloche, faire un vœu… |
 | `H` / `B` / `P` | klaxon / radio de la voiture (jazz, disco, classique) / mode photo (PNG) |

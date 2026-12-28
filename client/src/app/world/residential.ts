@@ -323,7 +323,18 @@ export function buildResidential(ctx: Ctx) {
     lot.windows(8, 3, -12.25, 3.5, 2.2, 3.4, z0 + 0.03, 1, 1.3, 2.2);
     lot.windows(1, 2, 0, 0, 5.6, 3.4, z0 + 1.63, 1, 1.6, 2.2);
     lot.windows(8, 3, -12.25, 3.5, 2.2, 3.4, z0 - D - 0.03, -1, 1.3, 2.2);
-    lot.add(box(2.6, 3.6, 0.1, mat(0x5a3418), 0, 1.8, z0 + 1.65, false), box(3.2, 0.3, 0.2, trim, 0, 3.75, z0 + 1.65, false));
+    // grande porte à deux battants en chêne clair, encadrée de pierre, avec lanternes allumées la nuit (elle était presque noire)
+    const oak = mat(0x9a6a3a), oakDark = mat(0x6f4724), brass = mat(0xd4af37, { metalness: 0.7, roughness: 0.3 });
+    lot.add(box(3.6, 4.1, 0.16, trim, 0, 2.05, z0 + 1.68, false));
+    for (const s of [-1, 1]) {
+      lot.add(box(1.5, 3.7, 0.1, oak, s * 0.77, 1.85, z0 + 1.76, false));
+      lot.add(box(1.1, 1.3, 0.04, oakDark, s * 0.77, 2.6, z0 + 1.82, false), box(1.1, 1.3, 0.04, oakDark, s * 0.77, 1.0, z0 + 1.82, false));
+      lot.add(box(0.07, 0.5, 0.07, brass, s * 0.2, 1.8, z0 + 1.86, false));
+    }
+    lot.add(box(0.06, 3.7, 0.06, oakDark, 0, 1.85, z0 + 1.84, false), box(3.9, 0.3, 0.3, trim, 0, 4.25, z0 + 1.68, false));
+    const lanternGlow = new T.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffc860, emissiveIntensity: 0.8 });
+    for (const s of [-1, 1]) lot.add(box(0.3, 0.5, 0.3, lanternGlow, s * 2.4, 2.6, z0 + 1.75, false), box(0.4, 0.08, 0.4, mat(0x2a2e36), s * 2.4, 2.9, z0 + 1.75, false));
+    lot.add(box(4.8, 0.1, 1.2, trim, 0, 0.05, z0 + 2.3, false)); // seuil (à ras du sol : on le franchit sans marche)
     addHomeDoor(lot, 'chateau', 0, z0 + 2.5, { x: 0, z: -1 });
     // parterres à la française de part et d'autre de la cour
     for (const sx of [-1, 1]) {

@@ -178,6 +178,11 @@ export class HomeUi {
 
   // ---------- décoration ----------
 
+  /** Fait défiler la liste jusqu'à l'objet sélectionné (navigation aux flèches). */
+  scrollDecorToSelection() {
+    (this.decor.querySelector(':scope > button.on:not(.rv-decor-done)') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
+  }
+
   setDecor(state: DecorState | null, handlers?: { select: (id: string) => void; pickup: () => void; done: () => void; group: (g: FurnitureGroup | 'all') => void }) {
     if (!state || !handlers) {
       this.decor.hidden = true;
@@ -189,7 +194,7 @@ export class HomeUi {
     this.decor.append(h('div', 'rv-decor-title', `🛋️ Décoration (${state.count}/${state.max})`));
     this.decor.append(h('div', 'rv-decor-hint', document.body.classList.contains('touch')
       ? state.pickup ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le ranger.' : 'Visez le sol puis 🛋️ Poser · ☰ : tourner'
-      : state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner'));
+      : state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner · ←/→ : objet · ↑/↓ : rayon'));
     if (state.tip && !state.pickup) this.decor.append(h('div', 'rv-decor-tip', state.tip));
     if (!state.items.length) this.decor.append(h('div', 'rv-decor-hint', 'Aucun meuble en poche : achetez-en chez l’antiquaire, la quincaillerie, le fleuriste, la librairie ou le magasin de jouets, ou fabriquez-en à l’établi.'));
     // rayons : on ne montre qu'une famille à la fois quand les poches se remplissent

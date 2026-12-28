@@ -51,6 +51,8 @@ export class Input {
   locked = false;
   /** commandes tactiles actives (téléphone / tablette) */
   touchMode = false;
+  /** les flèches ne déplacent plus le joueur (un menu les utilise : décoration de la maison) */
+  arrowsFree = false;
   /** joystick analogique : x = droite, y = avant (-1…1) ; 0 au repos */
   axisX = 0;
   axisY = 0;
@@ -63,6 +65,10 @@ export class Input {
     this.on(window, 'keydown', (e) => {
       const ev = e as KeyboardEvent;
       if (isTyping(ev.target)) return; // saisie dans un champ de texte (pseudo, chat) : on ne vole pas les touches
+      if (this.arrowsFree && ev.code.startsWith('Arrow')) {
+        ev.preventDefault();
+        return;
+      }
       const action = BINDINGS[ev.code];
       if (!action) return;
       if (ev.ctrlKey && ev.code === 'KeyR') return; // laisse Ctrl+R recharger la page
