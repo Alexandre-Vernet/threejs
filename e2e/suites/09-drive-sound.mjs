@@ -395,6 +395,9 @@ export default async function (browser, t) {
   );
 
   // ---------- téléphone ----------
+  // trois pages WebGL logicielles en parallèle étouffent la machine : on libère les deux pages PC
+  await a.close();
+  await b.close();
   const m = await newPage(browser, t, 'mobile', 'iPhone 13 landscape');
   await join(m, `Mob${RUN}`, { tap: true });
   await m.evaluate(() => window.__village.player.car.place(-17.5, 9.5, -1.57));

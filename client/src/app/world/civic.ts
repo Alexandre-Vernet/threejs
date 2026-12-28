@@ -55,6 +55,21 @@ const door = (lot: Lot, x: number, z: number, w = 2.2, h = 2.8, color = 0x2b2f38
   lot.add(box(w, h, 0.06, new T.MeshStandardMaterial({ color: 0x9fd3f5, roughness: 0.1, metalness: 0.3, emissive: 0xffd58a, emissiveIntensity: 0.25 }), x, h / 2, z + 0.1, false));
 };
 
+/** Porte vitrée coulissante à deux vantaux (supermarché, salle de sport, médiathèque) : cadre, vitres et poignées. */
+const slidingDoor = (lot: Lot, x: number, z: number, w: number, h: number, color: number) => {
+  const frame = mat(color);
+  lot.add(box(w + 0.5, h + 0.4, 0.14, mat(0x2b2f38), x, (h + 0.4) / 2, z + 0.06, false));
+  const pane = new T.MeshStandardMaterial({ color: 0xb8e2f7, roughness: 0.08, metalness: 0.3, emissive: 0xffe8b0, emissiveIntensity: 0.35 });
+  for (const s of [-1, 1]) {
+    lot.add(box(w / 2 - 0.08, h, 0.06, pane, x + (s * w) / 4, h / 2, z + 0.16, false));
+    lot.add(box(0.1, h, 0.1, frame, x + (s * w) / 2 - s * 0.05, h / 2, z + 0.16, false));
+    lot.add(box(0.06, 0.9, 0.06, mat(0xd8dde2, { metalness: 0.7 }), x + s * 0.28, h * 0.5, z + 0.24, false));
+  }
+  lot.add(box(0.1, h, 0.1, frame, x, h / 2, z + 0.16, false));
+  lot.add(box(w + 0.2, 0.18, 0.1, frame, x, h + 0.05, z + 0.16, false));
+  lot.add(box(w + 0.6, 0.04, 1.6, mat(0x44302a), x, 0.045, z + 0.9, false));
+};
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** École avec cour de récréation : toboggan, balançoires, panier de basket, marelle. */
@@ -317,6 +332,16 @@ export function buildMuseum(lot: Lot) {
   ped.castShadow = true;
   lot.add(ped);
   lot.sign('MUSÉE DES BEAUX-ARTS', '#7f5539', '#fff8e7', 16, 1.4, 0, H + 1.2, z0 + 3.25, 0, 0.6);
+  // grande porte à deux battants, au sommet des marches (le bas de la façade est à 1,2 m)
+  const oak = mat(0x5a3418);
+  lot.add(box(4.4, 5.0, 0.2, mat(0xcfc2a4), 0, 1.2 + 2.5, z0 + 0.08, false));
+  for (const sx of [-1, 1]) {
+    lot.add(box(1.9, 4.5, 0.12, oak, sx * 1.0, 1.2 + 2.25, z0 + 0.2, false));
+    lot.add(box(1.5, 0.12, 0.05, mat(0x3b2410), sx * 1.0, 1.2 + 3.2, z0 + 0.27, false));
+    lot.add(box(1.5, 0.12, 0.05, mat(0x3b2410), sx * 1.0, 1.2 + 1.3, z0 + 0.27, false));
+    lot.add(sphere(0.08, mat(0xd4af37, { metalness: 0.7, roughness: 0.3 }), sx * 0.2, 1.2 + 2.2, z0 + 0.3, 8));
+  }
+  lot.add(box(0.06, 4.5, 0.06, mat(0x3b2410), 0, 1.2 + 2.25, z0 + 0.28, false));
   // bannières d'exposition
   const banners = [['IMPRESSIONNISTES', '#3a5a40'], ['DINOSAURES', '#9d0208']] as const;
   banners.forEach(([txt, bg], i) => {
@@ -452,6 +477,8 @@ export function buildSupermarket(lot: Lot, rng: Rng) {
   lot.add(box(W - 8, 3.2, 0.08, new T.MeshStandardMaterial({ color: 0x9fd3f5, roughness: 0.1, metalness: 0.3, emissive: 0xffe8b0, emissiveIntensity: 0.3 }), 0, 2.0, z0 + 0.06, false));
   lot.sign('SUPER MARCHÉ FRAIS', '#2b8a3e', '#ffffff', 22, 1.6, 0, H - 0.8, z0 + 0.25, 0, 1.2);
   lot.add(box(10, 0.3, 3, mat(0x2b8a3e), 0, 3.8, z0 + 1.5));
+  // porte d'entrée coulissante (deux vantaux) : sans elle la façade n'était qu'une vitre sans ouverture
+  slidingDoor(lot, 0, z0, 4.6, 3.3, 0x2b8a3e);
   // parking
   lot.ground(-W / 2, W / 2, z0 + 0.5, -1, 0x4b4e55, 0.03, '#4b4e55');
   for (let i = 0; i <= 10; i++) lot.add(box(0.15, 0.01, 4.6, new T.MeshBasicMaterial({ color: 0xf4f4ee }), -20 + i * 4, 0.045, -6, false));
@@ -572,6 +599,7 @@ export function buildGym(lot: Lot) {
   // tapis de course visibles derrière la vitre
   for (let i = 0; i < 4; i++) lot.add(box(1.0, 0.4, 2, mat(0x111111), -6 + i * 4, 0.2, z0 - 1.6, false), box(1.0, 1.2, 0.1, mat(0x495057), -6 + i * 4, 1, z0 - 2.6, false));
   lot.sign('FITNESS CLUB', '#f76707', '#ffffff', 10, 1.4, 0, H - 1.2, z0 + 0.15, 0, 1.3);
+  slidingDoor(lot, 0, z0, 3.6, 3.2, 0xf76707);
   const db = new T.Group();
   const iron = mat(0x212529, { metalness: 0.6 });
   db.add(box(6, 0.4, 0.4, mat(0xadb5bd, { metalness: 0.8 }), 0, 0, 0));
@@ -968,6 +996,7 @@ export function buildLibrary(lot: Lot) {
   lot.add(books);
   lot.solid(-11.3, -6.7, -4.3, -0.7, 3.2);
   lot.sign('MÉDIATHÈQUE', '#495057', '#ffffff', 10, 1.4, 0, H - 0.7, z0 + 0.15, 0, 1);
+  slidingDoor(lot, 0, z0, 3.8, 3.2, 0x495057);
   lot.npc(3, z0 + 2, 0, 'M. Dewey', 'Bibliothécaire', ['Chuuut… Ah, vous êtes dehors. Bonjour !', 'Nous prêtons des livres, des films et même des jeux de société.', 'Le livre le plus emprunté ? « Comment attraper une pièce dorée ».'], 'idle', 4.5);
   const reads = [
     '📖 « Le Tour du village en 80 secondes », un classique !',

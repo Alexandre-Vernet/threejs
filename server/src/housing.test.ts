@@ -137,6 +137,54 @@ describe('décoration', () => {
     assert.equal(housing.get(0)?.furniture.length, 4);
   });
 
+  it('un élément mural se pose à la hauteur choisie, enregistrée avec le meuble', () => {
+    alice.inventory = [
+      { id: 'painting_sea', qty: 2 },
+      { id: 'table', qty: 1 },
+    ];
+    assert.equal(housing.place(alice, 'painting_sea', 5, 0, 0, 3).ok, true);
+    assert.deepEqual(housing.get(0)?.furniture[0], {
+      uid: 1,
+      id: 'painting_sea',
+      x: 5,
+      z: 0,
+      rot: 0,
+      y: 3,
+    });
+    // une hauteur absurde (hors de la pièce) est refusée sans rien consommer
+    assert.deepEqual(housing.place(alice, 'painting_sea', 8, 0, 0, 99), {
+      ok: false,
+      error: 'height',
+    });
+    assert.equal(countItem(alice.inventory, 'painting_sea'), 1);
+    // un meuble au sol n'a pas de hauteur
+    assert.deepEqual(housing.place(alice, 'table', 3, 3, 0, 2), { ok: false, error: 'height' });
+    // la hauteur survit à un rechargement et se retrouve chez les visiteurs
+    assert.equal(housing.view(housing.get(0)!, bob.tokenHash).furniture[0]?.y, 3);
+  });
+
+  it('deux éléments muraux au même endroit : refusés à la même hauteur, permis l’un au-dessus de l’autre', () => {
+    alice.inventory = [
+      { id: 'painting_sea', qty: 3 },
+      { id: 'poster', qty: 1 },
+    ];
+    assert.equal(housing.place(alice, 'painting_sea', 5, 0, 0, 0).ok, true);
+    assert.deepEqual(housing.place(alice, 'painting_sea', 5, 0, 0, 0), {
+      ok: false,
+      error: 'overlap',
+    });
+    assert.deepEqual(housing.place(alice, 'painting_sea', 5, 0, 0, 2), {
+      ok: false,
+      error: 'overlap',
+    });
+    // un grand tableau ne tient pas en dessous, une petite affiche oui
+    assert.deepEqual(housing.place(alice, 'painting_sea', 5, 0, 0, -10), {
+      ok: false,
+      error: 'overlap',
+    });
+    assert.equal(housing.place(alice, 'poster', 5, 0, 0, -10).ok, true);
+  });
+
   it('range un meuble dans les poches', () => {
     housing.place(alice, 'table', 3, 3, 0);
     assert.equal(housing.pickup(alice, 1).ok, true);

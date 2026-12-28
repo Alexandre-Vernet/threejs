@@ -79,7 +79,7 @@ export function registerShopRoom(ctx: Ctx, def: ShopDef & { buy?: Purchase }): s
   const buy = def.buy ?? BUYS[def.id] ?? { label: 'Acheter un article', price: 1, reply: 'Merci de votre visite !', fx: 'bell' as const };
   const spec: RoomSpec = {
     key, title: def.sign.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase()),
-    icon: '🛍️', w: 14, d: 10, floor: theme.floor, wall: lighten(def.wall), accent: parseInt(def.awning[0].slice(1), 16), hours: [7, 22],
+    icon: '🛍️', w: 14, d: 10, floor: theme.floor, wall: lighten(def.wall), accent: parseInt(def.awning[0].slice(1), 16),
     build: (k) => buildShop(k, ctx, def, theme, buy),
   };
   interiors.register(spec);

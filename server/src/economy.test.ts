@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { QUEST_REWARDS } from '@rivecourt/shared';
-import { buy, claimQuest, collect, donate, earn, spend } from './economy';
+import { QUEST_REWARDS, countItem } from '@rivecourt/shared';
+import { buy, claimQuest, collect, discard, donate, earn, spend } from './economy';
 import { newProfile, type Profile } from './store';
 
 let p: Profile;
@@ -162,5 +162,31 @@ describe('musée', () => {
       assert.deepEqual(donate(p, id), { ok: false, error: 'unknown' }, id);
     assert.equal(p.money, 0);
     assert.equal(p.inventory.length, 3);
+  });
+});
+
+describe('jeter un objet', () => {
+  it('retire des poches la quantité demandée, en entamant les plus petites piles', () => {
+    p.inventory = [
+      { id: 'carpe', qty: 5 },
+      { id: 'carpe', qty: 2 },
+      { id: 'rose', qty: 1 },
+    ];
+    assert.deepEqual(discard(p, 'carpe', 3), { ok: true });
+    assert.equal(countItem(p.inventory, 'carpe'), 4);
+    assert.equal(countItem(p.inventory, 'rose'), 1);
+  });
+
+  it('refuse un objet inconnu ou une quantité qu’on n’a pas, sans rien modifier', () => {
+    p.inventory = [{ id: 'carpe', qty: 2 }];
+    assert.deepEqual(discard(p, 'licorne', 1), { ok: false, error: 'unknown' });
+    assert.deepEqual(discard(p, 'carpe', 3), { ok: false, error: 'nothing' });
+    assert.deepEqual(p.inventory, [{ id: 'carpe', qty: 2 }]);
+  });
+
+  it('jette aussi un meuble', () => {
+    p.inventory = [{ id: 'sofa', qty: 1 }];
+    assert.equal(discard(p, 'sofa', 1).ok, true);
+    assert.deepEqual(p.inventory, []);
   });
 });

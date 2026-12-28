@@ -85,6 +85,9 @@ export class OnlineUi {
   private pockets = h('div', 'rv-pockets');
   private pocketsOpen = false;
   private tab: 'pockets' | 'collection' | 'market' = 'pockets';
+  /** objet sélectionné dans les poches (pour le jeter) et quantité en attente de confirmation */
+  private pocketSel: string | null = null;
+  private discardAsk = 0;
   private collection = new Set<string>();
   private menu = h('div', 'rv-pockets rv-menu');
   private menuBuild?: () => { title: string; hint?: string; tabs?: MenuTab[]; rows: MenuRow[] };
@@ -99,6 +102,8 @@ export class OnlineUi {
   onSend: (text: string) => void = () => undefined;
   /** les poches viennent d'être ouvertes (guide des premiers pas) */
   onPockets: () => void = () => undefined;
+  /** jeter `qty` exemplaires d'un objet des poches */
+  onDiscard: (item: string, qty: number) => void = () => undefined;
   onReport: (id: number, name: string) => void = () => undefined;
   onToggleMute: (name: string) => void = () => undefined;
   onFriendRequest: (name: string) => void = () => undefined;
@@ -419,9 +424,61 @@ export class OnlineUi {
         const today = sellPrice(st.id, dayIndex(Date.now()));
         cell.append(h('span', 'rv-pocket-price', `≈ ${today} 🪙`));
       }
+      cell.classList.toggle('sel', this.pocketSel === st.id);
+      cell.onclick = () => {
+        this.pocketSel = this.pocketSel === st.id ? null : st.id;
+        this.discardAsk = 0;
+        this.renderPockets();
+      };
       grid.append(cell);
     }
     this.pockets.append(grid);
+    this.renderPocketActions();
+  }
+
+  /** Barre d'actions de l'objet choisi : jeter un exemplaire ou tout le tas (après confirmation). */
+  private renderPocketActions() {
+    const id = this.pocketSel;
+    const total = id ? this.stacks.filter((s) => s.id === id).reduce((n, s) => n + s.qty, 0) : 0;
+    if (!id || total === 0) {
+      this.pocketSel = null;
+      if (this.stacks.length) this.pockets.append(h('div', 'rv-pockets-empty', 'Touchez un objet pour le jeter.'));
+      return;
+    }
+    const def = itemDef(id);
+    const bar = h('div', 'rv-pocket-actions');
+    const btn = (text: string, fn: () => void, cls = '') => {
+      const b = h('button', cls, text);
+      b.type = 'button';
+      b.onclick = fn;
+      return b;
+    };
+    bar.append(h('b', '', `${def?.icon ?? '📦'} ${def?.name ?? id}${total > 1 ? ` ×${total}` : ''}`));
+    if (this.discardAsk) {
+      const q = Math.min(this.discardAsk, total);
+      bar.append(
+        h('span', 'rv-pocket-ask', `Jeter ${q > 1 ? `×${q} ` : ''}pour de bon ?`),
+        btn('Oui, jeter', () => {
+          this.discardAsk = 0;
+          this.onDiscard(id, q);
+        }, 'danger'),
+        btn('Non', () => {
+          this.discardAsk = 0;
+          this.renderPockets();
+        }),
+      );
+    } else {
+      bar.append(btn(total > 1 ? '🗑️ Jeter 1' : '🗑️ Jeter', () => {
+        this.discardAsk = 1;
+        this.renderPockets();
+      }));
+      if (total > 1)
+        bar.append(btn(`🗑️ Tout jeter (×${total})`, () => {
+          this.discardAsk = total;
+          this.renderPockets();
+        }));
+    }
+    this.pockets.append(bar);
   }
 
   private renderCollectionTab(collectibles: { id: string; name: string; icon: string }[]) {

@@ -120,82 +120,123 @@ export type AdminCommand =
   | { cmd: 'unknown'; word: string }
   | { cmd: 'usage'; text: string };
 
+/** Commandes ouvertes à tous les joueurs. */
+export const PLAYER_HELP = ['/help — cette aide', '/who — joueurs présents'];
+
+/** Commandes réservées aux administrateurs (jamais montrées aux autres joueurs). */
 export const ADMIN_HELP = [
-  '/qui — joueurs présents',
-  '/annonce <texte> — bandeau pour tout le village',
-  '/muet <pseudo> [minutes=10] · /parle <pseudo>',
-  '/expulse <pseudo> [raison]',
-  '/bannit <pseudo> [heures=24, 0 = définitif] [raison] · /gracie <pseudo> · /bannis',
-  '/signalements — derniers signalements',
-  '/va <pseudo> — se téléporter près d’un joueur',
-  '/donne <pseudo> <pièces> — dédommager un joueur',
+  '/who — joueurs présents (avec adresse et position)',
+  '/announce <texte> — bandeau pour tout le village',
+  '/mute <pseudo> [minutes=10] · /unmute <pseudo> — couper / rendre le chat',
+  '/kick <pseudo> [raison] — expulser',
+  '/ban <pseudo> [heures=24, 0 = définitif] [raison] · /unban <pseudo> · /banlist',
+  '/reports — derniers signalements',
+  '/tp <pseudo> — se téléporter près d’un joueur',
+  '/give <pseudo> <pièces> — dédommager un joueur',
 ];
 
+/** Commandes que tout le monde peut taper ; les autres demandent d'être administrateur. */
+export const isPlayerCommand = (c: AdminCommand) => c.cmd === 'help' || c.cmd === 'who';
+
+interface Word {
+  text: string;
+  quoted: boolean;
+}
+
 /**
- * Lit une commande tapée dans le chat (`/annonce Bonjour`). Les pseudos peuvent contenir des espaces : on les
- * écrit alors entre guillemets (`/muet "Jean Paul" 5`).
+ * Lit une commande tapée dans le chat (`/announce Bonjour`). Un pseudo peut contenir des espaces : `isName` dit si un
+ * texte est un pseudo connu, et on prend alors le plus long pseudo possible (`/mute Jean Paul 5` vise « Jean Paul »).
+ * Les guillemets restent acceptés (`/mute "Jean Paul" 5`).
  */
-export function parseCommand(text: string): AdminCommand | null {
+export function parseCommand(
+  text: string,
+  isName?: (name: string) => boolean,
+): AdminCommand | null {
   if (!text.startsWith('/')) return null;
-  const words: string[] = [];
+  const words: Word[] = [];
   const re = /"([^"]*)"|(\S+)/g;
   let m: RegExpExecArray | null;
   const body = text.slice(1);
-  while ((m = re.exec(body))) words.push(m[1] ?? m[2]!);
-  const [word = '', ...args] = words;
-  const rest = (from: number) => args.slice(from).join(' ').trim();
-  const name = args[0];
+  while ((m = re.exec(body)))
+    words.push(m[1] !== undefined ? { text: m[1], quoted: true } : { text: m[2]!, quoted: false });
+  const [first, ...argWords] = words;
+  const word = first?.text ?? '';
+  const raw = argWords.map((w) => w.text);
+  /** Pseudo en tête des arguments : nombre de mots qu'il occupe, et le reste des arguments. */
+  const lead = (): { name: string | undefined; rest: string[] } => {
+    const head = argWords[0];
+    if (!head) return { name: undefined, rest: [] };
+    if (!head.quoted && isName) {
+      for (let n = Math.min(argWords.length, 4); n >= 2; n--) {
+        const candidate = argWords.slice(0, n);
+        if (candidate.some((w) => w.quoted)) continue;
+        const name = candidate.map((w) => w.text).join(' ');
+        if (isName(name)) return { name, rest: raw.slice(n) };
+      }
+    }
+    return { name: head.text, rest: raw.slice(1) };
+  };
   const num = (v: string | undefined, def: number) => {
     if (v === undefined) return def;
     const n = Number(v.replace(',', '.'));
     return Number.isFinite(n) && n >= 0 ? n : NaN;
   };
+  const joined = (list: string[]) => list.join(' ').trim();
   switch (word.toLowerCase()) {
-    case 'aide':
     case 'help':
       return { cmd: 'help' };
-    case 'qui':
     case 'who':
       return { cmd: 'who' };
-    case 'annonce': {
-      const t = rest(0);
-      return t ? { cmd: 'announce', text: t } : { cmd: 'usage', text: '/annonce <texte>' };
+    case 'announce': {
+      const t = joined(raw);
+      return t ? { cmd: 'announce', text: t } : { cmd: 'usage', text: '/announce <texte>' };
     }
-    case 'muet': {
-      const minutes = num(args[1], 10);
-      if (!name || Number.isNaN(minutes)) return { cmd: 'usage', text: '/muet <pseudo> [minutes]' };
+    case 'mute': {
+      const { name, rest } = lead();
+      const minutes = num(rest[0], 10);
+      if (!name || Number.isNaN(minutes)) return { cmd: 'usage', text: '/mute <pseudo> [minutes]' };
       return { cmd: 'mute', name, minutes };
     }
-    case 'parle':
-      return name ? { cmd: 'unmute', name } : { cmd: 'usage', text: '/parle <pseudo>' };
-    case 'expulse':
+    case 'unmute': {
+      const { name } = lead();
+      return name ? { cmd: 'unmute', name } : { cmd: 'usage', text: '/unmute <pseudo>' };
+    }
+    case 'kick': {
+      const { name, rest } = lead();
       return name
-        ? { cmd: 'kick', name, reason: rest(1) || 'expulsé par la modération' }
-        : { cmd: 'usage', text: '/expulse <pseudo> [raison]' };
-    case 'bannit': {
-      // l'argument d'heures est facultatif : « /bannit Bob insultes » = 24 h
-      const hasHours = args[1] !== undefined && !Number.isNaN(num(args[1], 0));
-      const hours = hasHours ? num(args[1], 24) : 24;
-      if (!name) return { cmd: 'usage', text: '/bannit <pseudo> [heures] [raison]' };
+        ? { cmd: 'kick', name, reason: joined(rest) || 'expulsé par la modération' }
+        : { cmd: 'usage', text: '/kick <pseudo> [raison]' };
+    }
+    case 'ban': {
+      const { name, rest } = lead();
+      // l'argument d'heures est facultatif : « /ban Bob insultes » = 24 h
+      const hasHours = rest[0] !== undefined && !Number.isNaN(num(rest[0], 0));
+      const hours = hasHours ? num(rest[0], 24) : 24;
+      if (!name) return { cmd: 'usage', text: '/ban <pseudo> [heures] [raison]' };
       return {
         cmd: 'ban',
         name,
         hours,
-        reason: rest(hasHours ? 2 : 1) || 'comportement inapproprié',
+        reason: joined(rest.slice(hasHours ? 1 : 0)) || 'comportement inapproprié',
       };
     }
-    case 'gracie':
-      return name ? { cmd: 'unban', name } : { cmd: 'usage', text: '/gracie <pseudo>' };
-    case 'bannis':
+    case 'unban': {
+      const { name } = lead();
+      return name ? { cmd: 'unban', name } : { cmd: 'usage', text: '/unban <pseudo>' };
+    }
+    case 'banlist':
       return { cmd: 'bans' };
-    case 'signalements':
+    case 'reports':
       return { cmd: 'reports' };
-    case 'va':
-      return name ? { cmd: 'goto', name } : { cmd: 'usage', text: '/va <pseudo>' };
-    case 'donne': {
-      const amount = num(args[1], NaN);
+    case 'tp': {
+      const { name } = lead();
+      return name ? { cmd: 'goto', name } : { cmd: 'usage', text: '/tp <pseudo>' };
+    }
+    case 'give': {
+      const { name, rest } = lead();
+      const amount = num(rest[0], NaN);
       if (!name || !Number.isInteger(amount) || amount < 1 || amount > 1000)
-        return { cmd: 'usage', text: '/donne <pseudo> <pièces (1 à 1000)>' };
+        return { cmd: 'usage', text: '/give <pseudo> <pièces (1 à 1000)>' };
       return { cmd: 'give', name, amount };
     }
     default:

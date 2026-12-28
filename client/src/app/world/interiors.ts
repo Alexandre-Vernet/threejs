@@ -16,8 +16,6 @@ export interface RoomSpec {
   wall: number;
   /** couleur de la plinthe / des bandeaux */
   accent?: number;
-  /** horaires d'ouverture (heure de jeu) ; absent = toujours ouvert */
-  hours?: [number, number];
   /** ajoute un badge « lieu visité » à la première entrée */
   badge?: boolean;
   build: (k: RoomKit) => void;
@@ -231,32 +229,19 @@ export class Interiors {
     if (!spec) throw new Error(`Pièce inconnue : ${key}`);
     const door: Door = { key, pos: pos.clone(), out: out.clone().setY(0).normalize(), ...(plot !== undefined ? { plot } : {}) };
     this.doors.push(door);
-    const open = () => this.isOpen(spec);
     this.ctx.interactables.push({
       pos: door.pos, radius,
       label: () => {
         if (this.inside || this.fading) return null;
-        if (!open()) return `${spec.title} — fermé (ouvre à ${spec.hours![0]} h)`;
         const base = `Entrer : ${spec.title}`;
         return plot !== undefined && this.homeHook ? this.homeHook.label(plot, base) : base;
       },
       action: () => {
         if (this.fading || this.inside) return;
-        if (!open()) {
-          this.ctx.hud.toast(`🔒 ${spec.title} est fermé · ouverture à ${spec.hours![0]} h`, 2600);
-          this.ctx.sfx.beep(200, 0.2);
-          return;
-        }
         if (plot !== undefined && this.homeHook) this.homeHook.gate(plot, () => this.enter(door));
         else this.enter(door);
       },
     });
-  }
-
-  private isOpen(spec: RoomSpec) {
-    if (!spec.hours) return true;
-    const h = this.ctx.env.hour;
-    return h >= spec.hours[0] && h < spec.hours[1];
   }
 
   // ---------- construction à la demande ----------
@@ -436,12 +421,6 @@ export class Interiors {
     dayWindow.color.copy(DAY_WINDOW).lerp(NIGHT_WINDOW, env.night);
     const ins = this.inside;
     if (!ins) return;
-    // boutique fermée pendant qu'on est dedans : on est poliment raccompagné
-    const s = ins.room.spec;
-    if (s.hours && !this.isOpen(s) && !this.fading) {
-      this.ctx.hud.toast(`🔔 ${s.title} ferme : à demain !`, 2500);
-      this.exit();
-    }
   }
 }
 

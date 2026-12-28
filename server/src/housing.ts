@@ -207,18 +207,19 @@ export class Housing {
     x: number,
     z: number,
     rot: number,
+    y = 0,
   ): HomeResult<{ home: HomeRecord }> {
     const home = this.byOwner(p.tokenHash);
     if (!home) return fail('no-home');
     if (!furnitureDef(itemId)) return fail('unknown');
     const kind = homeKind(home.plot);
     if (home.furniture.length >= kind.maxFurniture) return fail('limit');
-    const err = checkPlacement(home.furniture, itemId, x, z, rot, undefined, kind);
+    const err = checkPlacement(home.furniture, itemId, x, z, rot, undefined, kind, y);
     if (err) return fail(err);
     const inventory = removeFromInventory(p.inventory, itemId, 1);
     if (!inventory) return fail('missing');
     p.inventory = inventory;
-    home.furniture.push({ uid: home.nextUid++, id: itemId, x, z, rot });
+    home.furniture.push({ uid: home.nextUid++, id: itemId, x, z, rot, ...(y ? { y } : {}) });
     this.store.saveHome(home);
     return { ok: true, home };
   }

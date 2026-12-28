@@ -18,7 +18,13 @@ import {
   plotKind,
   type PlacedFurniture,
 } from './housing';
-import { FURNITURE, FURNITURE_GROUPS, furnitureDef, furnitureSoldBy } from './furniture';
+import {
+  FURNITURE,
+  FURNITURE_GROUPS,
+  furnitureDef,
+  furnitureSoldBy,
+  wallHeightRange,
+} from './furniture';
 import { ITEMS, SHOP_GOODS, shopGood, shopOffers } from './items';
 import { parseClientMessage } from './protocol';
 
@@ -70,7 +76,7 @@ describe('grand catalogue de décoration', () => {
         d.fd,
         d.tint ?? '',
         d.tint2 ?? '',
-        d.model === 'painting' ? d.id : '',
+        ['painting', 'neonshape'].includes(d.model) ? d.id : '',
       ].join('|');
       assert.equal(seen.get(key), undefined, `${d.id} ressemble à ${seen.get(key)}`);
       seen.set(key, d.id);
@@ -308,5 +314,71 @@ describe('types de logement', () => {
       ),
       null,
     );
+  });
+});
+
+describe('hauteur des éléments muraux', () => {
+  it('la hauteur reste entre le sol et le plafond', () => {
+    const roomH = HOME_KINDS.maison.h;
+    for (const d of FURNITURE.filter((x) => x.layer === 'wall')) {
+      const r = wallHeightRange(d, roomH);
+      assert.ok(r.min <= 0 && r.max >= 0, `${d.id} : ${r.min}…${r.max}`);
+      assert.equal(
+        checkPlacement([], d.id, 4, 0, 0, undefined, { w: HOME_W, d: HOME_D, h: roomH }, r.max),
+        null,
+        d.id,
+      );
+      assert.equal(
+        checkPlacement([], d.id, 4, 0, 0, undefined, { w: HOME_W, d: HOME_D, h: roomH }, r.min),
+        null,
+        d.id,
+      );
+      assert.equal(
+        checkPlacement([], d.id, 4, 0, 0, undefined, { w: HOME_W, d: HOME_D, h: roomH }, r.max + 1),
+        'height',
+        d.id,
+      );
+      assert.equal(
+        checkPlacement([], d.id, 4, 0, 0, undefined, { w: HOME_W, d: HOME_D, h: roomH }, r.min - 1),
+        'height',
+        d.id,
+      );
+    }
+  });
+
+  it('un plafond plus haut laisse monter plus haut', () => {
+    const low = wallHeightRange(furnitureDef('painting_sea')!, 3.4).max;
+    const high = wallHeightRange(furnitureDef('painting_sea')!, 5.2).max;
+    assert.ok(high > low + 10);
+  });
+
+  it('seule une hauteur entière est acceptée, et seulement pour un élément mural', () => {
+    assert.equal(checkPlacement([], 'painting_sea', 4, 0, 0, undefined, undefined, 0.5), 'height');
+    assert.equal(checkPlacement([], 'table', 4, 4, 0, undefined, undefined, 1), 'height');
+    assert.equal(checkPlacement([], 'chandelier', 4, 4, 0, undefined, undefined, 1), 'height');
+  });
+
+  it('deux éléments muraux superposés : permis seulement à des hauteurs différentes', () => {
+    const placed = [{ ...at(1, 'painting_sea', 4, 0), y: 0 }];
+    const size = { w: HOME_W, d: HOME_D, h: 3.4 };
+    assert.equal(checkPlacement(placed, 'painting_sea', 4, 0, 0, undefined, size, 0), 'overlap');
+    assert.equal(checkPlacement(placed, 'painting_sea', 4, 0, 0, undefined, size, -10), 'overlap');
+    assert.equal(checkPlacement(placed, 'poster', 4, 0, 0, undefined, size, -10), null);
+    assert.equal(checkPlacement(placed, 'poster', 4, 0, 0, undefined, size, 0), 'overlap');
+    // en déplaçant l'élément lui-même, il ne se gêne pas
+    assert.equal(checkPlacement(placed, 'painting_sea', 4, 0, 0, 1, size, 3), null);
+  });
+});
+
+describe('plafond : n’importe où dans la pièce, quelle que soit la rotation', () => {
+  it('un lustre se suspend au centre comme sur le pourtour', () => {
+    for (const id of ['chandelier', 'pendant', 'hanging_plant', 'candle_chandelier']) {
+      for (let rot = 0; rot < 4; rot++) {
+        assert.equal(checkPlacement([], id, 7, 5, rot), null, `${id} rot ${rot} au centre`);
+        assert.equal(checkPlacement([], id, 2, 2, rot), null, `${id} rot ${rot} ailleurs`);
+      }
+    }
+    // les lustres de grande taille aussi
+    assert.equal(checkPlacement([], 'chandelier_big', 6, 4, 1), null);
   });
 });

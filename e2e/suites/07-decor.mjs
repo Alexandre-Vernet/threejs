@@ -83,6 +83,14 @@ export default async function (browser, t) {
         if (def.layer === 'floor' && max[1] > 0.12) why.push('tapis trop épais');
         if (def.layer === 'wall' && (min[2] < -def.fd / 2 - 0.05 || min[1] < 0.3))
           why.push('mal collé au mur');
+        // l'étendue du catalogue (shared/src/furniture-spans.ts) borne la hauteur de pose : elle doit coller au dessin
+        if (def.layer === 'wall') {
+          const [b, tp] = def.span ?? [0, 0];
+          if (Math.abs(min[1] - b) > 0.03 || Math.abs(max[1] - tp) > 0.03)
+            why.push(
+              `étendue murale à corriger : ${def.id}: [${min[1].toFixed(2)}, ${max[1].toFixed(2)}] (catalogue ${b}, ${tp})`,
+            );
+        }
         if (def.layer === 'ceiling' && (max[1] > roomH + 0.01 || min[1] < 1.8))
           why.push(`mal suspendu (${min[1].toFixed(1)}→${max[1].toFixed(1)})`);
         if (why.length) bad.push(`${def.id}: ${why.join(', ')}`);
@@ -97,7 +105,11 @@ export default async function (browser, t) {
     audit.bad.length === 0,
     audit.bad.slice(0, 6).join(' | '),
   );
-  t.check('le catalogue compte plus de cent articles', audit.total >= 100, String(audit.total));
+  t.check(
+    'le catalogue compte plus de deux cents articles',
+    audit.total >= 200,
+    String(audit.total),
+  );
   await off.close();
 
   // ---------- 2. boutiques, achats, pose (PC) ----------
@@ -197,6 +209,15 @@ export default async function (browser, t) {
         window.__village.multiplayer.inventory.some((s) => s.id === 'computer'),
       )),
   );
+  await a.evaluate(() => window.__village.ctx.game.openShop('antiques', 'Test'));
+  t.check(
+    'achat d’un tableau (paysage) pour la hauteur de pose',
+    (await clickTab('Murs')) &&
+      (await buyRow('Tableau : paysage')) &&
+      (await waitFor(a, () =>
+        window.__village.multiplayer.inventory.some((s) => s.id === 'painting_landscape'),
+      )),
+  );
   await a.evaluate(() => window.__village.ctx.game.openShop('florist', 'Test'));
   t.check(
     'achat d’une monstera',
@@ -282,6 +303,29 @@ export default async function (browser, t) {
     ),
   );
 
+  // hauteur d'un élément mural : refusée hors de la pièce, acceptée dans la limite, enregistrée et dessinée à cette hauteur
+  await a.evaluate(() => (window.__lastHomeResult = null));
+  await send(a, { t: 'place', item: 'painting_landscape', x: 8, z: 0, rot: 0, y: 50 });
+  await result('place');
+  const tooHigh = await a.evaluate(() => window.__lastHomeResult);
+  t.check(
+    'un tableau accroché plus haut que le plafond est refusé (« height »)',
+    tooHigh.ok === false && tooHigh.error === 'height',
+    JSON.stringify(tooHigh),
+  );
+  t.check('le tableau n’a pas été consommé', (await owned(a, 'painting_landscape')) === 1);
+  await send(a, { t: 'place', item: 'painting_landscape', x: 8, z: 0, rot: 0, y: 4 });
+  t.check(
+    'tableau accroché 40 cm plus haut',
+    await waitFor(
+      a,
+      (plot) => {
+        const h = window.__village.multiplayer.homes;
+        return h.views.get(plot)?.furniture.some((f) => f.id === 'painting_landscape' && f.y === 4);
+      },
+      plot,
+    ),
+  );
   // entrer chez soi, voir le résultat et le panneau de décoration avec ses rayons
   const door = await a.evaluate((p) => {
     const d = window.__village.ctx.interiors.doors.find((x) => x.plot === p);
@@ -313,7 +357,85 @@ export default async function (browser, t) {
     ),
     placed.join(','),
   );
+  t.check(
+    'le tableau est dessiné 40 cm plus haut que sa position d’origine',
+    await a.evaluate(() => {
+      const h = window.__village.multiplayer.homes;
+      const view = h.views.get(h.currentPlot);
+      const piece = view.furniture.find((f) => f.id === 'painting_landscape');
+      const sea = view.furniture.find((f) => f.id === 'painting_sea');
+      const group = (uid) =>
+        h.roots.get(h.currentPlot).children.find((c) => c.userData.uid === uid);
+      return (
+        Math.abs(group(piece.uid).position.y - 0.4) < 0.01 &&
+        Math.abs(group(sea.uid).position.y) < 0.01
+      );
+    }),
+  );
   await shot(a, 'decor-home.png');
+
+  // ---------- jeter un objet des poches ----------
+  const chairs = () =>
+    a.evaluate(() =>
+      window.__village.multiplayer.inventory
+        .filter((s) => s.id === 'chair')
+        .reduce((n, s) => n + s.qty, 0),
+    );
+  const clickPocket = (label) =>
+    a.evaluate((label) => {
+      const el = [...document.querySelectorAll('.rv-pockets:not(.rv-menu) .rv-pocket')].find((e) =>
+        e.textContent.includes(label),
+      );
+      el?.click();
+      return !!el;
+    }, label);
+  const clickAction = (label) =>
+    a.evaluate((label) => {
+      const el = [...document.querySelectorAll('.rv-pocket-actions button')].find((e) =>
+        e.textContent.includes(label),
+      );
+      el?.click();
+      return !!el;
+    }, label);
+  await a.evaluate(() => window.__village.multiplayer.ui.togglePockets(true));
+  const before = await chairs();
+  t.check('deux chaises dans les poches', before === 2, String(before));
+  t.check('on sélectionne la chaise', await clickPocket('Chaise'));
+  t.check(
+    '« Jeter 1 » et « Tout jeter » sont proposés',
+    (await clickAction('Tout jeter')) === true,
+  );
+  t.check(
+    'une confirmation est demandée',
+    await a.evaluate(() =>
+      /pour de bon/.test(document.querySelector('.rv-pocket-actions')?.textContent ?? ''),
+    ),
+  );
+  await clickAction('Non');
+  t.check('« Non » ne jette rien', (await chairs()) === 2);
+  await clickAction('Jeter 1');
+  await clickAction('Oui, jeter');
+  t.check(
+    'une chaise jetée',
+    await waitFor(a, () => {
+      const n = window.__village.multiplayer.inventory
+        .filter((s) => s.id === 'chair')
+        .reduce((k, s) => k + s.qty, 0);
+      return n === 1;
+    }),
+  );
+  t.check(
+    'le message confirme',
+    await waitFor(a, () => /Jeté/.test(document.getElementById('toast').textContent), null, 5000),
+  );
+  await clickPocket('Lampadaire');
+  await clickAction('Jeter');
+  await clickAction('Oui, jeter');
+  t.check(
+    'le dernier exemplaire disparaît des poches',
+    await waitFor(a, () => !window.__village.multiplayer.inventory.some((s) => s.id === 'lamp')),
+  );
+  await a.evaluate(() => window.__village.multiplayer.ui.togglePockets(false));
   await a.keyboard.press('KeyF');
   t.check(
     'mode décoration (F)',
@@ -436,6 +558,108 @@ export default async function (browser, t) {
     east.visible && east.rot === 3,
     JSON.stringify(east),
   );
+  // hauteur : l'objet mural suit la hauteur du regard sur le mur (visé plus haut, accroché plus haut)
+  const heightAt = async (pitch) => {
+    await aim(90, pitch);
+    return m.evaluate(() => {
+      const h = window.__village.multiplayer.homes;
+      return { y: h.wallY, gy: h.ghostModel?.position.y ?? null };
+    });
+  };
+  const low = await heightAt(-5);
+  const high = await heightAt(5);
+  t.check(
+    'mobile : visé plus haut, le tableau est accroché plus haut',
+    high.y - low.y >= 8 &&
+      Math.abs(high.gy - high.y / 10) < 0.01 &&
+      Math.abs(low.gy - low.y / 10) < 0.01,
+    JSON.stringify({ low, high }),
+  );
+  // plafond : après avoir visé un mur (rotation « ouest »), un lustre se place quand même au centre de la pièce
+  await aim(90, 5);
+  await m.evaluate(() => {
+    const h = window.__village.multiplayer.homes;
+    h.selected = 'chandelier';
+    h.ghostKey = '';
+  });
+  const ceilingAt = async (yaw, pitch, dz) => {
+    await m.evaluate(
+      ([yaw, pitch, dz]) => {
+        const v = window.__village;
+        const h = v.multiplayer.homes;
+        const kit = h.kits.get(h.currentPlot);
+        v.player.pos.set(kit.ox, 0, kit.oz + dz);
+        v.player.yaw = (yaw * Math.PI) / 180;
+        v.player.pitch = (pitch * Math.PI) / 180;
+      },
+      [yaw, pitch, dz],
+    );
+    await sleep(2500);
+    return m.evaluate(() => {
+      const h = window.__village.multiplayer.homes;
+      const kit = h.kits.get(h.currentPlot);
+      return {
+        visible: h.ghost.visible,
+        dx: h.ghost.position.x - kit.ox,
+        dz: h.ghost.position.z - kit.oz,
+        rot: h.rot,
+      };
+    });
+  };
+  const above = await ceilingAt(0, 80, 0);
+  t.check(
+    'mobile : lustre visé au plafond, au centre de la pièce (même après un mur)',
+    above.visible && Math.abs(above.dx) <= 1 && Math.abs(above.dz) <= 1,
+    JSON.stringify(above),
+  );
+  const ahead = await ceilingAt(0, 20, 3.5);
+  t.check(
+    'mobile : lustre visé au plafond depuis le fond de la pièce → au milieu, pas contre le mur',
+    ahead.visible && Math.abs(ahead.dx) <= 1 && ahead.dz < 1 && ahead.dz > -4.5,
+    JSON.stringify(ahead),
+  );
   await shot(m, 'decor-mobile.png');
+
+  // jeter un objet au doigt
+  await m.evaluate(() => window.__village.multiplayer.ui.togglePockets(true));
+  const mchairs = () =>
+    m.evaluate(() =>
+      window.__village.multiplayer.inventory
+        .filter((s) => s.id === 'chair')
+        .reduce((n, s) => n + s.qty, 0),
+    );
+  const mb = await mchairs();
+  await m.evaluate(() =>
+    [...document.querySelectorAll('.rv-pockets:not(.rv-menu) .rv-pocket')]
+      .find((e) => e.textContent.includes('Chaise'))
+      ?.setAttribute('id', 'tap-chair'),
+  );
+  await m.tap('#tap-chair');
+  await sleep(400);
+  const btnBox = (label) =>
+    m.evaluate((label) => {
+      const el = [...document.querySelectorAll('.rv-pocket-actions button')].find((e) =>
+        e.textContent.includes(label),
+      );
+      el?.setAttribute('id', 'tap-act');
+      const r = el?.getBoundingClientRect();
+      return r ? { ok: r.width >= 40 && r.height >= 32 && r.bottom <= innerHeight } : { ok: false };
+    }, label);
+  const big = await btnBox('Tout jeter');
+  t.check('mobile : le bouton « Tout jeter » est assez grand et tient à l’écran', big.ok);
+  await m.tap('#tap-act');
+  await sleep(400);
+  await btnBox('Oui');
+  await m.tap('#tap-act');
+  t.check(
+    'mobile : les chaises sont jetées au doigt',
+    await waitFor(
+      m,
+      () => !window.__village.multiplayer.inventory.some((s) => s.id === 'chair'),
+      null,
+      8000,
+    ),
+    `avant : ${mb}`,
+  );
   t.checkNoErrors();
 }

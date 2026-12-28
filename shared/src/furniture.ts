@@ -1,3 +1,4 @@
+import { WALL_SPANS } from './furniture-spans';
 import type { ItemDef } from './items';
 
 /**
@@ -52,6 +53,11 @@ export interface FurnitureDef extends ItemDef {
   /** couleur principale et secondaire du modèle (la même forme sert à plusieurs articles) */
   tint?: number;
   tint2?: number;
+  /**
+   * Éléments muraux : hauteur du bas et du haut de l'objet (m) quand il est posé à sa hauteur d'origine. Sert à borner
+   * la hauteur de pose choisie par le joueur (voir `wallHeightRange`). Vérifié contre le dessin par les tests navigateur.
+   */
+  span?: readonly [number, number];
 }
 
 interface Extra {
@@ -71,21 +77,26 @@ const f = (
   group: FurnitureGroup,
   shop?: string,
   extra: Extra = {},
-): FurnitureDef => ({
-  id,
-  name,
-  icon,
-  category: 'furniture',
-  fw,
-  fd,
-  layer: extra.layer ?? 'object',
-  model,
-  group,
-  ...(price !== undefined ? { price } : {}),
-  ...(shop ? { shop } : {}),
-  ...(extra.tint !== undefined ? { tint: extra.tint } : {}),
-  ...(extra.tint2 !== undefined ? { tint2: extra.tint2 } : {}),
-});
+): FurnitureDef => {
+  const layer = extra.layer ?? 'object';
+  const span = layer === 'wall' ? WALL_SPANS[id] : undefined;
+  return {
+    id,
+    name,
+    icon,
+    category: 'furniture',
+    fw,
+    fd,
+    layer,
+    model,
+    group,
+    ...(price !== undefined ? { price } : {}),
+    ...(shop ? { shop } : {}),
+    ...(extra.tint !== undefined ? { tint: extra.tint } : {}),
+    ...(extra.tint2 !== undefined ? { tint2: extra.tint2 } : {}),
+    ...(span ? { span } : {}),
+  };
+};
 
 const A = 'antiques';
 const H = 'hardware';
@@ -110,6 +121,32 @@ export const FURNITURE: readonly FurnitureDef[] = [
   f('armchair', 'Fauteuil rouge', '🪑', 1, 1, 'armchair', 8, 'salon', A, { tint: 0xa23b3b }),
   f('armchair_green', 'Fauteuil vert', '🪑', 1, 1, 'armchair', 8, 'salon', A, { tint: 0x3d7a4d }),
   f('armchair_club', 'Fauteuil club', '🪑', 1, 1, 'armchair', 12, 'salon', A, { tint: 0x6b4226 }),
+  f('armchair_mustard', 'Fauteuil moutarde', '🪑', 1, 1, 'armchair', 9, 'salon', A, {
+    tint: 0xd9a21b,
+  }),
+  f('armchair_pink', 'Fauteuil rose', '🪑', 1, 1, 'armchair', 9, 'salon', A, { tint: 0xd98ca6 }),
+  f('armchair_grey', 'Fauteuil gris', '🪑', 1, 1, 'armchair', 8, 'salon', A, { tint: 0x7a828c }),
+  f('egg_chair', 'Fauteuil œuf', '🥚', 1, 1, 'eggchair', 18, 'salon', A, { tint: 0xe8e0cc }),
+  f('sofa_grey', 'Canapé gris', '🛋️', 3, 1, 'sofa', 14, 'salon', A, { tint: 0x7a828c }),
+  f('sofa_mustard', 'Canapé moutarde', '🛋️', 3, 1, 'sofa', 15, 'salon', A, { tint: 0xd9a21b }),
+  f('sofa_pink', 'Canapé velours rose', '🛋️', 3, 1, 'sofa', 18, 'salon', A, { tint: 0xd98ca6 }),
+  f('sofa_teal', 'Canapé canard', '🛋️', 3, 1, 'sofa', 16, 'salon', A, { tint: 0x1f7a7a }),
+  f('sofa_leather', 'Canapé en cuir', '🛋️', 3, 1, 'sofa', 22, 'salon', A, { tint: 0x6b3f26 }),
+  f('loveseat_cream', 'Causeuse crème', '🛋️', 2, 1, 'sofa', 11, 'salon', A, { tint: 0xe8dcc0 }),
+  f('loveseat_green', 'Causeuse verte', '🛋️', 2, 1, 'sofa', 10, 'salon', A, { tint: 0x4f8a5f }),
+  f('sofa_corner', 'Canapé d’angle gris', '🛋️', 3, 2, 'sofacorner', 28, 'salon', A, {
+    tint: 0x8a96a8,
+  }),
+  f('sofa_corner_cream', 'Canapé d’angle crème', '🛋️', 3, 2, 'sofacorner', 30, 'salon', A, {
+    tint: 0xe3d6bd,
+  }),
+  f('chesterfield', 'Chesterfield rouge', '🛋️', 3, 1, 'chesterfield', 26, 'salon', A, {
+    tint: 0x7b2d26,
+  }),
+  f('chesterfield_green', 'Chesterfield vert', '🛋️', 3, 1, 'chesterfield', 26, 'salon', A, {
+    tint: 0x2f5a3f,
+  }),
+  f('daybed', 'Méridienne', '🛋️', 2, 1, 'daybed', 16, 'salon', A, { tint: 0xc9a0a0 }),
   f('rocking', 'Rocking-chair', '🪑', 1, 1, 'rocking', 9, 'salon', A),
   f('chair', 'Chaise en bois', '🪑', 1, 1, 'chair', 3, 'salon', A),
   f('stool', 'Tabouret', '🪑', 1, 1, 'stool', 2, 'salon', A),
@@ -178,6 +215,34 @@ export const FURNITURE: readonly FurnitureDef[] = [
   f('lamp_table', 'Lampe de chevet', '💡', 1, 1, 'lamptable', 5, 'lumiere', H),
   f('lantern', 'Lanterne', '🏮', 1, 1, 'lantern', 5, 'lumiere', H),
   f('candelabra', 'Candélabre', '🕯️', 1, 1, 'candelabra', 9, 'lumiere', H),
+  f('candle_tray', 'Plateau de bougies', '🕯️', 1, 1, 'candletray', 7, 'lumiere', H),
+  f('candle_floor', 'Bougies de sol', '🕯️', 1, 1, 'floorcandles', 8, 'lumiere', H),
+  f('candle_jars', 'Bougies en pots', '🕯️', 1, 1, 'candlejars', 5, 'lumiere', H),
+  f('candle_pillar', 'Grande bougie colonne', '🕯️', 1, 1, 'pillarcandle', 6, 'lumiere', H),
+  f('candle_sconce', 'Bougeoir mural', '🕯️', 1, 1, 'wallcandle', 6, 'lumiere', H, wall),
+  f('candle_shelf', 'Étagère à bougies', '🕯️', 2, 1, 'candleshelf', 11, 'lumiere', H, wall),
+  f(
+    'candle_chandelier',
+    'Lustre à bougies',
+    '🕯️',
+    1,
+    1,
+    'candlechandelier',
+    16,
+    'lumiere',
+    H,
+    ceiling,
+  ),
+  f('sconce_brass', 'Applique laiton', '💡', 1, 1, 'sconcebrass', 7, 'lumiere', H, wall),
+  f('sconce_globe', 'Applique globe', '💡', 1, 1, 'sconceglobe', 7, 'lumiere', H, wall),
+  f('wall_lantern', 'Lanterne murale', '🏮', 1, 1, 'walllantern', 8, 'lumiere', H, wall),
+  f('reading_lamp', 'Liseuse murale', '💡', 1, 1, 'readinglamp', 9, 'lumiere', H, wall),
+  f('moon_light', 'Lune lumineuse', '🌙', 1, 1, 'moonlight', 12, 'lumiere', H, wall),
+  f('sun_lamp', 'Soleil lumineux', '☀️', 1, 1, 'sunlamp', 12, 'lumiere', H, wall),
+  f('neon_moon', 'Néon lune', '🌙', 1, 1, 'neonshape', 13, 'lumiere', H, wall),
+  f('neon_star', 'Néon étoile', '⭐', 1, 1, 'neonshape', 13, 'lumiere', H, wall),
+  f('neon_bolt', 'Néon éclair', '⚡', 1, 1, 'neonshape', 13, 'lumiere', H, wall),
+  f('neon_home', 'Néon maison', '🏠', 2, 1, 'neonshape', 15, 'lumiere', H, wall),
   f('chandelier', 'Lustre en cristal', '✨', 1, 1, 'chandelier', 18, 'lumiere', H, ceiling),
   f('chandelier_big', 'Grand lustre', '✨', 2, 2, 'chandelier', 30, 'lumiere', H, ceiling),
   f('pendant', 'Suspension', '💡', 1, 1, 'pendant', 8, 'lumiere', H, ceiling),
@@ -204,7 +269,36 @@ export const FURNITURE: readonly FurnitureDef[] = [
   f('xmas_tree', 'Sapin décoré', '🎄', 1, 1, 'xmastree', 15, 'plantes', FL),
   f('big_vase', 'Grand vase', '🏺', 1, 1, 'bigvase', 8, 'plantes', FL),
   f('planter_box', 'Jardinière', '🪴', 2, 1, 'planterbox', 7, 'plantes', FL),
+  f('rubber_plant', 'Caoutchouc', '🪴', 1, 1, 'rubberplant', 7, 'plantes', FL),
+  f('snake_plant', 'Sansevière', '🪴', 1, 1, 'snakeplant', 5, 'plantes', FL),
+  f('aloe', 'Aloe vera', '🪴', 1, 1, 'aloe', 4, 'plantes', FL),
+  f('succulents', 'Pot de succulentes', '🪴', 1, 1, 'succulents', 4, 'plantes', FL),
+  f('pampas', 'Herbe de la pampa', '🌾', 1, 1, 'pampas', 9, 'plantes', FL),
+  f('olive_tree', 'Olivier en pot', '🫒', 1, 1, 'olive', 15, 'plantes', FL),
+  f('fiddle_leaf', 'Figuier lyre', '🌳', 1, 1, 'fiddle', 12, 'plantes', FL),
+  f('lavender', 'Lavande', '💜', 1, 1, 'lavender', 5, 'plantes', FL),
+  f('topiary', 'Buis taillé', '🟢', 1, 1, 'topiary', 8, 'plantes', FL),
+  f('hydrangea', 'Hortensia', '💠', 1, 1, 'hydrangea', 7, 'plantes', FL),
+  f('rose_bush', 'Rosier en pot', '🌹', 1, 1, 'rosebush', 8, 'plantes', FL),
+  f('plant_stand', 'Plante sur support', '🪴', 1, 1, 'plantstand', 9, 'plantes', FL),
   f('hanging_plant', 'Plante suspendue', '🪴', 1, 1, 'hangingplant', 6, 'plantes', FL, ceiling),
+  f('hanging_ivy', 'Suspension de lierre', '🌿', 1, 1, 'hangingivy', 7, 'plantes', FL, ceiling),
+  f(
+    'hanging_trio',
+    'Trio de plantes suspendues',
+    '🪴',
+    2,
+    1,
+    'hangingtrio',
+    14,
+    'plantes',
+    FL,
+    ceiling,
+  ),
+  f('wall_pots', 'Pots muraux', '🪴', 2, 1, 'wallpots', 8, 'plantes', FL, wall),
+  f('wall_ivy', 'Lierre mural', '🌿', 2, 1, 'wallivy', 9, 'plantes', FL, wall),
+  f('macrame', 'Plante en macramé', '🪴', 1, 1, 'macrame', 6, 'plantes', FL, wall),
+  f('plant_shelf', 'Étagère à plantes', '🪴', 2, 1, 'plantshelf', 10, 'plantes', FL, wall),
   f('wall_garden', 'Mur végétal', '🌿', 2, 1, 'wallgarden', 16, 'plantes', FL, wall),
 
   // ---------- tapis ----------
@@ -294,6 +388,37 @@ export const FURNITURE: readonly FurnitureDef[] = [
   f('poster', 'Affiche', '🎬', 1, 1, 'poster', 4, 'mur', B, wall),
   f('map', 'Carte du monde', '🗺️', 2, 1, 'worldmap', 7, 'mur', B, wall),
   f('whiteboard', 'Tableau blanc', '📝', 2, 1, 'whiteboard', 10, 'mur', B, wall),
+  // tableaux
+  f('painting_mountain', 'Tableau : montagne', '🏔️', 2, 1, 'painting', 9, 'mur', A, wall),
+  f('painting_sunset', 'Tableau : coucher de soleil', '🌅', 2, 1, 'painting', 9, 'mur', A, wall),
+  f('painting_city', 'Tableau : ville de nuit', '🌃', 2, 1, 'painting', 10, 'mur', A, wall),
+  f('painting_village', 'Tableau : village', '🏘️', 2, 1, 'painting', 10, 'mur', A, wall),
+  f('painting_cat', 'Tableau : chat', '🐱', 1, 1, 'painting', 7, 'mur', A, wall),
+  f('painting_geometric', 'Tableau : géométrique', '🔷', 1, 1, 'painting', 8, 'mur', A, wall),
+  f('painting_moon', 'Tableau : pleine lune', '🌕', 1, 1, 'painting', 8, 'mur', A, wall),
+  f('painting_botanical', 'Planche botanique', '🍃', 1, 1, 'painting', 7, 'mur', A, wall),
+  f('painting_boat', 'Tableau : voilier', '⛵', 1, 1, 'painting', 8, 'mur', A, wall),
+  // cadres
+  f('frame_gold', 'Cadre doré', '🖼️', 1, 1, 'frame', 6, 'mur', A, { ...wall, tint: 0xd4af37 }),
+  f('frame_black', 'Cadre noir', '🖼️', 1, 1, 'frame', 5, 'mur', A, { ...wall, tint: 0x20242b }),
+  f('frame_white', 'Cadre blanc', '🖼️', 1, 1, 'frame', 5, 'mur', A, { ...wall, tint: 0xf4f1ea }),
+  f('frame_oval', 'Cadre ovale', '🖼️', 1, 1, 'ovalframe', 7, 'mur', A, wall),
+  f('frame_gallery', 'Mur de cadres', '🖼️', 3, 1, 'gallery', 16, 'mur', A, wall),
+  f('frame_triptych', 'Triptyque', '🖼️', 3, 1, 'triptych', 14, 'mur', A, wall),
+  f('frame_family', 'Portraits de famille', '👨‍👩‍👧', 2, 1, 'familyframes', 9, 'mur', A, wall),
+  f('polaroids', 'Photos polaroid', '📷', 2, 1, 'polaroids', 6, 'mur', A, wall),
+  f('frame_ledge', 'Tablette à cadres', '🖼️', 2, 1, 'frameledge', 9, 'mur', A, wall),
+  // miroirs, objets et étagères murales
+  f('mirror_sun', 'Miroir soleil', '☀️', 1, 1, 'sunmirror', 13, 'mur', A, wall),
+  f('mirror_arch', 'Miroir arche', '🪞', 1, 1, 'archmirror', 14, 'mur', A, wall),
+  f('dreamcatcher', 'Attrape-rêves', '🕸️', 1, 1, 'dreamcatcher', 6, 'mur', A, wall),
+  f('wall_plates', 'Assiettes décoratives', '🍽️', 2, 1, 'wallplates', 8, 'mur', A, wall),
+  f('wall_baskets', 'Paniers muraux', '🧺', 2, 1, 'wallbaskets', 8, 'mur', A, wall),
+  f('butterflies', 'Papillons muraux', '🦋', 2, 1, 'butterflies', 6, 'mur', A, wall),
+  f('vinyls', 'Disques vinyles', '💿', 2, 1, 'vinyls', 7, 'mur', A, wall),
+  f('wall_sculpture', 'Sculpture murale', '🌀', 1, 1, 'wallsculpture', 12, 'mur', A, wall),
+  f('surfboard', 'Planche de surf', '🏄', 1, 1, 'surfboard', 11, 'mur', A, wall),
+  f('float_shelves', 'Étagères flottantes', '📚', 2, 1, 'floatshelves', 9, 'mur', A, wall),
 
   // ---------- enfants ----------
   f('toy_chest', 'Coffre à jouets', '🧸', 1, 1, 'toychest', 7, 'enfants', Y),
@@ -306,6 +431,13 @@ export const FURNITURE: readonly FurnitureDef[] = [
   f('train_set', 'Circuit de train', '🚂', 2, 2, 'trainset', 18, 'enfants', Y),
 
   // ---------- déco ----------
+  f('deco_shelf', 'Étagère de déco', '🏺', 1, 1, 'decoshelf', 12, 'deco', A),
+  f('deco_shelf_white', 'Étagère de déco blanche', '🏺', 1, 1, 'decoshelf', 12, 'deco', A, {
+    tint: 0xf1ece0,
+  }),
+  f('cube_shelf', 'Étagère à cubes', '🔲', 2, 1, 'cubeshelf', 14, 'deco', A),
+  f('ladder_shelf', 'Étagère échelle', '🪜', 1, 1, 'laddershelf', 10, 'deco', A),
+  f('low_shelf', 'Meuble bas décoré', '🗄️', 3, 1, 'lowshelf', 16, 'deco', A),
   f('statue', 'Statue de marbre', '🗿', 1, 1, 'statue', 20, 'deco', A),
   f('armor', 'Armure de chevalier', '🛡️', 1, 1, 'armor', 28, 'deco', A),
   f('fountain_in', 'Fontaine d’intérieur', '⛲', 1, 1, 'fountain', 24, 'deco', A),
@@ -320,6 +452,33 @@ export const FURNITURE: readonly FurnitureDef[] = [
   f('vase', 'Vase fleuri', '🏺', 1, 1, 'vase', undefined, 'plantes'),
   f('vitrine_fossile', 'Vitrine à fossiles', '🦴', 2, 1, 'fossilcase', undefined, 'deco'),
 ];
+
+/** Marge (m) gardée entre un objet mural et le sol ou le plafond. */
+const WALL_MARGIN = 0.15;
+/** Étendue verticale supposée d'un élément mural sans `span`. */
+const DEFAULT_SPAN: readonly [number, number] = [1.2, 2.2];
+
+/** Étendue verticale (bas, haut) d'un élément mural à sa hauteur d'origine, en mètres. */
+export const wallSpan = (def: Pick<FurnitureDef, 'span'>): readonly [number, number] =>
+  def.span ?? DEFAULT_SPAN;
+
+/** mètres → décimètres, sans bruit d'arrondi flottant */
+const dm = (m: number) => Math.round(m * 10_000) / 1_000;
+
+/**
+ * Décalages de hauteur permis (en dm, au dixième de mètre) d'un élément mural dans une pièce de hauteur `roomH` :
+ * il reste entre le sol et le plafond, à `WALL_MARGIN` de chaque. `min ≤ 0 ≤ max` dans toutes les pièces du jeu.
+ */
+export function wallHeightRange(
+  def: Pick<FurnitureDef, 'span'>,
+  roomH: number,
+): { min: number; max: number } {
+  const [bottom, top] = wallSpan(def);
+  return {
+    min: Math.ceil(dm(WALL_MARGIN - bottom) - 1e-9),
+    max: Math.floor(dm(roomH - WALL_MARGIN - top) + 1e-9),
+  };
+}
 
 const BY_ID = new Map(FURNITURE.map((d) => [d.id, d]));
 export const furnitureDef = (id: string): FurnitureDef | undefined => BY_ID.get(id);

@@ -1,4 +1,4 @@
-import { furnitureDef, type FurnitureDef } from './furniture';
+import { furnitureDef, wallHeightRange, wallSpan, type FurnitureDef } from './furniture';
 
 /** Maisons des joueurs : parcelles, meubles, règles de placement et d'accès. Partagé par le client et le serveur. */
 
@@ -10,15 +10,17 @@ export interface HomeKindDef {
   icon: string;
   w: number;
   d: number;
+  /** hauteur sous plafond (m) */
+  h: number;
   maxFurniture: number;
 }
 
 export const HOME_KINDS: Readonly<Record<HomeKind, HomeKindDef>> = {
-  maison: { name: 'Maison', icon: '🏠', w: 14, d: 10, maxFurniture: 60 },
-  appartement: { name: 'Appartement', icon: '🏢', w: 12, d: 9, maxFurniture: 48 },
-  loft: { name: 'Loft', icon: '🏭', w: 18, d: 11, maxFurniture: 75 },
-  villa: { name: 'Villa', icon: '🏡', w: 22, d: 14, maxFurniture: 100 },
-  chateau: { name: 'Château', icon: '🏰', w: 30, d: 20, maxFurniture: 160 },
+  maison: { name: 'Maison', icon: '🏠', w: 14, d: 10, h: 3.4, maxFurniture: 60 },
+  appartement: { name: 'Appartement', icon: '🏢', w: 12, d: 9, h: 3.4, maxFurniture: 48 },
+  loft: { name: 'Loft', icon: '🏭', w: 18, d: 11, h: 4.6, maxFurniture: 75 },
+  villa: { name: 'Villa', icon: '🏡', w: 22, d: 14, h: 3.8, maxFurniture: 100 },
+  chateau: { name: 'Château', icon: '🏰', w: 30, d: 20, h: 5.2, maxFurniture: 160 },
 };
 
 /** Parcelles 0 à 31 : les maisons des rues du village (numérotées dans l'ordre de construction). */
@@ -97,13 +99,17 @@ export const STARTER_FURNITURE: readonly { id: string; qty: number }[] = [
   { id: 'lamp', qty: 1 },
 ];
 
-/** Un meuble posé : `x`, `z` = case du coin nord-ouest de l'emprise ; `rot` : quart de tours (0 à 3). */
+/**
+ * Un meuble posé : `x`, `z` = case du coin nord-ouest de l'emprise ; `rot` : quart de tours (0 à 3) ; `y` : pour un
+ * élément mural, décalage de hauteur par rapport à sa position d'origine, en dm (absent = 0).
+ */
 export interface PlacedFurniture {
   uid: number;
   id: string;
   x: number;
   z: number;
   rot: number;
+  y?: number;
 }
 
 /** Emprise (largeur, profondeur) en cases après rotation. */
@@ -115,17 +121,36 @@ export function footprint(
 }
 
 export type PlaceError =
-  'unknown' | 'bounds' | 'door' | 'reserved' | 'overlap' | 'rotation' | 'wall';
+  'unknown' | 'bounds' | 'door' | 'reserved' | 'overlap' | 'rotation' | 'wall' | 'height';
 
 const overlaps = (
   a: { x: number; z: number; w: number; d: number },
   b: { x: number; z: number; w: number; d: number },
 ) => a.x < b.x + b.w && b.x < a.x + a.w && a.z < b.z + b.d && b.z < a.z + a.d;
 
+/** Taille d'une pièce : `h` (hauteur sous plafond) sert à borner la hauteur des éléments muraux. */
+export interface RoomSize {
+  w: number;
+  d: number;
+  h?: number;
+}
+
+/** Hauteur sous plafond supposée quand `RoomSize.h` manque (la plus basse du jeu). */
+export const DEFAULT_ROOM_H = 3.4;
+
+/** Intervalle vertical (m) occupé par un élément mural posé avec le décalage `y` (dm). */
+const wallBand = (id: string, y = 0): [number, number] | null => {
+  const def = furnitureDef(id);
+  if (!def) return null;
+  const [b, t] = wallSpan(def);
+  return [b + y / 10, t + y / 10];
+};
+
 /**
  * Vérifie qu'un meuble peut être posé : dans la pièce, hors de la zone de la porte, sans chevaucher un autre meuble
- * (un tapis ne gêne pas les objets posés dessus, mais deux tapis ne se superposent pas).
- * Renvoie `null` si c'est possible.
+ * (un tapis ne gêne pas les objets posés dessus, mais deux tapis ne se superposent pas). Un élément mural est collé à
+ * un mur à la hauteur `y` (dm, décalage par rapport à sa hauteur d'origine) : deux éléments muraux ne se gênent que
+ * s'ils se recouvrent aussi en hauteur. Renvoie `null` si c'est possible.
  */
 export function checkPlacement(
   placed: readonly PlacedFurniture[],
@@ -134,12 +159,15 @@ export function checkPlacement(
   z: number,
   rot: number,
   ignoreUid?: number,
-  size: { w: number; d: number } = { w: HOME_W, d: HOME_D },
+  size: RoomSize = { w: HOME_W, d: HOME_D },
+  y = 0,
 ): PlaceError | null {
   const def = furnitureDef(id);
   if (!def) return 'unknown';
   if (!Number.isInteger(rot) || rot < 0 || rot > 3) return 'rotation';
   if (!Number.isInteger(x) || !Number.isInteger(z)) return 'bounds';
+  if (!Number.isInteger(y)) return 'height';
+  if (def.layer !== 'wall' && y !== 0) return 'height';
   const fp = footprint(def, rot);
   const box = { x, z, w: fp.w, d: fp.d };
   if (x < 0 || z < 0 || x + fp.w > size.w || z + fp.d > size.d) return 'bounds';
@@ -154,6 +182,8 @@ export function checkPlacement(
             ? z + fp.d === size.d
             : x + fp.w === size.w;
     if (!onWall) return 'wall';
+    const range = wallHeightRange(def, size.h ?? DEFAULT_ROOM_H);
+    if (y < range.min || y > range.max) return 'height';
   }
   // un lustre est suspendu au plafond : la porte et l'établi ne le gênent pas
   if (def.layer !== 'ceiling') {
@@ -176,7 +206,14 @@ export function checkPlacement(
     if (!od) continue;
     if (od.layer !== def.layer) continue; // un tapis passe sous les meubles, un tableau est au-dessus, un lustre au plafond
     const ofp = footprint(od, other.rot);
-    if (overlaps(box, { x: other.x, z: other.z, w: ofp.w, d: ofp.d })) return 'overlap';
+    if (!overlaps(box, { x: other.x, z: other.z, w: ofp.w, d: ofp.d })) continue;
+    // deux éléments muraux au même endroit : permis s'ils sont à des hauteurs différentes (un tableau au-dessus d'une étagère)
+    if (def.layer === 'wall') {
+      const a = wallBand(id, y),
+        b = wallBand(other.id, other.y ?? 0);
+      if (a && b && (a[1] <= b[0] + 1e-9 || b[1] <= a[0] + 1e-9)) continue;
+    }
+    return 'overlap';
   }
   return null;
 }

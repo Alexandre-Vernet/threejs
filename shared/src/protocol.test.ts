@@ -187,3 +187,24 @@ describe('messages sociaux', () => {
     });
   });
 });
+
+describe('protocole : hauteur murale et suppression d’objet', () => {
+  it('place : la hauteur est facultative, entière et bornée', () => {
+    const base = { t: 'place', item: 'painting_sea', x: 4, z: 0, rot: 0 };
+    assert.deepEqual(parseClientMessage(JSON.stringify(base)), base);
+    assert.deepEqual(parseClientMessage(JSON.stringify({ ...base, y: -7 })), { ...base, y: -7 });
+    assert.equal(parseClientMessage(JSON.stringify({ ...base, y: 1.5 })), null);
+    assert.equal(parseClientMessage(JSON.stringify({ ...base, y: 500 })), null);
+    assert.equal(parseClientMessage(JSON.stringify({ ...base, y: '3' })), null);
+  });
+
+  it('discard : objet, quantité positive et identifiant de demande', () => {
+    const m = { t: 'discard', item: 'carpe', qty: 3, rid: 12 };
+    assert.deepEqual(parseClientMessage(JSON.stringify(m)), m);
+    assert.equal(parseClientMessage(JSON.stringify({ ...m, qty: 0 })), null);
+    assert.equal(parseClientMessage(JSON.stringify({ ...m, qty: -2 })), null);
+    assert.equal(parseClientMessage(JSON.stringify({ ...m, qty: 2.5 })), null);
+    assert.equal(parseClientMessage(JSON.stringify({ ...m, item: '' })), null);
+    assert.equal(parseClientMessage(JSON.stringify({ ...m, rid: 'x' })), null);
+  });
+});

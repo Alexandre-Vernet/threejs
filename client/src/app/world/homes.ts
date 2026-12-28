@@ -10,6 +10,8 @@ import {
   footprint,
   furnitureDef,
   homeKind,
+  wallHeightRange,
+  wallSpan,
   plotKind,
   type ClientMessage,
   type FurnitureGroup,
@@ -53,6 +55,7 @@ const ERROR_TEXT: Partial<Record<HomeError, string>> = {
   reserved: 'Cet emplacement est réservé à l’établi.',
   overlap: 'Il y a déjà un meuble ici.',
   wall: 'Cet objet se pose contre un mur : visez un mur.',
+  height: 'Cette hauteur sort de la pièce.',
   invalid: 'Demande invalide.',
   unknown: 'Introuvable.',
 };
@@ -60,12 +63,12 @@ const ERROR_TEXT: Partial<Record<HomeError, string>> = {
 const FLOOR_Y = 0;
 
 /** Décor de la pièce vide selon le type de logement. */
-export const ROOM_LOOK: Record<HomeKind, { floor: FloorKind; wall: number; accent: number; h?: number }> = {
+export const ROOM_LOOK: Record<HomeKind, { floor: FloorKind; wall: number; accent: number }> = {
   maison: { floor: 'wood', wall: 0xf1e6d2, accent: 0xb08968 },
   appartement: { floor: 'lino', wall: 0xeef1f4, accent: 0x8d99ae },
-  loft: { floor: 'concrete', wall: 0xd9cfc4, accent: 0x3d3d3d, h: 4.6 },
-  villa: { floor: 'tile', wall: 0xfbf6ec, accent: 0xc9a66b, h: 3.8 },
-  chateau: { floor: 'marble', wall: 0xf3ead7, accent: 0xb8860b, h: 5.2 },
+  loft: { floor: 'concrete', wall: 0xd9cfc4, accent: 0x3d3d3d },
+  villa: { floor: 'tile', wall: 0xfbf6ec, accent: 0xc9a66b },
+  chateau: { floor: 'marble', wall: 0xf3ead7, accent: 0xb8860b },
 };
 
 /** Nom affiché d'un logement habité (« Villa de Léa »). */
@@ -98,6 +101,8 @@ export class HomeSystem {
   private selected: string | null = null;
   private rot = 0;
   private pickup = false;
+  /** hauteur de pose de l'élément mural en cours de visée (dm, décalage par rapport à sa hauteur d'origine) */
+  private wallY = 0;
   private ghost = new T.Group();
   private ghostModel?: T.Group;
   private ghostKey = '';
@@ -122,6 +127,7 @@ export class HomeSystem {
         icon: kind.icon,
         w: kind.w,
         d: kind.d,
+        h: kind.h,
         ...look,
         build: (k) => this.buildRoom(k, plot),
       });
@@ -466,13 +472,13 @@ export class HomeSystem {
       const fp = footprint(def, f.rot);
       const lx = f.x + fp.w / 2 - k.w / 2, lz = f.z + fp.d / 2 - k.d / 2;
       const g = makeFurniture(def, f.rot, k.h);
-      g.position.set(lx, FLOOR_Y, lz);
+      g.position.set(lx, FLOOR_Y + (def.layer === 'wall' ? (f.y ?? 0) / 10 : 0), lz);
       g.userData['uid'] = f.uid;
       root.add(g);
       if (def.layer === 'object') {
         newColliders.push(k.solid(lx - fp.w / 2 + 0.08, lx + fp.w / 2 - 0.08, lz - fp.d / 2 + 0.08, lz + fp.d / 2 - 0.08, 0.9));
       }
-      if (['chair', 'sofa', 'bed'].includes(def.model)) {
+      if (['chair', 'sofa', 'bed', 'sofacorner', 'chesterfield', 'daybed', 'eggchair'].includes(def.model)) {
         const pos = k.world(lx, 0.05, lz);
         const front = new T.Vector2(Math.sin((f.rot * Math.PI) / 2), Math.cos((f.rot * Math.PI) / 2));
         const yaw = Math.atan2(-front.x, -front.y);
@@ -522,6 +528,7 @@ export class HomeSystem {
     if (on) {
       this.selected = this.furnitureOwned()[0]?.id ?? null;
       this.rot = 0;
+      this.wallY = 0;
       this.ghostKey = '';
       this.refreshDecorPanel();
       this.ctx.hud.toast('🛋️ Décoration : visez le sol et cliquez pour poser (R pour tourner).', 3500);
@@ -538,7 +545,7 @@ export class HomeSystem {
   /** Conseil de pose selon la couche de l'objet sélectionné. */
   private tip(): string {
     const layer = (this.selected && furnitureDef(this.selected)?.layer) || 'object';
-    if (layer === 'wall') return 'Visez un mur : l’objet s’y colle tout seul.';
+    if (layer === 'wall') return 'Visez un mur : l’objet s’y colle, à la hauteur où vous regardez.';
     if (layer === 'ceiling') return 'Visez le plafond ou le sol : l’objet se suspend au plafond.';
     if (layer === 'floor') return 'Un tapis se pose sous les meubles.';
     return '';
@@ -559,6 +566,7 @@ export class HomeSystem {
       },
       select: (id) => {
         this.selected = id;
+        this.wallY = 0;
         this.pickup = false;
         this.ghostKey = '';
         this.refreshDecorPanel();
@@ -605,27 +613,40 @@ export class HomeSystem {
     let x: number, z: number;
     if (placedOnRoom) {
       // éléments muraux et de plafond : on vise un mur, le plafond ou le sol, n'importe où dans la pièce
-      const p = this.roomHit(kit);
-      if (!p) {
+      const hit = this.roomHit(kit);
+      if (!hit) {
         this.ghost.visible = false;
         return;
       }
+      const p = hit.point;
       const cx = clamp(p.x - kit.ox + kit.w / 2, 0, kit.w), cz = clamp(p.z - kit.oz + kit.d / 2, 0, kit.d);
+      const fpr0 = footprint(def, this.rot);
       if (def.layer === 'wall') {
         // mur le plus proche du point visé ; le dos de l'objet est tourné vers lui (0 nord, 1 ouest, 2 sud, 3 est)
         const dist = [cz, cx, kit.d - cz, kit.w - cx];
         this.rot = dist.indexOf(Math.min(...dist));
+        // hauteur : celle du point visé sur le mur (visé au sol ou au plafond, on garde la dernière)
+        if (hit.surface === 'wall') {
+          const [b, t] = wallSpan(def);
+          const r = wallHeightRange(def, kit.h);
+          this.wallY = clamp(Math.round((p.y - (b + t) / 2) * 10), r.min, r.max);
+        }
+        const fpr = footprint(def, this.rot);
+        x = this.rot === 1 ? 0 : this.rot === 3 ? kit.w - fpr.w : clamp(Math.round(cx - fpr.w / 2), 0, kit.w - fpr.w);
+        z = this.rot === 0 ? 0 : this.rot === 2 ? kit.d - fpr.d : clamp(Math.round(cz - fpr.d / 2), 0, kit.d - fpr.d);
+      } else {
+        // plafond : n'importe où dans la pièce. La rotation du mur visé juste avant ne doit pas coller l'objet au bord
+        x = clamp(Math.round(cx - fpr0.w / 2), 0, kit.w - fpr0.w);
+        z = clamp(Math.round(cz - fpr0.d / 2), 0, kit.d - fpr0.d);
       }
-      const fpr = footprint(def, this.rot);
-      x = this.rot === 1 ? 0 : this.rot === 3 ? kit.w - fpr.w : clamp(Math.round(cx - fpr.w / 2), 0, kit.w - fpr.w);
-      z = this.rot === 0 ? 0 : this.rot === 2 ? kit.d - fpr.d : clamp(Math.round(cz - fpr.d / 2), 0, kit.d - fpr.d);
     } else {
       const fp0 = footprint(def, this.rot);
       x = Math.round(lx + kit.w / 2 - fp0.w / 2);
       z = Math.round(lz + kit.d / 2 - fp0.d / 2);
     }
     const fp = footprint(def, this.rot);
-    const err: PlaceError | null = checkPlacement(view.furniture, def.id, x, z, this.rot, undefined, kit);
+    const y = def.layer === 'wall' ? this.wallY : 0;
+    const err: PlaceError | null = checkPlacement(view.furniture, def.id, x, z, this.rot, undefined, kit, y);
     const key = `${def.id}|${this.rot}`;
     if (this.ghostKey !== key) {
       this.ghostKey = key;
@@ -646,6 +667,7 @@ export class HomeSystem {
     }
     const cx = kit.ox + x + fp.w / 2 - kit.w / 2, cz = kit.oz + z + fp.d / 2 - kit.d / 2;
     this.ghost.position.set(cx, FLOOR_Y, cz);
+    if (this.ghostModel) this.ghostModel.position.y = y / 10;
     this.footprintPlane.position.set(0, 0.04, 0);
     (this.footprintPlane.material as T.MeshBasicMaterial).color.setHex(err ? 0xe63946 : 0x4cd964);
     this.ghost.visible = true;
@@ -654,23 +676,27 @@ export class HomeSystem {
       this.status = text;
       this.refreshDecorPanel();
     }
-    if (!err && this.input.clicked() && countItem(this.host.inventory(), def.id) > 0) this.host.send({ t: 'place', item: def.id, x, z, rot: this.rot });
+    if (!err && this.input.clicked() && countItem(this.host.inventory(), def.id) > 0) this.host.send({ t: 'place', item: def.id, x, z, rot: this.rot, ...(y ? { y } : {}) });
   }
 
   /** Point où le regard rencontre les murs, le plafond ou le sol de la pièce (la caméra est à l'intérieur). */
-  private roomHit(kit: RoomKit): T.Vector3 | null {
+  private roomHit(kit: RoomKit): { point: T.Vector3; surface: 'wall' | 'ceiling' | 'floor' } | null {
     const { origin: o, direction: d } = this.raycaster.ray;
     let best = Infinity;
-    const test = (t: number) => {
-      if (t > 1e-4 && t < best) best = t;
+    let surface: 'wall' | 'ceiling' | 'floor' = 'wall';
+    const test = (t: number, kind: typeof surface) => {
+      if (t > 1e-4 && t < best) {
+        best = t;
+        surface = kind;
+      }
     };
-    if (d.x > 1e-6) test((kit.ox + kit.w / 2 - o.x) / d.x);
-    else if (d.x < -1e-6) test((kit.ox - kit.w / 2 - o.x) / d.x);
-    if (d.z > 1e-6) test((kit.oz + kit.d / 2 - o.z) / d.z);
-    else if (d.z < -1e-6) test((kit.oz - kit.d / 2 - o.z) / d.z);
-    if (d.y > 1e-6) test((kit.h - o.y) / d.y);
-    else if (d.y < -1e-6) test((FLOOR_Y - o.y) / d.y);
-    return Number.isFinite(best) ? o.clone().addScaledVector(d, best) : null;
+    if (d.x > 1e-6) test((kit.ox + kit.w / 2 - o.x) / d.x, 'wall');
+    else if (d.x < -1e-6) test((kit.ox - kit.w / 2 - o.x) / d.x, 'wall');
+    if (d.z > 1e-6) test((kit.oz + kit.d / 2 - o.z) / d.z, 'wall');
+    else if (d.z < -1e-6) test((kit.oz - kit.d / 2 - o.z) / d.z, 'wall');
+    if (d.y > 1e-6) test((kit.h - o.y) / d.y, 'ceiling');
+    else if (d.y < -1e-6) test((FLOOR_Y - o.y) / d.y, 'floor');
+    return Number.isFinite(best) ? { point: o.clone().addScaledVector(d, best), surface } : null;
   }
 
   private uidOf(o: T.Object3D): number | undefined {

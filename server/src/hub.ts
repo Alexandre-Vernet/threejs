@@ -41,7 +41,14 @@ import { WorldClock } from './clock';
 import * as economy from './economy';
 import { Festivals } from './festivals';
 import { Football, Races, Rides, besideCar } from './minigames';
-import { ADMIN_HELP, Moderation, parseCommand, type AdminCommand } from './moderation';
+import {
+  ADMIN_HELP,
+  Moderation,
+  PLAYER_HELP,
+  isPlayerCommand,
+  parseCommand,
+  type AdminCommand,
+} from './moderation';
 import { Housing, type HomeResult } from './housing';
 import { containsBannedWord, maskBannedWords } from './profanity';
 import { TokenBucket } from './ratelimit';
@@ -286,6 +293,9 @@ export class Hub {
         return this.wallet(s, economy.collect(s.profile!, msg.coin));
       case 'buy':
         return this.wallet(s, economy.buy(s.profile!, msg.shop, msg.item), msg.rid);
+      case 'discard':
+        if (!s.offerBucket.take()) return this.wallet(s, { ok: false, error: 'cooldown' }, msg.rid);
+        return this.wallet(s, economy.discard(s.profile!, msg.item, msg.qty), msg.rid);
       case 'sell':
         return this.wallet(s, economy.sell(s.profile!, msg.shop, dayIndex(this.now())), msg.rid);
       case 'gather': {
@@ -325,7 +335,7 @@ export class Hub {
         return this.homeEdit(
           s,
           'place',
-          this.housing.place(s.profile!, msg.item, msg.x, msg.z, msg.rot),
+          this.housing.place(s.profile!, msg.item, msg.x, msg.z, msg.rot, msg.y),
         );
       case 'pickup':
         return this.homeEdit(s, 'pickup', this.housing.pickup(s.profile!, msg.uid));
@@ -529,7 +539,7 @@ export class Hub {
       .slice(0, CHAT_MAX_LENGTH);
     if (!clean) return;
     if (!s.chatBucket.take()) return this.notice(s, 'Doucement ! Vous écrivez trop vite.');
-    const cmd = parseCommand(clean);
+    const cmd = parseCommand(clean, (n) => this.isKnownName(n));
     if (cmd) return this.onCommand(s, cmd);
     if (s.lastChat && s.lastChat.text === clean && now - s.lastChat.at < DUPLICATE_WINDOW_MS)
       return this.notice(s, 'Message déjà envoyé.');
@@ -585,19 +595,39 @@ export class Hub {
     return undefined;
   }
 
+  /** Un texte est-il le pseudo d'un joueur en ligne, d'un profil connu ou d'un banni ? (pseudos à espaces dans les commandes) */
+  private isKnownName(name: string): boolean {
+    const key = nicknameKey(normalizeNickname(name));
+    if (this.findPlayer(name) || this.store.findByName(key)) return true;
+    return this.moderation.banList().some((b) => nicknameKey(normalizeNickname(b.name)) === key);
+  }
+
   private onCommand(s: Session, c: AdminCommand) {
-    if (!s.admin) return this.notice(s, 'Les commandes « / » sont réservées à la modération.');
     const say = (text: string) => this.notice(s, text);
+    // un joueur ordinaire ne connaît que /help et /who : le reste ne lui est même pas signalé
+    if (!s.admin && !isPlayerCommand(c))
+      return say('Commande inconnue : tapez /help pour la liste.');
     const target = 'name' in c ? this.findPlayer(c.name) : undefined;
     const offline = () => say(`Aucun joueur « ${'name' in c ? c.name : ''} » en ligne.`);
     switch (c.cmd) {
-      case 'help':
-        return say(ADMIN_HELP.join(' · '));
+      case 'help': {
+        say('Commandes :');
+        for (const line of PLAYER_HELP) say(line);
+        if (s.admin) {
+          say('Administration :');
+          for (const line of ADMIN_HELP) say(line);
+        }
+        return;
+      }
       case 'usage':
         return say(`Utilisation : ${c.text}`);
       case 'unknown':
-        return say(`Commande inconnue : /${c.word} (tapez /aide)`);
+        return say(`Commande inconnue : /${c.word} (tapez /help)`);
       case 'who':
+        if (!s.admin)
+          return say(
+            `En ligne (${this.players.size}/${this.maxPlayers}) : ${[...this.players.values()].map((p) => p.name).join(', ')}`,
+          );
         return say(
           [...this.players.values()]
             .map((p) => {

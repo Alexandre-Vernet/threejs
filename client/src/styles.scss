@@ -891,6 +891,52 @@ body.touch .hud .rv-q-players:not([hidden]) {
   }
 }
 
+.hud .rv-pocket {
+  cursor: pointer;
+
+  &.sel {
+    outline: 2px solid #ffd23f;
+    background: rgba(255, 210, 63, 0.18);
+  }
+}
+
+.hud .rv-pocket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+
+  b {
+    flex: 1 1 100%;
+    font-size: 13px;
+  }
+
+  .rv-pocket-ask {
+    flex: 1 1 100%;
+    font-size: 13px;
+    color: #ffb3b3;
+  }
+
+  button {
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font-size: 13px;
+    cursor: pointer;
+
+    &.danger {
+      background: #c0392b;
+      font-weight: 700;
+    }
+  }
+}
+
 .hud .rv-pocket-price {
   font-size: 11px;
   color: #ffe9a8;

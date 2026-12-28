@@ -200,12 +200,22 @@ export interface PlaceMessage {
   x: number;
   z: number;
   rot: number;
+  /** élément mural : décalage de hauteur par rapport à sa position d'origine, en dm (absent = 0) */
+  y?: number;
 }
 
 /** Range un meuble posé (il revient dans les poches). */
 export interface PickupMessage {
   t: 'pickup';
   uid: number;
+}
+
+/** Jette des objets des poches (ils disparaissent définitivement). */
+export interface DiscardMessage {
+  t: 'discard';
+  item: string;
+  qty: number;
+  rid: number;
 }
 
 /** Règle l'accès à sa maison. */
@@ -329,6 +339,7 @@ export type ClientMessage =
   | LeaveHomeMessage
   | PlaceMessage
   | PickupMessage
+  | DiscardMessage
   | HomeSettingsMessage
   | CraftMessage
   | MailSendMessage
@@ -793,7 +804,21 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         !isInt(rot, 0, 3)
       )
         return null;
-      return { t: 'place', item, x, z, rot };
+      const { y } = data;
+      if (y === undefined) return { t: 'place', item, x, z, rot };
+      if (!isInt(y, -60, 60)) return null;
+      return { t: 'place', item, x, z, rot, y };
+    }
+    case 'discard': {
+      const { item, qty, rid } = data;
+      if (
+        !isString(item, 40) ||
+        item.length === 0 ||
+        !isInt(qty, 1, 9999) ||
+        !isInt(rid, 0, 2 ** 31)
+      )
+        return null;
+      return { t: 'discard', item, qty, rid };
     }
     case 'pickup': {
       const { uid } = data;

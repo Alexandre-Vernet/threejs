@@ -101,6 +101,15 @@ export function buy(p: Profile, shop: string, itemId?: string): EcoResult {
   return { ok: true, item: good.item.id };
 }
 
+/** Jette `qty` objets des poches (définitif) ; refusé s'il n'y en a pas assez. */
+export function discard(p: Profile, itemId: string, qty: number): EcoResult {
+  if (!ITEMS[itemId]) return { ok: false, error: 'unknown' };
+  const next = removeFromInventory(p.inventory, itemId, qty);
+  if (!next) return { ok: false, error: 'nothing' };
+  p.inventory = next;
+  return { ok: true };
+}
+
 /** Vend tout ce que le commerce rachète, au cours du jour `day`. */
 export function sell(p: Profile, shop: string, day: number): EcoResult {
   const accepted = SHOP_BUYS[shop];

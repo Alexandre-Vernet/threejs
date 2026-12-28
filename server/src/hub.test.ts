@@ -6,6 +6,7 @@ import {
   POND,
   PROTOCOL_VERSION,
   SPOTS,
+  countItem,
   encode,
   nicknameKey,
   type ClientMessage,
@@ -830,6 +831,23 @@ describe('maisons', () => {
     a.handle.close();
     open('Alicia', 'token-alice-0001');
     assert.deepEqual(b.conn.last('homes')?.homes, [{ plot: 3, owner: 'Alicia' }]);
+  });
+
+  it('jeter un objet des poches : accepté s’il y en a assez, refusé sinon', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'claim', plot: 3 }); // le kit d'emménagement : 2 chaises
+    a.send({ t: 'discard', item: 'chair', qty: 1, rid: 5 });
+    const ok = a.conn.last('wallet')!;
+    assert.equal(ok.ok, true);
+    assert.equal(ok.rid, 5);
+    assert.equal(countItem(ok.inventory, 'chair'), 1);
+    a.send({ t: 'discard', item: 'chair', qty: 4, rid: 6 });
+    assert.deepEqual(
+      [a.conn.last('wallet')!.ok, a.conn.last('wallet')!.error, a.conn.last('wallet')!.rid],
+      [false, 'nothing', 6],
+    );
+    assert.equal(countItem(a.conn.last('wallet')!.inventory, 'chair'), 1);
   });
 
   it('établi : fabrique un meuble à partir de trouvailles', () => {

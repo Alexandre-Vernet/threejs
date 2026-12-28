@@ -73,6 +73,8 @@ export class Multiplayer {
   private orig?: { add: Ctx['game']['addCoin']; give: Ctx['game']['giveCoins']; spend: Ctx['game']['spendCoins']; buy: Ctx['game']['buyGoods'] };
   private pending = new Map<number, { done: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
   private rid = 0;
+  /** objets jetés en attente de la réponse du serveur */
+  private discards = new Map<number, { item: string; qty: number }>();
   private spawned = false;
   private activities?: Activities;
   /** demandes de don au musée en cours (rid) : leur réponse s'annonce autrement qu'une vente */
@@ -147,6 +149,11 @@ export class Multiplayer {
       if (!text.startsWith('/')) this.ctx.game.emit('chat');
     };
     this.ui.onPockets = () => this.ctx.game.emit('pockets');
+    this.ui.onDiscard = (item, qty) => {
+      const rid = ++this.rid;
+      this.discards.set(rid, { item, qty });
+      this.net.send({ t: 'discard', item, qty, rid });
+    };
     this.ui.onReport = (id, name) => {
       this.net.send({ t: 'report', id, reason: 'signalé depuis la liste des joueurs' });
       this.ctx.hud.toast(`🚩 ${name} signalé`, 2500);
@@ -560,6 +567,14 @@ export class Multiplayer {
       } else if (m.error === 'duplicate') {
         hud.toast(`🏛️ Quelqu'un a déjà offert ${def?.name ?? gift} au musée : vous le gardez.`, 3200);
       } else hud.toast('🏛️ Le musée ne peut pas recevoir cet objet.', 2600);
+      return;
+    }
+    const dropped = m.rid !== undefined ? this.discards.get(m.rid) : undefined;
+    if (dropped && m.rid !== undefined) {
+      this.discards.delete(m.rid);
+      const def = itemDef(dropped.item);
+      if (m.ok) hud.toast(`🗑️ Jeté : ${def?.name ?? dropped.item}${dropped.qty > 1 ? ` ×${dropped.qty}` : ''}`, 2200);
+      else hud.toast('🗑️ Impossible de jeter cet objet.', 2200);
       return;
     }
     if (m.rid !== undefined) {
