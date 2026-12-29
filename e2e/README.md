@@ -35,6 +35,7 @@ bilan par suite ; le code de sortie est 1 si une vérification échoue.
 | `13-mobile-hud` | interface tactile épurée (paysage, portrait, petit écran) : aucun panneau (horloge, objectifs, minimap, accès rapides, chat, bande de décoration) ne recouvre le joystick, les boutons, le ☰ ni la barre des actions ; « trouvées », nombre de joueurs et badges masqués ; une ligne par objectif ; menu ☰ sans météo / temps / klaxon / radio en ligne (avec en solo) ; menu qui défile au doigt (barre visible, dernier bouton atteignable, glisser ne choisit rien, toucher choisit) ; journal qui reçoit les touchers et se ferme par sa croix |
 | `14-sync` | même profil sur PC, téléphone puis navigateur vierge : premiers pas cochés, guide fermé, quêtes en cours (reprises, terminée qui ne revient pas), lieux visités avec leur badge |
 | `15-mayor` | feu d'artifice du maire à prix fixe : trop peu de pièces (rien n'est pris, il dit combien il en manque), annonce du prix sans rien prendre, confirmation en lui reparlant (exactement 5 pièces, solde du serveur identique), pas de seconde facture pendant le spectacle |
+| `16-roads` | la route est libre (aucun collider sur les avenues ni l'anneau du rond-point), lance à incendie de la caserne sur le trottoir et toujours utilisable, hôtel : on traverse la porte tambour sans collision (garde-corps du toit seulement retenu depuis le toit) |
 
 ## Écrire une suite
 

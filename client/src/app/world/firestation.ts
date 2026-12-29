@@ -71,8 +71,9 @@ export function buildFireStation(ctx: Ctx) {
   ctx.scene.add(g);
   sh.commit(ctx);
 
-  // lance à incendie à côté de la borne devant la caserne
-  const hose = g.localToWorld(new T.Vector3(W / 4, 0, D / 2 + 6));
+  // lance à incendie : contre la façade, à droite des baies (la route reste libre : aucune collision sur la chaussée,
+  // et la sortie des camions aussi)
+  const hose = g.localToWorld(new T.Vector3(W / 2 - 1, 0, D / 2 + 0.8));
   const hyd = cyl(0.2, 0.22, 0.8, mat(0xc62828), hose.x, 0.4, hose.z, 8);
   ctx.scene.add(hyd);
   ctx.colliders.addCircle(hose.x, hose.z, 0.35, 1);

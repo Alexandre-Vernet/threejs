@@ -80,6 +80,11 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   la barre des actions ; en haut à gauche, une ligne par objectif (`body.touch` dans `styles.scss`, bloc « Interface
   tactile épurée »). La suite `13-mobile-hud` vérifie les chevauchements : la relancer après tout ajout d'un panneau.
   Les boutiques sont ouvertes 24 h / 24 : ne pas écrire d'horaires dans les textes.
+- **La route est toujours libre** : aucune collision sur la chaussée (avenues : |x| ou |z| < `L.roadHalf`, anneau du
+  rond-point entre `ringInner` et `ringOuter`) — pas de plot, borne, mobilier ni décor, même par erreur. Poser les
+  objets sur les trottoirs ou en retrait. Un obstacle **en l'air** (garde-corps de toit, balcon) reçoit une base
+  (`bottom` dans `addBox` / `localBox`) pour ne pas retomber jusqu'au sol. La suite `16-roads` le vérifie : la relancer
+  après tout ajout de décor près d'une avenue.
 - Clés `localStorage` du client (simple cache : le serveur fait foi pour la progression) : `rivecourt.profile`,
   `rivecourt.muted`, `rivecourt.sound`, `rivecourt.guide.v1`, `village-quests-v1`, `village.circuit.v1`.
 

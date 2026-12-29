@@ -143,17 +143,17 @@ export function buildHotel(ctx: Ctx) {
   g.rotation.y = Math.PI;
   ctx.scene.add(g);
   sh.commit(ctx);
-  // la façade pleine des étages ne bloque que jusqu'à la hauteur du toit : on laisse passer le joueur sur la terrasse
   // pas de boîte pleine sur l'empreinte (elle bloquerait le hall) : seuls les murs du hall ont une collision
-  // garde-corps de la terrasse
+  // garde-corps et mobilier de la terrasse : obstacles en l'air (base à la hauteur du toit), sinon ils fermaient la porte
+  // tambour au rez-de-chaussée (tout ce qui est au-dessus du toit descendait jusqu'au sol)
   const rails: [number, number, number, number][] = [[-W / 2, W / 2, D / 2 - 0.3, D / 2], [-W / 2, W / 2, -D / 2, -D / 2 + 0.3], [-W / 2, -W / 2 + 0.3, -D / 2, D / 2], [W / 2 - 0.3, W / 2, -D / 2, D / 2]];
   rails.forEach(([a, b, c, d]) => {
-    const bx = localBox(ctx, g, a, b, c, d, H + 3);
+    const bx = localBox(ctx, g, a, b, c, d, H + 3, H);
     bx.enabled = true;
   });
-  localBox(ctx, g, 11.5, 16.5, -7.6, -3.4, H + 4); // cabine
-  localBox(ctx, g, 8.5, 15.5, 4.0, 5.0, H + 1.6); // bar
-  for (let i = 0; i < 6; i++) localBox(ctx, g, -12.5 + i * 2.6, -11.5 + i * 2.6, 6.9, 9.1, H + 0.9);
+  localBox(ctx, g, 11.5, 16.5, -7.6, -3.4, H + 4, H); // cabine
+  localBox(ctx, g, 8.5, 15.5, 4.0, 5.0, H + 1.6, H); // bar
+  for (let i = 0; i < 6; i++) localBox(ctx, g, -12.5 + i * 2.6, -11.5 + i * 2.6, 6.9, 9.1, H + 0.9, H);
 
   // hauteur du sol sur la terrasse (uniquement quand le joueur est déjà en haut)
   const inv = new T.Matrix4();

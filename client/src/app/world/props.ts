@@ -112,10 +112,11 @@ export const sparkle = (ctx: Ctx, p: T.Vector3) => ctx.effects.sparkleBurst(p, 0
  * Collision AABB d'un rectangle défini dans le repère local d'un groupe (rotation multiple de 90°).
  * À appeler après avoir placé / orienté le groupe.
  */
-export function localBox(ctx: Ctx, g: T.Object3D, minX: number, maxX: number, minZ: number, maxZ: number, top: number) {
+/** Boîte de collision dans le repère d'un groupe ; `bottom` : base d'un obstacle en l'air (on passe dessous). */
+export function localBox(ctx: Ctx, g: T.Object3D, minX: number, maxX: number, minZ: number, maxZ: number, top: number, bottom?: number) {
   g.updateMatrixWorld(true);
   const a = g.localToWorld(new T.Vector3(minX, 0, minZ)), b = g.localToWorld(new T.Vector3(maxX, 0, maxZ));
-  return ctx.colliders.addBox(Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z), top);
+  return ctx.colliders.addBox(Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z), top, bottom);
 }
 
 /**

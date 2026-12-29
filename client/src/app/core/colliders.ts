@@ -4,6 +4,8 @@ export interface BoxCollider {
   minX: number; maxX: number; minZ: number; maxZ: number;
   /** Hauteur du sommet : on peut passer par-dessus si les pieds sont plus hauts. */
   top: number;
+  /** Hauteur de la base pour un obstacle en l'air (garde-corps d'un toit-terrasse) : on passe dessous si la tête est plus basse. */
+  bottom?: number;
   enabled?: boolean;
   /** collider qui se déplace (voiture du joueur) : toujours testé, hors de la grille */
   dynamic?: boolean;
@@ -21,6 +23,8 @@ export interface Point2 { x: number; z: number }
  * Remplace l'ancien code de collision commenté et inopérant de `animate()` (la position « précédente » n'était jamais restaurée).
  */
 const CELL = 8;
+/** taille du corps qui se déplace : sous un obstacle dont la base est plus haute, on passe librement */
+const BODY_HEIGHT = 1.8;
 const key = (ix: number, iz: number) => (ix + 2048) * 4096 + (iz + 2048);
 
 export class Colliders {
@@ -35,8 +39,9 @@ export class Colliders {
   private stamp = 0;
   private seen = new WeakMap<object, number>();
 
-  addBox(minX: number, maxX: number, minZ: number, maxZ: number, top = 50): BoxCollider {
+  addBox(minX: number, maxX: number, minZ: number, maxZ: number, top = 50, bottom?: number): BoxCollider {
     const b: BoxCollider = { minX, maxX, minZ, maxZ, top };
+    if (bottom !== undefined) b.bottom = bottom;
     this.boxes.push(b);
     this.insert(b, minX, maxX, minZ, maxZ);
     return b;
@@ -109,6 +114,7 @@ export class Colliders {
       for (const it of items) {
         if (it.enabled === false || feetY >= it.top) continue;
         if ('minX' in it) {
+          if (it.bottom !== undefined && feetY + BODY_HEIGHT <= it.bottom) continue;
           const b = it;
           const cx = Math.max(b.minX, Math.min(p.x, b.maxX));
           const cz = Math.max(b.minZ, Math.min(p.z, b.maxZ));
