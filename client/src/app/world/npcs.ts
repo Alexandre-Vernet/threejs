@@ -186,6 +186,9 @@ class Npc implements DynamicObstacle, NpcRef {
   }
 }
 
+/** Prix d'un feu d'artifice offert par le maire (pièces) : fixe, quel que soit le contenu du portefeuille. */
+export const FIREWORKS_PRICE = 5;
+
 /** Gestion des habitants : promeneurs sur les trottoirs, flâneurs dans les parcs, commerçants, dialogues. */
 export class Npcs {
   /** distance d'affichage / d'animation complète (réduites sur mobile) */
@@ -369,28 +372,47 @@ export class Npcs {
     ctx.sfx.voice(npc.role === 'Habitant' ? 0.8 + Math.random() * 0.6 : 1);
   }
 
+  /** pièces offertes au maire depuis le début de la visite (à 20, le joueur devient citoyen d'honneur) */
   private donated = 0;
-  /** Le maire accepte toutes vos pièces (10 minimum la première fois) : plus on donne, plus le feu d'artifice est grand. */
+  /** nombre de feux d'artifice financés : chaque spectacle est un peu plus grand que le précédent */
+  private shows = 0;
+  /** le maire a annoncé le prix : une seconde conversation avant cet instant (ms) confirme l'achat */
+  private offerUntil = 0;
+  /** un spectacle est en cours jusqu'à cet instant (ms) : on ne facture pas deux fois le même */
+  private showUntil = 0;
+
+  /**
+   * Feu d'artifice à prix fixe : jamais plus de `FIREWORKS_PRICE` pièces, quel que soit le portefeuille. Le maire
+   * annonce d'abord le prix, puis le joueur confirme en lui reparlant (pas d'achat par mégarde).
+   */
   private mayorDialog(): string {
     const g = this.ctx.game;
+    const now = performance.now();
     const wallet = g.coins;
-    const minimum = this.donated === 0 ? 10 : 1;
-    if (wallet < minimum) {
-      return this.donated === 0
-        ? `Bienvenue dans notre village ! Rapportez-moi 10 pièces dorées pour financer un feu d'artifice. Vous en avez ${wallet}.`
-        : "Quel spectacle ! Merci encore, vous êtes un citoyen d'honneur de notre village.";
+    if (now < this.showUntil) return 'Profitez du spectacle ! Je ne vous demande rien de plus : le reste de votre bourse vous appartient.';
+    if (wallet < FIREWORKS_PRICE) {
+      return this.shows === 0
+        ? `Bienvenue dans notre village ! Un feu d'artifice coûte ${FIREWORKS_PRICE} pièces dorées, ni plus ni moins. Il vous en manque ${FIREWORKS_PRICE - wallet}.`
+        : `Merci encore pour le spectacle ! Le prochain coûtera ${FIREWORKS_PRICE} pièces, toujours le même prix. Il vous en manque ${FIREWORKS_PRICE - wallet}.`;
     }
+    if (now > this.offerUntil) {
+      this.offerUntil = now + 20_000;
+      return `Un feu d'artifice pour tout le village, c'est ${FIREWORKS_PRICE} pièces, jamais davantage : vous en avez ${wallet}, le reste est à vous ! Reparlez-moi pour confirmer.`;
+    }
+    this.offerUntil = 0;
+    if (!g.spendCoins(FIREWORKS_PRICE)) return "Je n'ai pas pu encaisser votre don : réessayez dans un instant.";
     const before = this.donated;
-    g.spendCoins(wallet);
-    this.donated += wallet;
-    g.startFireworks(Math.min(90, 12 + this.donated * 3));
+    this.donated += FIREWORKS_PRICE;
+    this.shows++;
+    this.showUntil = now + 30_000;
+    g.startFireworks(Math.min(60, 16 + this.shows * 6));
     if (before < 20 && this.donated >= 20) {
       this.ctx.hud.toast("🏅 Citoyen d'honneur du village !", 5000);
       this.ctx.sfx.melody([523, 659, 784, 1047, 784, 1047, 1319], 0.16);
       this.ctx.effects.sparkleBurst(new T.Vector3(96, 6, -52), 0xffd23f, 80);
-      return `Vingt pièces et plus ! ${this.donated} au total ! Je vous nomme citoyen d'honneur : grand bouquet final pour tout le village !`;
+      return `Déjà ${this.donated} pièces offertes au village ! Je vous nomme citoyen d'honneur : grand bouquet final pour tout le monde !`;
     }
-    return `${wallet} pièce${wallet > 1 ? 's' : ''} ! Merci ! (${this.donated} au total) Regardez le ciel : feu d'artifice pour tout le village !`;
+    return `Merci ! ${FIREWORKS_PRICE} pièces, pas une de plus. Regardez le ciel : feu d'artifice pour tout le village !`;
   }
 
   private onHit(n: Npc) {

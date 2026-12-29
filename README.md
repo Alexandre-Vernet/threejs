@@ -196,7 +196,7 @@ URL utiles : `?offline` (pas de connexion au serveur), `?debug` (compteur d'imag
 * **Télescope** de l'observatoire : on se place derrière l'oculaire (viseur circulaire, champ resserré, aide à la visée vers la planète la nuit) ; `E` ou une touche de déplacement pour quitter.
 * **Lieux visités** : chaque lieu découvert ajoute un badge sous l'horloge ; les points d'intérêt sont sur la minimap.
 * **Votre voiture** (hors ligne : garée sur l'îlot sud-ouest du rond-point ; en ligne : sur le parking public, voir « Vie sociale ») : `E` pour conduire.
-* **Pièces dorées** à trouver (37) ; avec 10 pièces, le maire offre un feu d'artifice.
+* **Pièces dorées** à trouver (37) ; le maire organise un feu d'artifice pour **5 pièces, jamais plus** (il annonce le prix, on lui reparle pour confirmer ; le reste de la bourse n'est pas touché), un peu plus grand à chaque fois, et on devient citoyen d'honneur à 20 pièces offertes.
 * Ciel dynamique (soleil, lune, étoiles, nuages), lampadaires, fenêtres des commerces et phares allumés la nuit, pluie, neige, lucioles.
 * **Sons** : ambiance (oiseaux le jour, hulotte la nuit, pluie), bruitages (pas, portes, klaxon, pièces), radio de la voiture et musique d'ambiance ; `M` (☰ « Réglages du son » sur téléphone) ouvre un menu avec quatre curseurs (général, effets sonores, pluie et vent, musique et radio), un interrupteur pour la musique d'ambiance et un bouton « Valeurs par défaut ». La pluie est à mi-course par défaut (elle était trop forte) ; les réglages sont mémorisés dans le navigateur.
 
