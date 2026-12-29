@@ -108,6 +108,53 @@ describe('décoration', () => {
     assert.deepEqual(housing.get(0)?.furniture, [{ uid: 1, id: 'table', x: 3, z: 3, rot: 0 }]);
   });
 
+  it('déplace un meuble posé : même règles, poches et quota intacts', () => {
+    alice.inventory = [
+      { id: 'table', qty: 1 },
+      { id: 'chair', qty: 1 },
+      { id: 'painting_sea', qty: 1 },
+    ];
+    housing.place(alice, 'table', 3, 3, 0);
+    housing.place(alice, 'chair', 6, 3, 0);
+    housing.place(alice, 'painting_sea', 5, 0, 0);
+    const before = structuredClone(alice.inventory);
+    const count = housing.get(0)!.furniture.length;
+    // il peut se poser là où il se trouve déjà, ou à côté, et tourner
+    assert.equal(housing.moveFurniture(alice, 1, 4, 3, 0).ok, true);
+    assert.equal(housing.moveFurniture(alice, 1, 4, 5, 1).ok, true);
+    assert.deepEqual(
+      housing.get(0)?.furniture.find((f) => f.uid === 1),
+      {
+        uid: 1,
+        id: 'table',
+        x: 4,
+        z: 5,
+        rot: 1,
+      },
+    );
+    // refus : sur un autre meuble, hors de la pièce, un mur pour un tableau, un meuble inconnu
+    assert.deepEqual(housing.moveFurniture(alice, 1, 6, 3, 0), { ok: false, error: 'overlap' });
+    assert.deepEqual(housing.moveFurniture(alice, 1, 99, 3, 0), { ok: false, error: 'bounds' });
+    assert.deepEqual(housing.moveFurniture(alice, 3, 5, 4, 0), { ok: false, error: 'wall' });
+    assert.deepEqual(housing.moveFurniture(alice, 42, 1, 1, 0), { ok: false, error: 'unknown' });
+    // un tableau glisse le long du mur et change de hauteur
+    assert.equal(housing.moveFurniture(alice, 3, 8, 0, 0, 2).ok, true);
+    assert.equal(housing.get(0)?.furniture.find((f) => f.uid === 3)?.y, 2);
+    assert.equal(housing.moveFurniture(alice, 3, 8, 0, 0).ok, true);
+    assert.equal(housing.get(0)?.furniture.find((f) => f.uid === 3)?.y, undefined);
+    assert.deepEqual(alice.inventory, before, 'les poches ne changent pas');
+    assert.equal(housing.get(0)?.furniture.length, count);
+  });
+
+  it('ne déplace que les meubles de sa propre maison', () => {
+    alice.inventory = [{ id: 'table', qty: 1 }];
+    housing.place(alice, 'table', 3, 3, 0);
+    assert.deepEqual(housing.moveFurniture(bob, 1, 5, 5, 0), { ok: false, error: 'no-home' });
+    housing.claim(bob, 1);
+    assert.deepEqual(housing.moveFurniture(bob, 1, 5, 5, 0), { ok: false, error: 'unknown' });
+    assert.deepEqual(housing.get(0)?.furniture[0], { uid: 1, id: 'table', x: 3, z: 3, rot: 0 });
+  });
+
   it('refuse ce que l’on n’a pas, les chevauchements et les sorties de pièce', () => {
     assert.deepEqual(housing.place(alice, 'sofa', 3, 3, 0), { ok: false, error: 'missing' });
     housing.place(alice, 'table', 3, 3, 0);

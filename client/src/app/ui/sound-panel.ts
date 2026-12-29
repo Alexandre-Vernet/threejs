@@ -1,4 +1,5 @@
 import { Sfx, Volumes } from '../core/audio';
+import { Pointer } from '../core/pointer';
 
 /** Les curseurs du menu : clé du réglage, icône, titre et précision. */
 const SLIDERS: { key: keyof Volumes; icon: string; title: string; hint: string }[] = [
@@ -18,7 +19,6 @@ export class SoundPanel {
   private sliders = new Map<keyof Volumes, { input: HTMLInputElement; out: HTMLElement }>();
   private muted = document.createElement('input');
   private music = document.createElement('input');
-  private relock = false;
 
   constructor(private sfx: Sfx, private gameCanvas: HTMLCanvasElement) {
     this.el.className = 'sound-panel';
@@ -128,8 +128,7 @@ export class SoundPanel {
   open() {
     if (this.isOpen) return;
     // la souris sert à régler les curseurs : on la libère, et on la reprend à la fermeture
-    this.relock = document.pointerLockElement === this.gameCanvas;
-    document.exitPointerLock?.();
+    Pointer.hold('sound');
     this.refresh();
     this.el.hidden = false;
     this.sliders.get('master')?.input.focus({ preventScroll: true });
@@ -139,13 +138,7 @@ export class SoundPanel {
     if (!this.isOpen) return;
     this.el.hidden = true;
     (document.activeElement as HTMLElement | null)?.blur?.();
-    if (this.relock) {
-      try {
-        void this.gameCanvas.requestPointerLock?.();
-      } catch {
-        /* le navigateur exige un clic : « Cliquez pour jouer » s'affiche */
-      }
-    }
+    Pointer.release('sound');
   }
 
   /** Recopie les réglages du son dans les curseurs et les cases. */

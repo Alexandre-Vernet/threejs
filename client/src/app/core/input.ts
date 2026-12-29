@@ -46,6 +46,7 @@ export class Input {
   private held = new Set<Action>();
   private pressedThisFrame = new Set<Action>();
   private mouseDownThisFrame = false;
+  private rightDownThisFrame = false;
   mouseDX = 0;
   mouseDY = 0;
   locked = false;
@@ -91,10 +92,12 @@ export class Input {
       this.mouseDX += ev.movementX;
       this.mouseDY += ev.movementY;
     });
-    this.on(canvas, 'mousedown', () => {
+    this.on(canvas, 'mousedown', (e) => {
       if (this.touchMode && performance.now() - this.lastTouch < 1000) return;
-      if (this.locked) this.mouseDownThisFrame = true;
-      else canvas.requestPointerLock();
+      if (!this.locked) return void canvas.requestPointerLock();
+      // le clic droit sert à saisir un meuble en décoration ; il ne compte pas comme un clic d'action
+      if ((e as MouseEvent).button === 2) this.rightDownThisFrame = true;
+      else this.mouseDownThisFrame = true;
     });
   }
 
@@ -160,9 +163,15 @@ export class Input {
     return this.mouseDownThisFrame;
   }
 
+  /** Clic droit (verrouillé) depuis la dernière frame. */
+  rightClicked() {
+    return this.rightDownThisFrame;
+  }
+
   endFrame() {
     this.pressedThisFrame.clear();
     this.mouseDownThisFrame = false;
+    this.rightDownThisFrame = false;
     this.mouseDX = 0;
     this.mouseDY = 0;
   }

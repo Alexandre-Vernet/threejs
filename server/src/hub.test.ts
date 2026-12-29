@@ -1000,6 +1000,30 @@ describe('maisons', () => {
     assert.equal(b.conn.last('wallet')?.money, 500 - 4 * 8);
   });
 
+  it('déplacer un meuble : la maison est renvoyée, les poches ne changent pas', () => {
+    const { open, seed } = village();
+    seed('Alice', 'token-alice-0001', { inventory: [{ id: 'table', qty: 1 }] });
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'claim', plot: 3 });
+    a.send({ t: 'place', item: 'table', x: 3, z: 3, rot: 0 });
+    const uid = a.conn.last('home')!.view.furniture[0]!.uid;
+    const wallets = a.conn.of('wallet').length;
+    a.send({ t: 'moveFurniture', uid, x: 6, z: 4, rot: 1 });
+    assert.deepEqual(
+      a.conn.last('home')?.view.furniture.map((f) => [f.x, f.z, f.rot]),
+      [[6, 4, 1]],
+    );
+    assert.equal(a.conn.last('homeResult')?.ok, true);
+    assert.equal(a.conn.of('wallet').length, wallets, 'aucune opération sur les poches');
+    // refus : hors de la pièce
+    a.send({ t: 'moveFurniture', uid, x: 20, z: 4, rot: 0 });
+    assert.equal(a.conn.last('homeResult')?.error, 'bounds');
+    assert.deepEqual(
+      a.conn.last('home')?.view.furniture.map((f) => [f.x, f.z]),
+      [[6, 4]],
+    );
+  });
+
   it('plus d’établi : le message craft est refusé', () => {
     const { open } = village();
     const a = open('Alice', 'token-alice-0001');

@@ -1,3 +1,4 @@
+import { Pointer } from '../core/pointer';
 import { MAIL_MAX_LENGTH, MAX_ALLOWED, itemDef, type FurnitureGroup, type HomePerm, type MailInfo } from '@rivecourt/shared';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -26,6 +27,10 @@ export interface DecorState {
   items: DecorItem[];
   selected: string | null;
   pickup: boolean;
+  /** mode « déplacer » : on vise un meuble pour le saisir */
+  move: boolean;
+  /** nom du meuble tenu en main (déplacement en cours) */
+  holding: string | null;
   count: number;
   max: number;
   status: string;
@@ -72,11 +77,12 @@ export class HomeUi {
     this.open = false;
     this.modal.hidden = true;
     this.modal.replaceChildren();
+    Pointer.release('home-modal');
     this.onClose();
   }
 
   private show(title: string) {
-    document.exitPointerLock?.();
+    Pointer.hold('home-modal');
     this.open = true;
     this.modal.hidden = false;
     this.modal.replaceChildren();
@@ -183,7 +189,7 @@ export class HomeUi {
     (this.decor.querySelector('.rv-decor-items > button.on:not(.rv-decor-done)') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
   }
 
-  setDecor(state: DecorState | null, handlers?: { select: (id: string) => void; pickup: () => void; done: () => void; group: (g: FurnitureGroup | 'all') => void }) {
+  setDecor(state: DecorState | null, handlers?: { select: (id: string) => void; pickup: () => void; move: () => void; done: () => void; group: (g: FurnitureGroup | 'all') => void }) {
     document.body.classList.toggle('decorating', !!state && !!handlers);
     if (!state || !handlers) {
       this.decor.hidden = true;
@@ -193,9 +199,13 @@ export class HomeUi {
     this.decor.hidden = false;
     this.decor.replaceChildren();
     this.decor.append(h('div', 'rv-decor-title', `🛋️ Décoration (${state.count}/${state.max})`));
-    this.decor.append(h('div', 'rv-decor-hint', document.body.classList.contains('touch')
-      ? state.pickup ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le ranger.' : 'Visez le sol puis 🛋️ Poser · ☰ : tourner'
-      : state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner · ←/→ : objet · ↑/↓ : rayon'));
+    const touch = document.body.classList.contains('touch');
+    this.decor.append(h('div', 'rv-decor-hint', state.holding
+      ? touch ? `✋ ${state.holding} en main : visez sa nouvelle place puis 🛋️ Poser · ☰ : tourner · « Déplacer » : annuler` : `✋ ${state.holding} en main : cliquez pour le reposer · R : tourner · clic droit : annuler`
+      : state.move ? touch ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le saisir.' : 'Visez un meuble et cliquez pour le saisir (ou clic droit sur n’importe quel meuble).'
+      : touch
+        ? state.pickup ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le ranger.' : 'Visez le sol puis 🛋️ Poser · ☰ : tourner'
+        : state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner · ←/→ ou molette : objet · ↑/↓ : rayon · clic droit : déplacer un meuble'));
     if (state.tip && !state.pickup) this.decor.append(h('div', 'rv-decor-tip', state.tip));
     if (!state.items.length) this.decor.append(h('div', 'rv-decor-hint', 'Aucun meuble en poche : achetez-en chez l’antiquaire, la quincaillerie, le fleuriste, la librairie, le magasin de jouets ou l’animalerie.'));
     // rayons : on ne montre qu'une famille à la fois quand les poches se remplissent
@@ -221,13 +231,16 @@ export class HomeUi {
       b.onclick = () => handlers.select(it.id);
       list.append(b);
     }
+    const move = h('button', state.move || state.holding ? 'on rv-decor-pick' : 'rv-decor-pick', '✋ Déplacer un meuble');
+    move.type = 'button';
+    move.onclick = handlers.move;
     const pick = h('button', state.pickup ? 'on rv-decor-pick' : 'rv-decor-pick', '🧺 Ranger un meuble');
     pick.type = 'button';
     pick.onclick = handlers.pickup;
     const done = h('button', 'rv-decor-done', 'Terminer (F)');
     done.type = 'button';
     done.onclick = handlers.done;
-    list.append(pick, done);
+    list.append(move, pick, done);
     if (state.status) this.decor.append(h('div', 'rv-decor-status', state.status));
   }
 }

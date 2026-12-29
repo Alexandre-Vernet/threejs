@@ -11,6 +11,7 @@ import {
   type TradeView,
 } from '@rivecourt/shared';
 import { isTyping } from '../core/input';
+import { Pointer } from '../core/pointer';
 import { nameColor } from '../world/remote-players';
 
 type El<K extends keyof HTMLElementTagNameMap> = HTMLElementTagNameMap[K];
@@ -151,9 +152,9 @@ export class SocialUi {
     this.friendsOpen = open;
     this.friends.hidden = !open;
     if (open) {
-      document.exitPointerLock?.();
+      Pointer.hold('friends');
       this.renderFriends();
-    }
+    } else Pointer.release('friends');
   }
 
   private renderFriends() {
@@ -234,9 +235,10 @@ export class SocialUi {
       this.trade.hidden = true;
       clearTimeout(this.offerTimer);
       this.offerTimer = undefined;
+      Pointer.release('trade');
       return;
     }
-    if (!wasOpen) document.exitPointerLock?.();
+    if (!wasOpen) Pointer.hold('trade');
     // la copie du serveur remplace mon brouillon, sauf pendant que je modifie mon offre
     if (this.offerTimer === undefined) {
       this.draft = { items: new Map(view.mine.items.map((i) => [i.id, i.qty])), coins: view.mine.coins };
@@ -368,13 +370,14 @@ export class SocialUi {
   openProject() {
     this.projectOpen = true;
     this.project.hidden = false;
-    document.exitPointerLock?.();
+    Pointer.hold('project');
     this.renderProject();
   }
 
   closeProject() {
     this.projectOpen = false;
     this.project.hidden = true;
+    Pointer.release('project');
   }
 
   private renderProject() {

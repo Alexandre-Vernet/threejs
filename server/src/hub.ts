@@ -350,6 +350,13 @@ export class Hub {
         );
       case 'pickup':
         return this.homeEdit(s, 'pickup', this.housing.pickup(s.profile!, msg.uid));
+      case 'moveFurniture':
+        return this.homeEdit(
+          s,
+          'moveFurniture',
+          this.housing.moveFurniture(s.profile!, msg.uid, msg.x, msg.z, msg.rot, msg.y),
+          false,
+        );
       case 'settings':
         return this.homeEdit(
           s,

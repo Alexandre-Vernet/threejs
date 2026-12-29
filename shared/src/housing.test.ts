@@ -269,6 +269,19 @@ describe('messages des maisons', () => {
     });
     assert.equal(parseClientMessage('{"t":"adopt","kind":"","rid":1}'), null);
     assert.equal(parseClientMessage('{"t":"craft","recipe":"vase","rid":1}'), null);
+    assert.deepEqual(parseClientMessage('{"t":"moveFurniture","uid":3,"x":4,"z":2,"rot":1}'), {
+      t: 'moveFurniture',
+      uid: 3,
+      x: 4,
+      z: 2,
+      rot: 1,
+    });
+    assert.deepEqual(
+      parseClientMessage('{"t":"moveFurniture","uid":3,"x":4,"z":2,"rot":1,"y":-5}'),
+      { t: 'moveFurniture', uid: 3, x: 4, z: 2, rot: 1, y: -5 },
+    );
+    assert.equal(parseClientMessage('{"t":"moveFurniture","uid":3,"x":4,"z":2,"rot":9}'), null);
+    assert.equal(parseClientMessage('{"t":"moveFurniture","x":4,"z":2,"rot":1}'), null);
   });
 });
 

@@ -80,6 +80,10 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   la barre des actions ; en haut à gauche, une ligne par objectif (`body.touch` dans `styles.scss`, bloc « Interface
   tactile épurée »). La suite `13-mobile-hud` vérifie les chevauchements : la relancer après tout ajout d'un panneau.
   Les boutiques sont ouvertes 24 h / 24 : ne pas écrire d'horaires dans les textes.
+- **Souris du jeu** : tout panneau qui a besoin du curseur appelle `Pointer.hold(id)` à l'ouverture et
+  `Pointer.release(id)` à la fermeture (`core/pointer.ts`) — **jamais** `document.exitPointerLock()` directement : la souris
+  est ainsi reprise automatiquement à la fermeture du dernier panneau (pas de « Cliquez pour jouer » après Tab). La suite
+  `18-focus` le vérifie ; y ajouter tout nouveau panneau.
 - **Animaux et boutiques** : espèces et prix dans `shared/src/pets.ts` (`PETS`), liste (espèce + prénom) dans `Profile.pets`,
   adoption par le message `adopt` (maison obligatoire, 4 au plus), `HomeView.pets` pour les visiteurs ; le client les
   anime dans `world/pets.ts` (jamais de collision avec un meuble, jamais hors de la pièce). Le menu d'une boutique

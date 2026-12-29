@@ -12,6 +12,7 @@ import {
   type ItemStack,
 } from '@rivecourt/shared';
 import { isTyping } from '../core/input';
+import { Pointer } from '../core/pointer';
 import { nameColor } from '../world/remote-players';
 
 export interface PlayerRow {
@@ -173,7 +174,7 @@ export class OnlineUi {
     this.input.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        this.closeChat(false);
+        this.closeChat(true);
       }
     });
     window.addEventListener('keydown', (e) => {
@@ -215,7 +216,7 @@ export class OnlineUi {
   // ---------- écran de connexion ----------
 
   showJoin(initial: { name: string; avatar: number }, handlers: { onJoin: (name: string, avatar: number, recovery: string) => void; onOffline: () => void }) {
-    document.exitPointerLock?.();
+    Pointer.hold('join');
     const root = h('div', 'rv-join');
     const card = h('div', 'rv-join-card');
     const title = h('div', 'rv-join-title', 'Rivecourt');
@@ -294,6 +295,7 @@ export class OnlineUi {
   hideJoin() {
     this.join?.remove();
     this.join = undefined;
+    Pointer.release('join', false);
   }
 
   get joinVisible() {
@@ -349,7 +351,7 @@ export class OnlineUi {
 
   openChat() {
     if (!this.chatEnabled) return;
-    document.exitPointerLock?.();
+    Pointer.hold('chat');
     this.chat.classList.add('typing');
     this.input.value = '';
     // focus immédiat (le style est recalculé à l'appel) : les premières lettres tapées juste après Entrée ne sont pas perdues
@@ -362,7 +364,7 @@ export class OnlineUi {
     this.chat.classList.remove('typing');
     this.input.value = '';
     this.input.blur();
-    if (relock) this.canvas.requestPointerLock?.();
+    Pointer.release('chat', relock);
     this.fadeLines();
   }
 
@@ -387,9 +389,9 @@ export class OnlineUi {
     this.pockets.hidden = !open;
     if (open) this.onPockets();
     if (open) {
-      document.exitPointerLock?.();
+      Pointer.hold('pockets');
       this.renderPockets();
-    }
+    } else Pointer.release('pockets');
   }
 
   setCollection(ids: string[]) {
@@ -547,7 +549,7 @@ export class OnlineUi {
     this.menu.hidden = false;
     // sur téléphone, le joystick et les boutons s'effacent : ils recouvraient la fiche et captaient les touchers
     document.body.classList.add('menu-open');
-    document.exitPointerLock?.();
+    Pointer.hold('menu');
     this.renderMenu();
   }
 
@@ -563,6 +565,7 @@ export class OnlineUi {
     this.shopScroll = 0;
     document.body.classList.remove('menu-open');
     this.menu.hidden = true;
+    Pointer.release('menu');
   }
 
   /** défilement de la liste d'articles, gardé quand le menu est redessiné (choix d'un article, achat) */
@@ -644,9 +647,9 @@ export class OnlineUi {
     this.panelOpen = open;
     this.panel.hidden = !open;
     if (open) {
-      document.exitPointerLock?.();
+      Pointer.hold('players');
       this.renderPanel();
-    }
+    } else Pointer.release('players');
   }
 
   private renderPanel() {

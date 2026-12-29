@@ -370,13 +370,15 @@ export function buildResidential(ctx: Ctx) {
   // fontaine au milieu de la cour d'honneur
   {
     const s = mat(0xd9cdb3);
-    scene.add(cyl(3.2, 3.4, 0.6, s, C.x, 0.3, C.z, 24), cyl(0.35, 0.45, 2.2, s, C.x, 1.1, C.z, 10), cyl(1.1, 0.5, 0.35, s, C.x, 2.2, C.z, 14));
-    const w = cyl(2.9, 2.9, 0.06, water, C.x, 0.6, C.z, 24);
+    // bassin resserré (3 m de rayon) : la cour garde un large anneau libre pour en faire le tour en voiture
+    scene.add(cyl(2.7, 2.9, 0.6, s, C.x, 0.3, C.z, 24), cyl(0.35, 0.45, 2.2, s, C.x, 1.1, C.z, 10), cyl(1.1, 0.5, 0.35, s, C.x, 2.2, C.z, 14));
+    const w = cyl(2.45, 2.45, 0.06, water, C.x, 0.6, C.z, 24);
     scene.add(w);
     scene.add(sphere(0.25, mat(0xbfe6ff, { emissive: 0x3fa7d6, emissiveIntensity: 0.4 }), C.x, 2.5, C.z, 8));
-    ctx.colliders.addCircle(C.x, C.z, 3.4, 0.7);
-    // bancs tournés vers la fontaine (l'assise regarde +z local)
-    for (const a of [0.6, 2.5, 3.8, 5.7]) addBench(ctx, C.x + Math.cos(a) * 8.5, C.z + Math.sin(a) * 8.5, Math.atan2(-Math.cos(a), -Math.sin(a)));
+    ctx.colliders.addCircle(C.x, C.z, 2.95, 0.7);
+    // bancs sur les côtés (est et ouest), au bord de la cour et pas au milieu du passage ; ils regardent la fontaine
+    // (l'assise regarde +z local). Entre le bassin et les bancs : plus de 7 m de large pour les voitures.
+    for (const a of [0.45, -0.45, Math.PI - 0.45, Math.PI + 0.45]) addBench(ctx, C.x + Math.cos(a) * 11.2, C.z + Math.sin(a) * 11.2, Math.atan2(-Math.cos(a), -Math.sin(a)));
   }
 
   // habitants

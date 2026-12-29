@@ -225,6 +225,33 @@ export class Housing {
     return { ok: true, home };
   }
 
+  /**
+   * Déplace un meuble déjà posé : mêmes règles de pose que pour un meuble neuf (l'ancien emplacement est libre), sans
+   * toucher aux poches ni au plafond de meubles.
+   */
+  moveFurniture(
+    p: Profile,
+    uid: number,
+    x: number,
+    z: number,
+    rot: number,
+    y = 0,
+  ): HomeResult<{ home: HomeRecord }> {
+    const home = this.byOwner(p.tokenHash);
+    if (!home) return fail('no-home');
+    const piece = home.furniture.find((f) => f.uid === uid);
+    if (!piece) return fail('unknown');
+    const err = checkPlacement(home.furniture, piece.id, x, z, rot, uid, homeKind(home.plot), y);
+    if (err) return fail(err);
+    piece.x = x;
+    piece.z = z;
+    piece.rot = rot;
+    if (y) piece.y = y;
+    else delete piece.y;
+    this.store.saveHome(home);
+    return { ok: true, home };
+  }
+
   pickup(p: Profile, uid: number): HomeResult<{ home: HomeRecord }> {
     const home = this.byOwner(p.tokenHash);
     if (!home) return fail('no-home');

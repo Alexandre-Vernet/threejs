@@ -100,6 +100,10 @@ export class HomeSystem {
   private selected: string | null = null;
   private rot = 0;
   private pickup = false;
+  /** mode « déplacer » : on vise un meuble posé pour le saisir */
+  private moveMode = false;
+  /** meuble tenu en main : il suit le regard jusqu'à sa nouvelle place */
+  private holding: { uid: number; id: string } | null = null;
   /** hauteur de pose de l'élément mural en cours de visée (dm, décalage par rapport à sa hauteur d'origine) */
   private wallY = 0;
   private ghost = new T.Group();
@@ -157,6 +161,25 @@ export class HomeSystem {
         else this.stepGroup(e.code === 'ArrowDown' ? 1 : -1);
       }
     });
+    // molette : fait défiler les meubles à poser, comme ←/→ (Maj + molette : change de rayon)
+    let wheelAcc = 0;
+    let wheelAt = 0;
+    ctx.renderer.domElement.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.decorating || document.pointerLockElement !== ctx.renderer.domElement) return;
+        e.preventDefault();
+        if (e.timeStamp - wheelAt > 400) wheelAcc = 0; // un nouveau geste repart de zéro
+        wheelAt = e.timeStamp;
+        wheelAcc += e.deltaY || e.deltaX;
+        if (Math.abs(wheelAcc) < 40) return;
+        const dir = wheelAcc > 0 ? 1 : -1;
+        wheelAcc = 0;
+        if (e.shiftKey) this.stepGroup(dir);
+        else this.stepItem(dir);
+      },
+      { passive: false },
+    );
     this.ui.onClose = () => {
       this.mailboxOpen = false;
     };
@@ -220,7 +243,15 @@ export class HomeSystem {
       }
       const text = r.error ? ERROR_TEXT[r.error] : undefined;
       if (text && !(r.op === 'place' && r.error === 'missing')) hud.toast(text, 2800);
-      if (r.op === 'place') this.status = text ?? '';
+      if (r.op === 'place' || r.op === 'moveFurniture') this.status = text ?? '';
+      return;
+    }
+    if (r.op === 'moveFurniture') {
+      this.holding = null;
+      this.ghostKey = '';
+      this.ctx.sfx.pop();
+      this.ctx.hud.toast('✋ Meuble déplacé.', 1600);
+      if (this.decorating) this.refreshDecorPanel();
       return;
     }
     if (r.op === 'claim') {
@@ -471,6 +502,11 @@ export class HomeSystem {
     }
     this.colliders.set(plot, newColliders);
     this.seats.set(plot, newSeats);
+    // un meuble tenu en main reste caché pendant un rafraîchissement ; s'il a disparu, on lâche prise
+    if (this.holding && plot === this.currentPlot) {
+      if (view.furniture.some((f) => f.uid === this.holding!.uid)) this.setPieceVisible(this.holding.uid, false);
+      else this.holding = null;
+    }
     root.updateMatrixWorld(true); // la pièce est figée : on met à jour les matrices à la main
     this.pets.get(plot)?.sync(view.pets ?? [], view.furniture);
   }
@@ -526,6 +562,8 @@ export class HomeSystem {
   private afterSelect() {
     this.wallY = 0;
     this.pickup = false;
+    this.moveMode = false;
+    this.cancelHold();
     this.ghostKey = '';
     this.refreshDecorPanel();
     this.ui.scrollDecorToSelection();
@@ -535,6 +573,8 @@ export class HomeSystem {
     this.decorating = on;
     this.input.arrowsFree = on;
     this.pickup = false;
+    this.moveMode = false;
+    this.cancelHold();
     this.ghost.visible = false;
     this.status = '';
     if (on) {
@@ -570,7 +610,7 @@ export class HomeSystem {
     if (this.selected && !items.some((i) => i.id === this.selected)) this.selected = items[0]?.id ?? null;
     const groups = FURNITURE_GROUPS.map((g) => ({ ...g, count: items.filter((i) => i.group === g.id).length })).filter((g) => g.count > 0);
     if (this.decorGroup !== 'all' && !groups.some((g) => g.id === this.decorGroup)) this.decorGroup = 'all';
-    const state: DecorState = { items, selected: this.selected, pickup: this.pickup, count: view.furniture.length, max: homeKind(view.plot).maxFurniture, status: this.status, tip: this.tip(), groups, group: this.decorGroup };
+    const state: DecorState = { items, selected: this.selected, pickup: this.pickup, move: this.moveMode, holding: this.holdingName(), count: view.furniture.length, max: homeKind(view.plot).maxFurniture, status: this.status, tip: this.tip(), groups, group: this.decorGroup };
     this.ui.setDecor(state, {
       group: (g) => {
         this.decorGroup = g;
@@ -580,11 +620,23 @@ export class HomeSystem {
         this.selected = id;
         this.wallY = 0;
         this.pickup = false;
+        this.moveMode = false;
+        this.cancelHold();
         this.ghostKey = '';
         this.refreshDecorPanel();
       },
       pickup: () => {
         this.pickup = !this.pickup;
+        this.moveMode = false;
+        this.cancelHold();
+        this.refreshDecorPanel();
+      },
+      move: () => {
+        // un meuble en main : le bouton l'abandonne (il reste où il était) ; sinon on entre ou on sort du mode déplacer
+        if (this.holding) this.cancelHold();
+        else this.moveMode = !this.moveMode;
+        this.pickup = false;
+        this.ghostKey = '';
         this.refreshDecorPanel();
       },
       done: () => this.setDecorating(false),
@@ -605,18 +657,32 @@ export class HomeSystem {
     const hasFloor = ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), -FLOOR_Y), hit) !== null && ray.direction.y < 0;
     const lx = hit.x - kit.ox, lz = hit.z - kit.oz;
 
-    if (this.pickup) {
+    const root = this.roots.get(this.currentPlot!);
+    // clic droit : abandonne le meuble en main, ou saisit le meuble visé (dans n'importe quel mode)
+    if (locked && this.input.rightClicked()) {
+      if (this.holding) {
+        this.cancelHold();
+        this.refreshDecorPanel();
+      } else if (root) {
+        const uid = this.aimedUid(root);
+        if (uid !== undefined) this.grab(view, uid);
+      }
+    }
+
+    if (this.pickup || (this.moveMode && !this.holding)) {
       this.ghost.visible = false;
-      const root = this.roots.get(this.currentPlot!);
       if (!root || !locked) return;
-      const hits = this.raycaster.intersectObjects(root.children, true);
-      const uid = hits.length ? this.uidOf(hits[0]!.object) : undefined;
-      this.showPickupMarker(view, uid, kit);
-      if (uid !== undefined && this.input.clicked()) this.host.send({ t: 'pickup', uid });
+      const uid = this.aimedUid(root);
+      this.showPickupMarker(view, uid, kit, this.pickup ? 0xffb703 : 0x4cc9f0);
+      if (uid !== undefined && this.input.clicked()) {
+        if (this.pickup) this.host.send({ t: 'pickup', uid });
+        else this.grab(view, uid);
+      }
       return;
     }
 
-    const def = this.selected ? furnitureDef(this.selected) : undefined;
+    const held = this.holding ? furnitureDef(this.holding.id) : undefined;
+    const def = held ?? (this.selected ? furnitureDef(this.selected) : undefined);
     const placedOnRoom = def?.layer === 'wall' || def?.layer === 'ceiling';
     if (!def || !locked || (!placedOnRoom && !hasFloor)) {
       this.ghost.visible = false;
@@ -658,7 +724,7 @@ export class HomeSystem {
     }
     const fp = footprint(def, this.rot);
     const y = def.layer === 'wall' ? this.wallY : 0;
-    const err: PlaceError | null = checkPlacement(view.furniture, def.id, x, z, this.rot, undefined, kit, y);
+    const err: PlaceError | null = checkPlacement(view.furniture, def.id, x, z, this.rot, this.holding?.uid, kit, y);
     const key = `${def.id}|${this.rot}`;
     if (this.ghostKey !== key) {
       this.ghostKey = key;
@@ -688,7 +754,49 @@ export class HomeSystem {
       this.status = text;
       this.refreshDecorPanel();
     }
-    if (!err && this.input.clicked() && countItem(this.host.inventory(), def.id) > 0) this.host.send({ t: 'place', item: def.id, x, z, rot: this.rot, ...(y ? { y } : {}) });
+    if (!err && this.input.clicked()) {
+      // un meuble en main : il change de place sans passer par les poches ; sinon on pose un meuble des poches
+      if (this.holding) this.host.send({ t: 'moveFurniture', uid: this.holding.uid, x, z, rot: this.rot, ...(y ? { y } : {}) });
+      else if (countItem(this.host.inventory(), def.id) > 0) this.host.send({ t: 'place', item: def.id, x, z, rot: this.rot, ...(y ? { y } : {}) });
+    }
+  }
+
+  /** Meuble posé que le regard vise (identifiant), s'il y en a un. */
+  private aimedUid(root: T.Object3D): number | undefined {
+    const hits = this.raycaster.intersectObjects(root.children, true);
+    return hits.length ? this.uidOf(hits[0]!.object) : undefined;
+  }
+
+  /** Prend un meuble posé en main : l'original disparaît, un fantôme suit le regard. */
+  private grab(view: HomeView, uid: number) {
+    const piece = view.furniture.find((f) => f.uid === uid);
+    if (!piece || !furnitureDef(piece.id)) return;
+    this.holding = { uid, id: piece.id };
+    this.rot = piece.rot;
+    this.wallY = piece.y ?? 0;
+    this.ghostKey = '';
+    this.status = '';
+    this.setPieceVisible(uid, false);
+    this.ctx.sfx.pop();
+    this.refreshDecorPanel();
+  }
+
+  /** Repose le meuble en main à sa place d'origine (rien n'a été envoyé au serveur). */
+  private cancelHold() {
+    if (!this.holding) return;
+    this.setPieceVisible(this.holding.uid, true);
+    this.holding = null;
+    this.ghostKey = '';
+    this.ghost.visible = false;
+  }
+
+  private holdingName(): string | null {
+    return this.holding ? furnitureDef(this.holding.id)?.name ?? null : null;
+  }
+
+  private setPieceVisible(uid: number, visible: boolean) {
+    const root = this.currentPlot === null ? undefined : this.roots.get(this.currentPlot);
+    for (const g of root?.children ?? []) if (g.userData['uid'] === uid) g.visible = visible;
   }
 
   /** Point où le regard rencontre les murs, le plafond ou le sol de la pièce (la caméra est à l'intérieur). */
@@ -716,7 +824,7 @@ export class HomeSystem {
     return undefined;
   }
 
-  private showPickupMarker(view: HomeView, uid: number | undefined, kit: RoomKit) {
+  private showPickupMarker(view: HomeView, uid: number | undefined, kit: RoomKit, color = 0xffb703) {
     const piece = view.furniture.find((f) => f.uid === uid);
     const def = piece && furnitureDef(piece.id);
     if (!piece || !def) {
@@ -731,7 +839,7 @@ export class HomeSystem {
     }
     this.footprintPlane.scale.set(fp.w, fp.d, 1);
     this.ghost.position.set(kit.ox + piece.x + fp.w / 2 - kit.w / 2, FLOOR_Y, kit.oz + piece.z + fp.d / 2 - kit.d / 2);
-    (this.footprintPlane.material as T.MeshBasicMaterial).color.setHex(0xffb703);
+    (this.footprintPlane.material as T.MeshBasicMaterial).color.setHex(color);
     this.ghost.visible = true;
   }
 

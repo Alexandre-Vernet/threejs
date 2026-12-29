@@ -492,8 +492,17 @@ export function buildSupermarket(lot: Lot, rng: Rng) {
     lot.add(c);
   }
   lot.solid(13.5, 16.5, z0 + 2.9, z0 + 4.1, 1.2);
-  // abri chariots
-  lot.add(box(4, 0.1, 2, mat(0x2b8a3e), 15, 2.2, z0 + 3.5));
+  // abri chariots : un toit posé sur quatre poteaux (il flottait dans le vide, sans rien pour le porter)
+  {
+    const sx = 15, sz = z0 + 3.5;
+    const pole = mat(0xadb5bd, { metalness: 0.6, roughness: 0.4 });
+    lot.add(box(4.4, 0.1, 2.4, mat(0x2b8a3e), sx, 2.35, sz), box(4.46, 0.04, 2.46, mat(0xf1f3f5), sx, 2.43, sz, false));
+    for (const dx of [-2, 2])
+      for (const dz of [-1, 1]) {
+        lot.add(cyl(0.06, 0.06, 2.35, pole, sx + dx, 1.175, sz + dz, 8));
+        lot.solid(sx + dx - 0.08, sx + dx + 0.08, sz + dz - 0.08, sz + dz + 0.08, 2.4);
+      }
+  }
   addTrashBin(ctx, lot.world(-12, 0, z0 + 1.5).x, lot.world(-12, 0, z0 + 1.5).z);
   lot.npc(-3, z0 + 1.8, 0, 'Josiane', 'Caissière', ['Promotion du jour : trois paquets de pâtes pour le prix de deux !', 'Vous avez la carte de fidélité ?', 'Le rayon chocolat est vide depuis Noël, désolée.'], 'idle', 4.5);
   const lists = ['🛒 Pâtes, tomates, parmesan… et un paquet de bonbons pour la route !', '🛒 Lait, œufs, farine : c\'est parti pour des crêpes ce soir.', '🛒 Clémentines, chocolat, guirlandes en promo. Joyeuses fêtes !'];

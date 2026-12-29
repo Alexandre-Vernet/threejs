@@ -3,6 +3,7 @@ import { Assets, BUILDING_MODELS, CAR_MODELS, CHARACTER_MODELS, KIT } from '../c
 import { Sfx } from '../core/audio';
 import { Colliders } from '../core/colliders';
 import { Input } from '../core/input';
+import { Pointer } from '../core/pointer';
 import { Rng } from '../core/rng';
 import { Hud } from '../ui/hud';
 import { BigMap } from '../ui/bigmap';
@@ -238,6 +239,7 @@ export class Village {
     this.applyUrlParams();
     if (new URLSearchParams(location.search).has('debug')) {
       (window as unknown as Record<string, unknown>)['__village'] = this;
+      (window as unknown as Record<string, unknown>)['__pointer'] = Pointer; // tests : réservation de la souris
     // catalogue de décoration et fabrique de modèles : les tests dans le navigateur vérifient chaque article
     (window as unknown as Record<string, unknown>)['__furniture'] = { all: FURNITURE, make: makeFurniture };
       this.perf = new PerfMeter(this.renderer);
@@ -300,12 +302,13 @@ export class Village {
       inCar: this.player.inCar,
     });
     if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
-    document.addEventListener('pointerlockchange', () => {
-      const locked = document.pointerLockElement === this.canvas;
-      hud.setStartVisible(!locked);
+    // « Cliquez pour jouer » : seulement quand la souris est libre et qu'aucun panneau ne la retient (core/pointer.ts)
+    Pointer.init(this.canvas);
+    Pointer.onChange = () => {
+      hud.setStartVisible(!Pointer.locked && !Pointer.busy);
       // l'aide se range toute seule 12 s après le premier clic (touche I pour la rouvrir)
-      if (locked && !helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
-    });
+      if (Pointer.locked && !helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
+    };
     // ?event=thief|fire|stars|balloons|rainbow|coins|ufo : déclenche un événement aléatoire tout de suite (après la fusion statique)
     const wanted = new URLSearchParams(location.search).get('event');
     if (wanted) ctx.randomEvents?.trigger(wanted);

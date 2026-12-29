@@ -207,6 +207,16 @@ export interface PlaceMessage {
   y?: number;
 }
 
+/** Déplace un meuble déjà posé (position, rotation, hauteur) sans passer par les poches. */
+export interface MoveFurnitureMessage {
+  t: 'moveFurniture';
+  uid: number;
+  x: number;
+  z: number;
+  rot: number;
+  y?: number;
+}
+
 /** Range un meuble posé (il revient dans les poches). */
 export interface PickupMessage {
   t: 'pickup';
@@ -348,6 +358,7 @@ export type ClientMessage =
   | LeaveHomeMessage
   | PlaceMessage
   | PickupMessage
+  | MoveFurnitureMessage
   | DiscardMessage
   | HomeSettingsMessage
   | AdoptMessage
@@ -828,6 +839,19 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       if (y === undefined) return { t: 'place', item, x, z, rot };
       if (!isInt(y, -60, 60)) return null;
       return { t: 'place', item, x, z, rot, y };
+    }
+    case 'moveFurniture': {
+      const { uid, x, z, rot, y } = data;
+      if (
+        !isInt(uid, 0, 2 ** 31) ||
+        !isInt(x, 0, MAX_HOME_W) ||
+        !isInt(z, 0, MAX_HOME_D) ||
+        !isInt(rot, 0, 3)
+      )
+        return null;
+      if (y === undefined) return { t: 'moveFurniture', uid, x, z, rot };
+      if (!isInt(y, -60, 60)) return null;
+      return { t: 'moveFurniture', uid, x, z, rot, y };
     }
     case 'discard': {
       const { item, qty, rid } = data;

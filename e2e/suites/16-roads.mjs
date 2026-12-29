@@ -51,6 +51,73 @@ export default async function (browser, t) {
   });
   t.check('aucune collision sur la route (avenues et anneau)', bad.length === 0, bad.join(' | '));
 
+  // cour d'honneur du château (centre (-150, 340), rayon 13) : un large anneau libre autour de la fontaine pour en faire
+  // le tour en voiture ; les quatre bancs sont sur les côtés, au bord de la cour
+  const court = await p.evaluate(() => {
+    const c = window.__village.ctx.colliders;
+    const C = { x: -150, z: 340 };
+    const gap = (b) => {
+      // distance du centre de la cour à l'obstacle (le plus proche de ses points)
+      if ('minX' in b) {
+        const dx = Math.max(b.minX - C.x, 0, C.x - b.maxX),
+          dz = Math.max(b.minZ - C.z, 0, C.z - b.maxZ);
+        return Math.hypot(dx, dz);
+      }
+      return Math.max(0, Math.hypot(b.x - C.x, b.z - C.z) - b.r);
+    };
+    const all = [
+      ...c.boxes.filter((b) => !b.dynamic && b.enabled !== false && b.top > 0.2),
+      ...c.circles.filter((k) => k.enabled !== false && k.top > 0.2),
+    ];
+    const near = all.map((b) => ({ b, g: gap(b) })).filter((o) => o.g < 13);
+    const fountain = near.filter((o) => 'r' in o.b && Math.hypot(o.b.x - C.x, o.b.z - C.z) < 0.5);
+    const rest = near.filter((o) => !fountain.includes(o));
+    const centers = rest.map((o) =>
+      'minX' in o.b ? [(o.b.minX + o.b.maxX) / 2, (o.b.minZ + o.b.maxZ) / 2] : [o.b.x, o.b.z],
+    );
+    let minApart = Infinity;
+    for (let i = 0; i < centers.length; i++)
+      for (let j = i + 1; j < centers.length; j++)
+        minApart = Math.min(
+          minApart,
+          Math.hypot(centers[i][0] - centers[j][0], centers[i][1] - centers[j][1]),
+        );
+    return {
+      fountainR: fountain.length ? fountain[0].b.r : null,
+      others: rest.length,
+      nearest: rest.length ? Math.min(...rest.map((o) => o.g)) : null,
+      minApart,
+    };
+  });
+  t.check(
+    'fontaine du château : bassin resserré (≤ 3 m)',
+    court.fountainR !== null && court.fountainR <= 3.0,
+    JSON.stringify(court),
+  );
+  t.check(
+    'cour du château : rien entre 3 m et 9,5 m de la fontaine (une voiture en fait le tour)',
+    court.nearest === null || court.nearest >= 9.5,
+    JSON.stringify(court),
+  );
+  t.check(
+    'quatre bancs, espacés d’au moins 8 m',
+    court.others === 4 && court.minApart >= 8,
+    JSON.stringify(court),
+  );
+
+  // abri à chariots du supermarché : le toit repose sur quatre poteaux
+  const posts = await p.evaluate(
+    () =>
+      window.__village.ctx.colliders.boxes.filter(
+        (b) =>
+          !b.dynamic &&
+          Math.abs(b.maxX - b.minX - 0.16) < 0.01 &&
+          Math.abs(b.maxZ - b.minZ - 0.16) < 0.01 &&
+          Math.abs(b.top - 2.4) < 0.01,
+      ).length,
+  );
+  t.check('abri des chariots : quatre poteaux sous le toit', posts === 4, String(posts));
+
   // la lance à incendie de la caserne est sur le trottoir, face à la route, et reste utilisable
   const hose = await p.evaluate(() => {
     const v = window.__village;

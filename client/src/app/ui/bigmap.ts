@@ -1,3 +1,4 @@
+import { Pointer } from '../core/pointer';
 import { Ctx } from '../world/context';
 import { L, POIS } from '../world/layout';
 
@@ -18,7 +19,6 @@ export class BigMap {
   private canvas = document.createElement('canvas');
   private g = this.canvas.getContext('2d')!;
   private raf = 0;
-  private relock = false;
   /** centre de la vue (m) et échelle (px CSS par mètre) */
   private cx = 0;
   private cz = 0;
@@ -112,8 +112,7 @@ export class BigMap {
 
   open() {
     if (this.isOpen) return;
-    this.relock = document.pointerLockElement === this.gameCanvas;
-    document.exitPointerLock?.();
+    Pointer.hold('bigmap');
     this.el.hidden = false;
     this.bg ??= this.makeBackground();
     this.fit(true);
@@ -129,13 +128,7 @@ export class BigMap {
     this.el.hidden = true;
     cancelAnimationFrame(this.raf);
     this.pointers.clear();
-    if (this.relock) {
-      try {
-        void this.gameCanvas.requestPointerLock?.();
-      } catch {
-        /* le navigateur exige un clic : « Cliquez pour jouer » s'affiche */
-      }
-    }
+    Pointer.release('bigmap');
   }
 
   private makeBackground() {

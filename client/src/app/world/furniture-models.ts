@@ -220,14 +220,89 @@ const BUILDERS: Record<string, Builder> = {
   },
 
   // ---------- salon : divertissement et grandes pièces ----------
+  /**
+   * Bibliothèque : cadre ouvert (deux montants, corniche, socle, planches de fond très fines) avec des étagères garnies de
+   * livres variés (un seul maillage instancié par meuble : très peu coûteux) et quelques objets. Elle se tient contre le
+   * mur du fond de sa case ; vue de derrière, on ne voit que ses planches de fond, pas un caisson plein.
+   */
   shelf: (g, w, d) => {
-    bx(g, w - 0.1, 1.9, d - 0.1, WOOD, 0, 0.95, 0);
-    const books = [0xc0392b, 0x2980b9, 0x27ae60, 0xf1c40f, 0x8e44ad, 0xe67e22];
-    const n = Math.round(w * 3.5);
-    for (let r = 0; r < 4; r++) {
-      bx(g, w - 0.3, 0.05, d - 0.15, DARK, 0, 0.35 + r * 0.45, 0.03);
-      for (let i = 0; i < n; i++) bx(g, 0.14, 0.3, 0.22, books[(i + r) % 6]!, -w / 2 + 0.3 + i * ((w - 0.6) / Math.max(1, n - 1)), 0.55 + r * 0.45, 0.06);
+    const H = 2.1, D = 0.38, t = 0.04;
+    const zc = -d / 2 + D / 2 + 0.03;
+    const W = w - 0.14;
+    const wood = 0xa56e3c, dark = 0x6b4426, plank = 0x8a5a2e;
+    for (const sx of [-1, 1]) bx(g, t, H, D, wood, sx * (W / 2 - t / 2), H / 2, zc);
+    bx(g, W + 0.06, 0.05, D + 0.05, wood, 0, H + 0.025, zc); // corniche
+    bx(g, W - 0.02, 0.1, D - 0.04, dark, 0, 0.05, zc + 0.01); // socle en retrait
+    // fond : planches verticales très fines, contre le mur
+    const nb = Math.max(4, Math.round(W / 0.22));
+    for (let i = 0; i < nb; i++) bx(g, (W - 2 * t) / nb - 0.006, H - 0.1, 0.014, i % 2 ? plank : 0x94622f, -W / 2 + t + ((i + 0.5) * (W - 2 * t)) / nb, H / 2 + 0.02, zc - D / 2 + 0.01, false);
+    // montants intermédiaires : une travée d'environ 90 cm
+    const bays = Math.max(2, Math.round(W / 0.95));
+    const bayW = (W - 2 * t) / bays;
+    for (let i = 1; i < bays; i++) bx(g, 0.03, H - 0.1, D - 0.02, wood, -W / 2 + t + i * bayW, H / 2, zc + 0.005);
+    const levels = [0.1, 0.5, 0.9, 1.3, 1.7];
+    for (const y of levels) bx(g, W - 2 * t, 0.03, D - 0.02, wood, 0, y, zc + 0.005);
+
+    // livres : un seul maillage instancié (couleur par livre) ; tirage fixe pour une même bibliothèque
+    let seed = (Math.round(w * 977) + 12345) >>> 0;
+    const rnd = () => {
+      seed ^= seed << 13;
+      seed >>>= 0;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      seed >>>= 0;
+      return seed / 4294967296;
+    };
+    const palette = [0x8c2f39, 0x274c77, 0x3d6b4f, 0xc9a227, 0x5c3d6b, 0xb5651d, 0x2f4858, 0xd9d2c3, 0x7a3b2e, 0x4a6670, 0xe1b07e];
+    const books: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rz: number; c: number }[] = [];
+    for (let li = 0; li < levels.length; li++) {
+      const base = levels[li]! + 0.015;
+      const room = (li + 1 < levels.length ? levels[li + 1]! : H) - base - 0.02; // hauteur libre de la case
+      for (let bay = 0; bay < bays; bay++) {
+        const x0 = -W / 2 + t + bay * bayW + 0.025, x1 = -W / 2 + t + (bay + 1) * bayW - 0.025;
+        const decorated = rnd() < 0.3;
+        // la moitié de la travée peut accueillir un objet : les livres s'arrêtent avant
+        const stop = decorated ? x0 + (x1 - x0) * (0.5 + rnd() * 0.15) : x1;
+        let x = x0;
+        while (x < stop - 0.04) {
+          const bw = 0.03 + rnd() * 0.045;
+          const bh = Math.min(room - 0.04, 0.2 + rnd() * 0.15);
+          const bd = 0.21 + rnd() * 0.07;
+          if (x + bw > stop) break;
+          books.push({ x: x + bw / 2, y: base + bh / 2, z: zc + D / 2 - 0.035 - bd / 2, sx: bw, sy: bh, sz: bd, rz: 0, c: palette[Math.floor(rnd() * palette.length)]! });
+          x += bw + 0.002;
+          // de temps en temps un livre couché ou penché en bout de rangée
+          if (!decorated && x1 - x < 0.14 && x1 - x > 0.06 && rnd() < 0.5) {
+            books.push({ x: x + 0.05, y: base + 0.15, z: zc + D / 2 - 0.035 - 0.12, sx: 0.04, sy: 0.3, sz: 0.24, rz: -0.28, c: palette[Math.floor(rnd() * palette.length)]! });
+            break;
+          }
+        }
+        if (decorated) {
+          const ox = (stop + x1) / 2, oz = zc + 0.02;
+          const kind = Math.floor(rnd() * 3);
+          if (kind === 0) {
+            cy(g, 0.06, 0.04, 0.2, 0x3a7ca5, ox, base + 0.1, oz, 10);
+            ball(g, 0.05, 0x3f9a4d, ox, base + 0.26, oz, 6);
+          } else if (kind === 1) {
+            bx(g, 0.14, 0.1, 0.12, 0xb08a5a, ox, base + 0.05, oz);
+            bx(g, 0.15, 0.025, 0.13, 0x8a6a40, ox, base + 0.11, oz);
+          } else {
+            cy(g, 0.05, 0.06, 0.03, dark, ox, base + 0.015, oz, 8);
+            ball(g, 0.08, 0x4a8fc7, ox, base + 0.12, oz, 8);
+          }
+        }
+      }
     }
+    const inst = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), books.length);
+    const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), col = new T.Color();
+    books.forEach((b, i) => {
+      q.setFromEuler(e.set(0, 0, b.rz));
+      m4.compose(new T.Vector3(b.x, b.y, b.z), q, new T.Vector3(b.sx, b.sy, b.sz));
+      inst.setMatrixAt(i, m4);
+      inst.setColorAt(i, col.setHex(b.c));
+    });
+    inst.frustumCulled = false;
+    g.add(inst);
   },
   tv: (g, w, d) => {
     bx(g, w - 0.1, 0.5, d - 0.1, DARK, 0, 0.25, 0);
