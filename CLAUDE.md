@@ -72,8 +72,16 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   Les styles des éléments créés en code vont dans `client/src/styles.scss` (global), pas dans `app.scss`.
 - **Rendu** : ne jamais redimensionner le canvas hors de la boucle de rendu (ça l'efface : clignotement blanc) ;
   passer par `resizePending` dans `village.ts`.
-- Clés `localStorage` du client : `rivecourt.profile`, `rivecourt.muted`, `rivecourt.sound`, `rivecourt.guide.v1`,
-  `village-quests-v1`, `village.circuit.v1`.
+- **Progression synchronisée** (`shared/src/progress.ts`, `client/src/app/world/progress.ts`) : premiers pas, quêtes en
+  cours et lieux visités vivent aussi dans le profil serveur (`Profile.progress`, message `progress`, `welcome.progress`).
+  Tout ne fait que progresser : le client et le serveur **réunissent** les états (jamais de remplacement) ; une nouvelle
+  donnée de ce genre passe par `ProgressSync` (`changed()` à chaque modification, `export` / restauration sans écho).
+- **Interface tactile** : rien ne doit recouvrir le joystick (bas gauche), les boutons (bas droite), le ☰ (haut centre) ni
+  la barre des actions ; en haut à gauche, une ligne par objectif (`body.touch` dans `styles.scss`, bloc « Interface
+  tactile épurée »). La suite `13-mobile-hud` vérifie les chevauchements : la relancer après tout ajout d'un panneau.
+  Les boutiques sont ouvertes 24 h / 24 : ne pas écrire d'horaires dans les textes.
+- Clés `localStorage` du client (simple cache : le serveur fait foi pour la progression) : `rivecourt.profile`,
+  `rivecourt.muted`, `rivecourt.sound`, `rivecourt.guide.v1`, `village-quests-v1`, `village.circuit.v1`.
 
 ## Tests dans le navigateur
 

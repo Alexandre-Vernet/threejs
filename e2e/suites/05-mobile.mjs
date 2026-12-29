@@ -25,7 +25,8 @@ async function tapMenu(p, label) {
       (e) => !e.hidden && e.textContent.includes(label),
     );
     if (!el) return false;
-    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true }));
+    for (const type of ['touchstart', 'touchend'])
+      el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true }));
     return true;
   }, label);
   await sleep(600);

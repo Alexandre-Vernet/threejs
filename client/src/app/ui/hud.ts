@@ -67,7 +67,7 @@ export class Hud {
         <li><b>⤒</b> sauter · <b>⤓</b> s'accroupir · <b>🏃</b> courir · <b>✋</b> action</li>
         <li>En voiture : <b>🛑</b> frein · <b>🚀</b> turbo · <b>📯</b> klaxon · <b>📻</b> radio · <b>🚪</b> sortir · glisser à droite : tourner la caméra autour de la voiture</li>
         <li>En ligne : <b>💬</b> discuter · <b>🎒</b> poches, marché, collection · <b>👥</b> joueurs, échanges, code de récupération</li>
-        <li><b>☰</b> : émotes, amis, décorer sa maison, appeler ma voiture, journal, photo, mode vol, temps, météo, carte, réglages du son, aide, plein écran</li>
+        <li><b>☰</b> : émotes, amis, décorer sa maison, appeler ma voiture, journal, photo, mode vol, carte, réglages du son, aide, plein écran</li>
         <li>Toucher la <b>minimap</b> : carte en plein écran (pincer pour zoomer)</li>
       </ul>
       <i>Ramasse les pièces dorées 🪙 et apporte-les au maire pour lancer le feu d'artifice !</i>`;
@@ -117,6 +117,7 @@ export class Hud {
   /** Nom du lieu où l'on se trouve (intérieurs) ; `null` le masque. */
   setPlace(text: string | null) {
     const el = this.$('place');
+    document.body.classList.toggle('in-place', !!text);
     el.style.display = text ? 'block' : 'none';
     if (text) el.textContent = text;
   }
@@ -159,17 +160,27 @@ export class Hud {
     head.className = 'qh';
     head.textContent = '📜 Quêtes · J : journal';
     el.appendChild(head);
-    for (const v of views.slice(0, 3)) {
+    for (const [i, v] of views.slice(0, 3).entries()) {
       const q = document.createElement('div');
       q.className = 'q';
       const t = document.createElement('div');
       t.className = 'qt';
-      t.textContent = `${v.icon} ${v.title}`;
+      // sur téléphone, seule l'icône reste devant l'objectif (le titre est dans le journal)
+      const name = document.createElement('span');
+      name.className = 'qn';
+      name.textContent = ` ${v.title}`;
+      t.append(v.icon, name);
       const s = document.createElement('div');
       s.className = 'qs';
       const cur = v.steps.find((x) => x.current);
       s.textContent = cur ? `▸ ${cur.text}` : '✔ Terminée';
       q.append(t, s);
+      if (i === 0 && views.length > 1) {
+        const n = document.createElement('span');
+        n.className = 'qmore';
+        n.textContent = `+${views.length - 1}`;
+        q.append(n);
+      }
       el.appendChild(q);
     }
     if (views.length > 3) {
@@ -179,6 +190,9 @@ export class Hud {
       el.appendChild(more);
     }
   }
+
+  /** fermeture du journal par sa croix (branché par les quêtes) */
+  onJournalClose: () => void = () => undefined;
 
   get journalOpen() {
     return this.$('journal').classList.contains('visible');
@@ -192,6 +206,14 @@ export class Hud {
     el.replaceChildren();
     const h = document.createElement('h2');
     h.textContent = '📜 Journal de quêtes';
+    // sur téléphone, il n'y a ni touche J ni Échap : une croix ferme le journal
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'jclose';
+    x.textContent = '✕';
+    x.title = 'Fermer le journal';
+    x.addEventListener('click', () => this.onJournalClose());
+    h.appendChild(x);
     el.appendChild(h);
     const section = (title: string, list: QuestView[]) => {
       if (!list.length) return;
@@ -244,7 +266,13 @@ export class Hud {
   }
 
   setCoins(wallet: number, found: number, total: number) {
-    this.$('coins').textContent = `🪙 ${wallet} · trouvées ${found}/${total}`;
+    const el = this.$('coins');
+    el.textContent = `🪙 ${wallet}`;
+    // le détail des pièces trouvées est masqué sur téléphone (interface épurée, voir styles.scss)
+    const more = document.createElement('span');
+    more.className = 'found';
+    more.textContent = ` · trouvées ${found}/${total}`;
+    el.append(more);
   }
 
   setSpeed(kmh: number | null) {

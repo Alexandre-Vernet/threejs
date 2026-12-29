@@ -10,6 +10,7 @@ import {
   encode,
   nicknameKey,
   type ClientMessage,
+  type Progress,
   type ServerMessage,
 } from '@rivecourt/shared';
 import { WorldClock } from './clock';
@@ -601,6 +602,99 @@ describe('quêtes', () => {
       [a.conn.last('wallet')?.ok, a.conn.last('wallet')?.error, a.conn.last('wallet')?.money],
       [false, 'unknown', 0],
     );
+  });
+});
+
+describe('progression synchronisée', () => {
+  const place = (id: string) => ({ id, icon: '🎬', label: `Lieu ${id}` });
+  const progress = (over: Partial<Progress> = {}): Progress => ({
+    guide: { done: ['move', 'talk'], closed: false },
+    quests: [{ id: 'cahiers', step: 0, count: 0, seen: [], taken: [1] }],
+    visited: [place('cinema'), place('ferris')],
+    ...over,
+  });
+  const open = (store: MemoryStore, token = 'token-alice-0001') => {
+    const conn = new FakeConn();
+    const handle = new Hub({ now: () => now, store, starterKit: [] }).connect(conn);
+    const send = (m: ClientMessage) => handle.receive(encode(m));
+    send(hello('Alice', token));
+    return { conn, handle, send };
+  };
+
+  it('est vide pour un nouveau profil, puis retrouvée sur un autre appareil', () => {
+    const store = new MemoryStore();
+    const phone = open(store);
+    assert.equal(phone.conn.last('welcome')?.progress, null);
+    phone.send({ t: 'progress', progress: progress() });
+    phone.handle.close();
+
+    const pc = open(store);
+    assert.deepEqual(pc.conn.last('welcome')?.progress, progress());
+  });
+
+  it('réunit les premiers pas et les lieux visités de deux appareils', () => {
+    const store = new MemoryStore();
+    const a = open(store);
+    a.send({ t: 'progress', progress: progress() });
+    a.send({
+      t: 'progress',
+      progress: progress({
+        guide: { done: ['coin'], closed: true },
+        quests: [],
+        visited: [place('musee')],
+      }),
+    });
+    a.handle.close();
+    const w = open(store).conn.last('welcome')!.progress!;
+    assert.deepEqual(w.guide, { done: ['move', 'talk', 'coin'], closed: true });
+    assert.deepEqual(w.visited, [place('cinema'), place('ferris'), place('musee')]);
+    // une quête en cours ne disparaît que par sa fin
+    assert.deepEqual(
+      w.quests.map((q) => q.id),
+      ['cahiers'],
+    );
+  });
+
+  it('ne garde pas une quête déjà terminée côté serveur', () => {
+    const store = new MemoryStore();
+    const a = open(store);
+    a.send({ t: 'earn', source: 'quest:cahiers', amount: 2 });
+    a.send({ t: 'progress', progress: progress() });
+    a.handle.close();
+    assert.deepEqual(open(store).conn.last('welcome')?.progress?.quests, []);
+  });
+
+  it('écarte les quêtes inconnues et ignore un message mal formé', () => {
+    const store = new MemoryStore();
+    const a = open(store);
+    a.send({
+      t: 'progress',
+      progress: progress({
+        quests: [
+          { id: 'inventee', step: 0, count: 0, seen: [], taken: [] },
+          { id: 'minou', step: 0, count: 0, seen: [], taken: [] },
+        ],
+      }),
+    });
+    a.handle.receive('{"t":"progress","progress":"n’importe quoi"}');
+    assert.equal(a.conn.closed, true, 'message invalide : la connexion est refusée');
+    a.handle.close();
+    assert.deepEqual(
+      open(store)
+        .conn.last('welcome')
+        ?.progress?.quests.map((q) => q.id),
+      ['minou'],
+    );
+  });
+
+  it('limite le rythme des envois', () => {
+    const store = new MemoryStore();
+    const a = open(store);
+    for (let i = 0; i < 30; i++)
+      a.send({ t: 'progress', progress: progress({ visited: [place(`lieu${i}`)] }) });
+    a.handle.close();
+    const v = open(store).conn.last('welcome')!.progress!.visited;
+    assert.ok(v.length >= 1 && v.length < 30, `${v.length} envois pris en compte`);
   });
 });
 

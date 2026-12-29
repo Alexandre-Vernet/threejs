@@ -323,16 +323,28 @@ body.touch {
   left: 50%;
   transform: translateX(-50%);
   width: min(560px, 92vw);
+  /* `dvh` : la hauteur réellement visible (barres du navigateur déduites) ; sans lui, les derniers boutons sont hors écran */
   max-height: calc(100% - 90px);
+  max-height: calc(100dvh - 78px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  box-sizing: border-box;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  /* au doigt, le menu défile verticalement (le reste de l'interface ignore les gestes : `touch-action: none`) */
+  touch-action: pan-y;
   pointer-events: auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 8px;
-  padding: 12px;
+  padding: 12px 22px 12px 12px;
   border-radius: 16px;
   background: rgba(15, 20, 30, 0.85);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 
   .menu-item[hidden] {
     display: none;
@@ -349,10 +361,27 @@ body.touch {
     font-size: 14px;
     font-weight: 600;
     text-align: left;
+    touch-action: pan-y;
 
     span {
       font-size: 20px;
     }
+  }
+}
+
+/* barre de défilement du menu ☰ : toujours visible quand il déborde (les barres natives disparaissent sur mobile) */
+.menu-scroller {
+  position: absolute;
+  z-index: 1;
+  width: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+
+  .menu-scroller-thumb {
+    width: 100%;
+    border-radius: 3px;
+    background: #ffd23f;
   }
 }
 
@@ -1487,6 +1516,12 @@ body.touch .hud .rv-q-players:not([hidden]) {
     opacity: 0.55;
     text-decoration: line-through;
   }
+
+  /* résumé sur une ligne : téléphone seulement (voir « Interface tactile épurée ») */
+  .guide-count,
+  .guide-next {
+    display: none;
+  }
 }
 
 body.touch .guide,
@@ -1871,5 +1906,385 @@ body.touch .action-bar {
     small {
       display: none;
     }
+  }
+}
+
+/* ---------- Interface tactile épurée (téléphone / tablette) ----------
+   Rien ne doit recouvrir les commandes : joystick (bas gauche), boutons (bas droite) et ☰ (haut centre).
+   En haut à gauche : l'horloge et UNE ligne par objectif ; en haut à droite : minimap et accès rapides. */
+
+body.touch .hud {
+  .status {
+    left: calc(10px + env(safe-area-inset-left));
+    top: calc(8px + env(safe-area-inset-top));
+    gap: 8px;
+    padding: 4px 10px;
+    border-radius: 10px;
+    font-size: 13px;
+    background: rgba(15, 20, 30, 0.5);
+
+    /* détails inutiles en jeu : pièces trouvées (carte du village) et nombre de joueurs (bouton 👥) */
+    .found,
+    .rv-online {
+      display: none;
+    }
+  }
+
+  .badges {
+    display: none;
+  }
+
+  .minimap {
+    right: calc(10px + env(safe-area-inset-right));
+    top: calc(8px + env(safe-area-inset-top));
+    width: 84px;
+    height: 84px;
+    border-width: 2px;
+  }
+
+  /* nom du lieu (intérieurs) : petite pastille sous l'horloge, hors du ☰ ; les objectifs descendent d'un cran */
+  .place {
+    left: calc(10px + env(safe-area-inset-left));
+    top: calc(46px + env(safe-area-inset-top));
+    transform: none;
+    max-width: min(330px, 44vw);
+    box-sizing: border-box;
+    padding: 2px 10px;
+    font-size: 11px;
+    background: rgba(15, 20, 30, 0.5);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* objectifs : une ligne chacun, en haut à gauche sous l'horloge */
+  .side {
+    left: calc(10px + env(safe-area-inset-left));
+    right: auto;
+    top: calc(46px + env(safe-area-inset-top));
+    width: min(330px, 44vw);
+    gap: 4px;
+  }
+
+  .side > * {
+    padding: 3px 8px;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 1.3;
+    background: rgba(15, 20, 30, 0.5);
+    border: 0;
+    box-shadow: none;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .race {
+    min-width: 0;
+    white-space: pre;
+  }
+
+  .quests {
+    .qh,
+    .q ~ .q,
+    .q ~ .qs,
+    .qn {
+      display: none;
+    }
+
+    .q {
+      display: flex;
+      gap: 5px;
+      margin: 0;
+    }
+
+    .qt {
+      flex: none;
+    }
+
+    .qs {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .qmore {
+      display: inline;
+      flex: none;
+      opacity: 0.7;
+    }
+  }
+
+  .guide {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    background: rgba(15, 20, 30, 0.5);
+
+    .guide-head {
+      display: contents;
+      margin: 0;
+    }
+
+    .guide-title,
+    .guide-step {
+      display: none;
+    }
+
+    .guide-count {
+      display: inline;
+      flex: none;
+      color: #ffd23f;
+      font-weight: 700;
+    }
+
+    .guide-next {
+      display: block;
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .guide-skip {
+      order: 3;
+      flex: none;
+      padding: 0 2px;
+      font-size: 12px;
+    }
+  }
+
+  .festival-panel {
+    ol {
+      display: none;
+    }
+
+    .festival-title,
+    .festival-sub {
+      display: inline;
+      font-size: 11px;
+    }
+
+    .festival-sub::before {
+      content: ' · ';
+    }
+  }
+
+  /* accès rapides (chat, poches, joueurs) : rangée à gauche de la minimap */
+  .rv-chat-btn:not([hidden]) {
+    left: auto;
+    right: calc(102px + env(safe-area-inset-right));
+    top: calc(8px + env(safe-area-inset-top));
+    bottom: auto;
+    width: 36px;
+    height: 36px;
+    font-size: 17px;
+  }
+
+  .rv-q-pockets:not([hidden]) {
+    bottom: auto;
+    right: calc(146px + env(safe-area-inset-right));
+  }
+
+  .rv-q-players:not([hidden]) {
+    bottom: auto;
+    right: calc(190px + env(safe-area-inset-right));
+  }
+
+  /* discussion : entre le joystick et les boutons, au-dessus de l'invite d'action */
+  .rv-chat {
+    left: 200px;
+    right: 260px;
+    /* `!important` : online.ts règle `bottom` en ligne pour passer au-dessus de l'aide du clavier */
+    bottom: calc(100px + env(safe-area-inset-bottom)) !important;
+    width: auto;
+  }
+
+  .rv-chat-log {
+    max-height: 84px;
+  }
+
+  .rv-chat-line {
+    font-size: 12px;
+    padding: 2px 8px;
+  }
+
+  /* décoration : une bande en haut (sous l'horloge), hors du joystick et des boutons ; les articles défilent côté */
+  .rv-decor {
+    left: calc(10px + env(safe-area-inset-left));
+    right: calc(104px + env(safe-area-inset-right));
+    top: calc(62px + env(safe-area-inset-top));
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    padding: 6px 8px;
+    border-radius: 12px;
+    font-size: 12px;
+
+    .rv-decor-title,
+    .rv-decor-hint {
+      display: inline;
+      margin: 0 6px 0 0;
+      font-size: 12px;
+    }
+
+    .rv-decor-hint {
+      opacity: 0.8;
+    }
+
+    .rv-decor-tip,
+    .rv-decor-status {
+      margin: 4px 0 0;
+      padding: 2px 6px;
+      font-size: 11px;
+    }
+
+    .rv-decor-groups,
+    .rv-decor-items {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 5px;
+      margin: 5px 0 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      overscroll-behavior: contain;
+      touch-action: pan-x;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+
+    .rv-decor-groups button,
+    .rv-decor-items button {
+      display: block;
+      flex: none;
+      width: auto;
+      margin: 0;
+      padding: 6px 10px;
+      white-space: nowrap;
+      touch-action: pan-x;
+    }
+
+    /* « Terminer » et « Ranger » en tête de rangée : toujours sous le pouce */
+    .rv-decor-done {
+      order: -2;
+      margin: 0;
+    }
+
+    .rv-decor-pick {
+      order: -1;
+    }
+  }
+
+  /* journal : défile au doigt et se ferme par sa croix */
+  .journal {
+    /* au-dessus des accès rapides (💬 🎒 👥) : sa croix doit rester touchable */
+    z-index: 30;
+    pointer-events: auto;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+    max-height: calc(100dvh - 24px);
+    width: min(620px, calc(100vw - 24px));
+    padding: 12px 16px;
+
+    .jclose {
+      float: right;
+    }
+  }
+}
+
+.hud .quests .qmore {
+  display: none;
+}
+
+.hud .journal .jclose {
+  display: none;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(138, 75, 34, 0.15);
+  color: #8a4b22;
+  font-size: 18px;
+  padding: 2px 10px;
+}
+
+body.touch .hud .journal .jclose {
+  display: inline-block;
+}
+
+/* nom du lieu affiché : les objectifs descendent d'un cran ; décoration : ils laissent la place à la bande d'articles
+   (classes posées sur <body> par `Hud.setPlace` et `HomeUi.setDecor`, plutôt que `:has()` qui coûte à chaque image) */
+body.touch.in-place .hud .side {
+  top: calc(72px + env(safe-area-inset-top));
+}
+
+body.touch.decorating .hud .side {
+  display: none;
+}
+
+/* portrait : les objectifs passent sous la minimap, l'écran est étroit */
+@media (orientation: portrait) {
+  body.touch.in-place .hud .side {
+    top: calc(84px + env(safe-area-inset-top));
+  }
+
+  body.touch .hud {
+    .side {
+      width: calc(100vw - 20px - 100px);
+      top: calc(58px + env(safe-area-inset-top));
+    }
+
+    .place {
+      top: calc(58px + env(safe-area-inset-top));
+    }
+
+    /* joystick et boutons au-dessus de la barre des actions (en portrait elle recouvrait « Lancer ») */
+    .prompt {
+      bottom: calc(214px + env(safe-area-inset-bottom));
+    }
+
+    .rv-chat-btn:not([hidden]),
+    .rv-q-pockets:not([hidden]),
+    .rv-q-players:not([hidden]) {
+      right: calc(10px + env(safe-area-inset-right));
+    }
+
+    .rv-chat-btn:not([hidden]) {
+      top: calc(100px + env(safe-area-inset-top));
+    }
+
+    .rv-q-pockets:not([hidden]) {
+      top: calc(142px + env(safe-area-inset-top));
+    }
+
+    .rv-q-players:not([hidden]) {
+      top: calc(184px + env(safe-area-inset-top));
+    }
+
+    .rv-chat {
+      left: 10px;
+      right: 10px;
+      bottom: calc(262px + env(safe-area-inset-bottom)) !important;
+    }
+
+    .rv-decor {
+      right: calc(10px + env(safe-area-inset-right));
+      top: calc(110px + env(safe-area-inset-top));
+    }
+  }
+}
+
+@media (orientation: portrait) {
+  body.touch .touch-pad {
+    bottom: calc(52px + env(safe-area-inset-bottom));
+  }
+
+  body.touch .joy-base {
+    top: calc(100% - 178px);
   }
 }

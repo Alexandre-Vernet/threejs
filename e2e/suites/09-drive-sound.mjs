@@ -399,7 +399,7 @@ export default async function (browser, t) {
   await a.close();
   await b.close();
   const m = await newPage(browser, t, 'mobile', 'iPhone 13 landscape');
-  await join(m, `Mob${RUN}`, { tap: true });
+  await join(m, `Son${RUN}`, { tap: true });
   await m.evaluate(() => window.__village.player.car.place(-17.5, 9.5, -1.57));
   await teleport(m, 70, -60, 90);
   await m.tap('.menu-btn');
@@ -420,7 +420,8 @@ export default async function (browser, t) {
       const el = [...document.querySelectorAll('.touch-menu .menu-item')].find(
         (e) => !e.hidden && e.textContent.includes(label),
       );
-      el?.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true }));
+      for (const type of ['touchstart', 'touchend'])
+        el?.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true }));
       return !!el;
     }, label);
   await tapItem('Appeler ma voiture');

@@ -288,6 +288,7 @@ export class Multiplayer {
 
   private leaveOnline() {
     this.uninstallEconomy();
+    this.ctx.progress?.onLeave();
     this.joined = false;
     this.timeSynced = false;
     this.remote.clear();
@@ -319,6 +320,11 @@ export class Multiplayer {
         this.collection = new Set(msg.collection);
         this.ui.setCollection(msg.collection);
         this.ctx.quests?.syncDone(msg.questsDone);
+        this.ctx.progress?.onWelcome(msg.progress, (progress) => {
+          if (!this.net.online) return false;
+          this.net.send({ t: 'progress', progress });
+          return true;
+        });
         this.setExhibits(msg.museum);
         this.homes.setSummaries(msg.homes, msg.myHome);
         this.homes.setMailbox(msg.mailbox);

@@ -21,6 +21,8 @@ import type { HomeError, HomePerm, HomeSummary, HomeView, MailInfo } from './hou
 import type { ItemStack } from './items';
 import type { BallState, GoalSide, RaceView, RideError, RideView } from './minigames';
 import type { FestivalKind, FestivalScore, FestivalView, Season } from './seasons';
+import { sanitizeProgress } from './progress';
+import type { Progress } from './progress';
 
 /** Messages échangés entre le client (navigateur) et le serveur, en JSON sur WebSocket. */
 
@@ -318,6 +320,12 @@ export interface RaceMessage {
   op: 'join' | 'leave';
 }
 
+/** Progression du joueur (premiers pas, quêtes en cours, lieux visités) : conservée par le serveur pour la retrouver sur un autre appareil. */
+export interface ProgressMessage {
+  t: 'progress';
+  progress: Progress;
+}
+
 export type ClientMessage =
   | HelloMessage
   | MoveMessage
@@ -354,7 +362,8 @@ export type ClientMessage =
   | FundMessage
   | RideMessage
   | KickMessage
-  | RaceMessage;
+  | RaceMessage
+  | ProgressMessage;
 
 // ---------- serveur → client ----------
 
@@ -398,6 +407,8 @@ export interface WelcomeMessage {
   project: ProjectState;
   /** quêtes déjà terminées (leur récompense est versée une seule fois par profil) */
   questsDone: string[];
+  /** progression conservée (null : jamais envoyée par aucun appareil, le client envoie la sienne) */
+  progress: Progress | null;
 }
 
 export interface QueuedMessage {
@@ -745,6 +756,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       const { source, amount } = data;
       if (!isString(source, 60) || source.length < 3 || !isInt(amount, 1, 1000)) return null;
       return { t: 'earn', source, amount };
+    }
+    case 'progress': {
+      const progress = sanitizeProgress(data['progress']);
+      return progress ? { t: 'progress', progress } : null;
     }
     case 'collect': {
       const { coin } = data;

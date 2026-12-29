@@ -180,10 +180,11 @@ export class HomeUi {
 
   /** Fait défiler la liste jusqu'à l'objet sélectionné (navigation aux flèches). */
   scrollDecorToSelection() {
-    (this.decor.querySelector(':scope > button.on:not(.rv-decor-done)') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
+    (this.decor.querySelector('.rv-decor-items > button.on:not(.rv-decor-done)') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
   }
 
   setDecor(state: DecorState | null, handlers?: { select: (id: string) => void; pickup: () => void; done: () => void; group: (g: FurnitureGroup | 'all') => void }) {
+    document.body.classList.toggle('decorating', !!state && !!handlers);
     if (!state || !handlers) {
       this.decor.hidden = true;
       this.decor.replaceChildren();
@@ -211,19 +212,22 @@ export class HomeUi {
       for (const g of state.groups) chip(g.id, g.label, `${g.icon} ${g.count}`, state.group === g.id);
       this.decor.append(chips);
     }
+    // les articles et les boutons forment une rangée défilante sur téléphone (styles.scss) ; sur PC, une liste
+    const list = h('div', 'rv-decor-items');
+    this.decor.append(list);
     for (const it of state.items.filter((i) => state.group === 'all' || i.group === state.group)) {
       const b = h('button', !state.pickup && state.selected === it.id ? 'on' : '', `${it.icon} ${it.name} ×${it.qty}`);
       b.type = 'button';
       b.onclick = () => handlers.select(it.id);
-      this.decor.append(b);
+      list.append(b);
     }
-    const pick = h('button', state.pickup ? 'on' : '', '🧺 Ranger un meuble');
+    const pick = h('button', state.pickup ? 'on rv-decor-pick' : 'rv-decor-pick', '🧺 Ranger un meuble');
     pick.type = 'button';
     pick.onclick = handlers.pickup;
     const done = h('button', 'rv-decor-done', 'Terminer (F)');
     done.type = 'button';
     done.onclick = handlers.done;
-    this.decor.append(pick, done);
+    list.append(pick, done);
     if (state.status) this.decor.append(h('div', 'rv-decor-status', state.status));
   }
 }

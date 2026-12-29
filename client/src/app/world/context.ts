@@ -1,5 +1,5 @@
 import * as T from 'three';
-import type { BallMessage } from '@rivecourt/shared';
+import type { BallMessage, PlaceVisit } from '@rivecourt/shared';
 import { Assets } from '../core/assets';
 import { Sfx } from '../core/audio';
 import { Colliders } from '../core/colliders';
@@ -12,6 +12,7 @@ import { LampField } from './lamps';
 import { Interiors } from './interiors';
 import { Rect } from './layout';
 import type { Quests } from './quests';
+import type { ProgressSync } from './progress';
 import type { RandomEvents } from './events';
 
 export interface Interactable {
@@ -143,6 +144,8 @@ export interface Ctx {
   /** crée un habitant en cours de partie (pièces construites à la demande) */
   spawnNpc?: (sp: NpcSpawn) => void;
   quests?: Quests;
+  /** synchronisation avec le serveur des premiers pas, des quêtes en cours et des lieux visités */
+  progress?: ProgressSync;
   randomEvents?: RandomEvents;
   /** terrain de foot du parc : en ligne, le ballon est simulé par le serveur (`kick` : envoi d'une frappe) */
   pitch?: {
@@ -186,6 +189,10 @@ export interface Ctx {
     sellGoods?: (shop: string, done: (ok: boolean) => void) => boolean;
     /** enregistre la visite d'un lieu (badge affiché dans l'interface) */
     visit: (id: string, icon: string, label: string) => void;
+    /** lieux visités (pour la sauvegarde du serveur) */
+    exportVisited: () => PlaceVisit[];
+    /** reprend les lieux visités sur un autre appareil : badges ajoutés sans annonce */
+    restoreVisited: (list: PlaceVisit[]) => void;
   };
 }
 

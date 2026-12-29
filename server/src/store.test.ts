@@ -44,6 +44,11 @@ function suite(
       p.collected = [1, 5];
       p.collection = ['carpe', 'cepe'];
       p.questsDone = ['croissants'];
+      p.progress = {
+        guide: { done: ['move', 'coin'], closed: false },
+        quests: [{ id: 'minou', step: 0, count: 0, seen: [], taken: [] }],
+        visited: [{ id: 'cinema', icon: '🎬', label: 'Le cinéma' }],
+      };
       p.claims = { 'npc:Rita': 123 };
       p.earned = [[5, 2]];
       p.pos = { x: 1.5, y: 0, z: -3, yaw: 2 };

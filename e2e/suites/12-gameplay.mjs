@@ -254,7 +254,7 @@ export default async function (browser, t) {
     group0,
   );
   const selected = await a.evaluate(
-    () => !!document.querySelector('.rv-decor > button.on:not(.rv-decor-done)'),
+    () => !!document.querySelector('.rv-decor-items > button.on:not(.rv-decor-done)'),
   );
   t.check('l’objet choisi est mis en évidence dans la liste', selected);
   const pos1 = await a.evaluate(() => window.__village.player.pos.toArray());

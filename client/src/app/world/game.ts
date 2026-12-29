@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { rand } from '../core/rng';
+import { PROGRESS_LIMITS, type PlaceVisit } from '@rivecourt/shared';
 import { Ctx } from './context';
 
 /** Pièces dorées à collectionner, feu d'artifice offert par le maire, sons d'ambiance (oiseaux le jour, hulotte la nuit). */
@@ -62,9 +63,21 @@ export function buildGame(ctx: Ctx) {
     return true;
   };
   const visited = g.visited;
+  const places = new Map<string, PlaceVisit>();
+  g.exportVisited = () => [...places.values()].slice(0, PROGRESS_LIMITS.visited);
+  g.restoreVisited = (list) => {
+    for (const p of list) {
+      if (visited.has(p.id)) continue;
+      visited.add(p.id);
+      places.set(p.id, p);
+      ctx.hud.addBadge(p.icon, p.label);
+    }
+  };
   g.visit = (id, icon, label) => {
     if (visited.has(id)) return;
     visited.add(id);
+    places.set(id, { id, icon, label });
+    ctx.progress?.changed();
     ctx.hud.addBadge(icon, label);
     ctx.hud.toast(`${icon} Nouveau lieu visité : ${label} (${visited.size})`, 3000);
     ctx.sfx.melody([784, 988, 1175], 0.1);

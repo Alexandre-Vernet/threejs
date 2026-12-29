@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { QUEST_REWARDS } from '@rivecourt/shared';
+import { QUEST_REWARDS, mergeQuests, type QuestProgress } from '@rivecourt/shared';
 import { QuestView } from '../ui/hud';
 import { Ctx, MinimapDot } from './context';
 import { NpcRef, Npcs } from './npcs';
@@ -72,7 +72,7 @@ export const QUESTS: QuestDef[] = [
     id: 'gertrude', giver: 'Pr Lumen', icon: '🪐', title: 'Rendez-vous avec Gertrude', coins: 3,
     desc: 'Observer la planète aux anneaux au télescope, la nuit.',
     offer: 'Gertrude, ma planète, est visible dès la nuit tombée. Regardez-la dans le télescope de la terrasse et centrez-la bien dans l\'oculaire ! (Quête acceptée)',
-    remind: 'Attendez la nuit, puis regardez au télescope (touche T pour accélérer le temps, Y pour avancer de 3 h).',
+    remind: 'Attendez la nuit (l\'horloge est en haut à gauche), puis regardez au télescope de la terrasse.',
     steps: [{ kind: 'event', event: 'planet', text: 'Observez la planète aux anneaux au télescope (de nuit)' }],
     thanks: 'Magnifique, n\'est-ce pas ? Vous avez l\'œil d\'un astronome !',
   },
@@ -137,7 +137,7 @@ export const QUESTS: QuestDef[] = [
     id: 'musee', giver: 'Mme Monet', icon: '🖼️', title: 'Visite privée', coins: 2,
     desc: 'Découvrir l\'intérieur du musée.',
     offer: 'Personne ne regarde plus mes tableaux ! Entrez dans le musée et admirez-les : ils ont tant à dire. (Quête acceptée)',
-    steps: [{ kind: 'event', event: 'enter', prefix: 'civic:museum', text: 'Entrez dans le musée (ouvert de 9 h à 19 h)' }],
+    steps: [{ kind: 'event', event: 'enter', prefix: 'civic:museum', text: 'Entrez dans le musée (ouvert jour et nuit)' }],
     thanks: 'Vous voyez ? « Rond-point sous la neige » est un chef-d\'œuvre. Merci de votre visite.',
   },
   {
@@ -244,6 +244,7 @@ export class Quests {
 
   constructor(private ctx: Ctx, private npcs: Npcs) {
     this.load();
+    ctx.hud.onJournalClose = () => this.toggleJournal();
     // événements du jeu qui font avancer les quêtes
     const events = new Set<string>(['visit']);
     for (const q of QUESTS) for (const s of q.steps) if (s.kind === 'event') events.add(s.event);
@@ -417,6 +418,7 @@ export class Quests {
   private changed() {
     this.save();
     this.refresh();
+    this.ctx.progress?.changed();
   }
 
   private refresh() {
@@ -532,6 +534,31 @@ export class Quests {
       changed = true;
     }
     if (changed) this.changed();
+  }
+
+  /** Quêtes en cours, pour la sauvegarde du serveur (voir `ProgressSync`). */
+  export(): QuestProgress[] {
+    return this.active.map((st) => ({ id: st.id, step: st.step, count: st.count, seen: [...st.seen], taken: [...st.taken] }));
+  }
+
+  /**
+   * Ajoute les quêtes en cours du serveur (acceptées sur un autre appareil) aux nôtres ; une quête présente des deux
+   * côtés garde son état le plus avancé. Mêmes règles de validité que le chargement local.
+   */
+  mergeActive(list: QuestProgress[]) {
+    const merged = mergeQuests(this.export(), list, [...this.done]);
+    const next: State[] = [];
+    for (const st of merged) {
+      const def = BY_ID.get(st.id);
+      if (!def || st.step >= this.steps(def).length) continue;
+      next.push({ id: st.id, step: st.step, count: st.count, seen: [...st.seen], taken: [...st.taken] });
+    }
+    if (JSON.stringify(next) === JSON.stringify(this.active)) return;
+    for (const st of this.active) this.clearItems(st.id);
+    this.active = next;
+    for (const st of this.active) this.enterStep(st, true);
+    this.save();
+    this.refresh();
   }
 
   // ---------- sauvegarde ----------

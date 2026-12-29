@@ -42,6 +42,7 @@ import { Interiors } from './interiors';
 import { Multiplayer } from './multiplayer';
 import { Guide } from '../ui/guide';
 import { Quests } from './quests';
+import { ProgressSync } from './progress';
 import { RandomEvents } from './events';
 import { Effects } from './effects';
 import { Environment, Weather } from './environment';
@@ -164,7 +165,7 @@ export class Village {
       lamps: new LampField(), noTree: [], pavedAreas: [], obstacles: [], npcSpawns: [], crowds: [], treeZones: [],
       water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [],
       game: {
-        coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, setCoins: () => undefined, restoreCollected: () => undefined, visit: () => undefined,
+        coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, setCoins: () => undefined, restoreCollected: () => undefined, visit: () => undefined, exportVisited: () => [], restoreVisited: () => undefined,
         visited: new Set<string>(),
         museum: { exhibits: new Map<string, string>(), owned: () => 0 },
         emit: (event, arg) => {
@@ -287,7 +288,7 @@ export class Village {
       this.touch?.setAction(ACTIONS[i]!.icon, ACTIONS[i]!.name);
     };
     // mode en ligne : écran de connexion (?offline dans l'URL pour s'en passer)
-    new Guide(ctx, () => this.player.pos);
+    ctx.progress = new ProgressSync(ctx, new Guide(ctx, () => this.player.pos));
     this.multiplayer = new Multiplayer(ctx, this.player, this.canvas, this.input);
     if (this.circuit && this.race) this.multiplayer.attachCircuit(this.circuit, this.race);
     const mp = this.multiplayer;

@@ -112,7 +112,7 @@ des rues du village et les 22 du **quartier des Tilleuls** (voir plus bas), de c
 * **Accès** (tableau au mur) : ouvert à tous, ouvert aux amis et à une liste de pseudos, ou fermé.
 * **Boîte aux lettres** : devant votre porte, elle reçoit les lettres (avec un cadeau en pièce jointe) des autres joueurs, qui peuvent vous écrire depuis celle de votre logement. L'écriteau au-dessus de la porte affiche « Villa de … », « Château de … », etc.
 
-Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion.
+Le profil (pseudo, personnage, pièces, poches, pièces dorées ramassées, dernière position, **quêtes en cours et terminées, objectifs des « premiers pas », lieux visités**) est **conservé côté serveur** : il est lié à un jeton stocké dans votre navigateur, sans compte ni mot de passe. Pour le retrouver sur un autre appareil, collez votre code de récupération dans « J'ai déjà un profil » sur l'écran de connexion : la partie reprend exactement là où elle s'était arrêtée (la liste des premiers pas ne revient pas, les quêtes en cours gardent leur étape et leurs objets déjà ramassés, les badges de lieux sont rétablis). Les ensembles qui ne font que grossir sont réunis entre appareils, une quête garde son état le plus avancé.
 Le serveur fait foi pour l'argent (les récompenses de quêtes sont versées une seule fois par profil, au montant d'une table du serveur) : les dépenses, achats et récompenses sont vérifiés (solde jamais négatif, pièce dorée ramassable une seule fois, récompenses plafonnées par source et par heure).
 Le serveur filtre les mots interdits, limite le débit du chat, et réduit au silence 10 minutes un joueur signalé par 3 autres.
 Variables du serveur : `PORT` (3001), `MAX_PLAYERS` (16 max), `ALLOWED_ORIGINS` (origines WebSocket autorisées, séparées par des virgules), `TRUST_PROXY=1` (derrière nginx), `MAX_PER_IP` (4), `DB_PATH` (fichier SQLite des profils ; sans lui, les profils sont gardés en mémoire seulement), `ADMIN_TOKENS` / `ADMIN_KEY` (modération), `BACKUP_DIR` (sauvegardes). La liste complète, la supervision, les sauvegardes, le plan de reprise et les commandes de modération sont dans [docs/EXPLOITATION.md](docs/EXPLOITATION.md). Test de charge : `npm run load-test -w server` (voir le même guide).
@@ -157,9 +157,19 @@ Tout se joue aussi au doigt (paysage ou portrait) : joystick à gauche (pousser 
 regarder, boutons ✋ Action (parler, entrer, conduire, monter en voiture…), sauter, s'accroupir, ❄️ Lancer (🛋️ Poser
 en décoration), et en voiture frein, turbo, klaxon, radio. En ligne : 💬 chat, 🎒 poches, 👥 joueurs (avec le code de
 récupération). Le menu ☰ regroupe le reste et s'adapte au contexte : émotes, amis, journal de quêtes, photo, mode
-vol, temps et météo (hors ligne), carte, réglages du son, aide, plein écran, et selon le moment « Appeler ma voiture », « Décorer ma maison »,
-« Tourner le meuble », « Terminer la décoration », « Mes passagers ». L'aide (`I` ou ☰ « Aide ») existe dans les deux
-versions.
+vol, carte, réglages du son, aide, plein écran, et selon le moment « Appeler ma voiture », « Décorer ma maison »,
+« Tourner le meuble », « Terminer la décoration », « Mes passagers » ; « Vitesse du temps », « +3 heures » et « Météo »
+n'apparaissent qu'en solo (en ligne, le temps est commun à tous). Le menu défile au doigt quand il déborde (petit écran,
+navigateur sans plein écran), avec une barre de défilement jaune toujours visible. L'aide (`I` ou ☰ « Aide ») existe dans
+les deux versions.
+
+L'interface est **épurée** pour ne rien recouvrir : en haut à gauche l'horloge et les pièces, puis **une ligne par
+objectif** (prochaine étape des « premiers pas », quête en cours avec « +N » s'il y en a d'autres ; le détail est dans le
+journal, ☰ « Journal de quêtes », qui défile et se ferme par sa croix) ; en haut à droite la minimap et les accès rapides
+💬 🎒 👥 ; la discussion s'affiche entre le joystick et les boutons ; en décoration, une bande en haut de l'écran
+(rayons et articles qui défilent de côté, « Terminer » en tête) remplace la liste verticale.
+
+Les **boutiques et lieux publics sont ouverts jour et nuit** : aucun texte (quêtes, dialogues) ne parle d'horaires.
 
 URL utiles : `?offline` (pas de connexion au serveur), `?debug` (compteur d'images par seconde et de dessins en bas de l'écran, `window.__village` pour les tests),  `?hour=21` (heure), `?weather=snow`, `?pos=x,z,capEnDegrés`, `?freeze=1` (fige l'heure), `?event=thief` (déclenche un événement : `stars`, `balloons`, `thief`, `rainbow`, `fire`, `coins`, `ufo`).
 

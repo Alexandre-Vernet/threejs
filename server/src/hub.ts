@@ -16,6 +16,7 @@ import {
   ROD_DURABILITY,
   dayIndex,
   encodeSnap,
+  mergeProgress,
   nicknameKey,
   normalizeNickname,
   parseClientMessage,
@@ -129,6 +130,8 @@ interface Session {
   offerBucket: TokenBucket;
   /** frappes dans le ballon */
   kickBucket: TokenBucket;
+  /** sauvegarde de la progression (premiers pas, quêtes en cours) : quelques envois par minute suffisent */
+  progressBucket: TokenBucket;
   /** voiture du joueur : où elle est garée (ou roule), et la place de parking qui lui a été attribuée */
   car?: CarPose;
   carSlot?: number;
@@ -240,6 +243,7 @@ export class Hub {
       emoteBucket: new TokenBucket(2, 1 / 2, this.now),
       offerBucket: new TokenBucket(8, 2, this.now),
       kickBucket: new TokenBucket(4, 5, this.now),
+      progressBucket: new TokenBucket(10, 1 / 2, this.now),
       lastChat: null,
       mutedUntil: 0,
       admin: false,
@@ -291,6 +295,12 @@ export class Hub {
         return this.wallet(s, economy.earn(s.profile!, msg.source, msg.amount, this.now()));
       case 'collect':
         return this.wallet(s, economy.collect(s.profile!, msg.coin));
+      case 'progress': {
+        if (!s.progressBucket.take()) return;
+        const p = s.profile!;
+        p.progress = mergeProgress(p.progress, msg.progress, p.questsDone);
+        return this.persist(s);
+      }
       case 'buy':
         return this.wallet(s, economy.buy(s.profile!, msg.shop, msg.item), msg.rid);
       case 'discard':
@@ -506,6 +516,7 @@ export class Hub {
       depleted: this.spots.depleted(),
       collection: s.profile!.collection,
       questsDone: s.profile!.questsDone,
+      progress: s.profile!.progress,
       museum: this.exhibitList(),
       homes: this.housing.summaries(),
       myHome: this.housing.byOwner(s.profile!.tokenHash)?.plot ?? null,

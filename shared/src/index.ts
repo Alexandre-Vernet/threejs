@@ -7,6 +7,7 @@ export * from './items';
 export * from './nickname';
 export * from './protocol';
 export * from './quests';
+export * from './progress';
 export * from './social';
 export * from './minigames';
 export * from './seasons';

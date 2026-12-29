@@ -50,6 +50,9 @@ export class TouchControls {
   private joyBase = document.createElement('div');
   private joyKnob = document.createElement('div');
   private menu = document.createElement('div');
+  /** barre de défilement du menu ☰ (les barres natives sont invisibles sur téléphone) */
+  private scroller = document.createElement('div');
+  private scrollThumb = document.createElement('div');
   private rotate = document.createElement('div');
   private joyId: number | null = null;
   private joyX = 0;
@@ -139,12 +142,11 @@ export class TouchControls {
       ['📜', 'Journal de quêtes', () => this.input.tapVirtual('journal')],
       ['📸', 'Photo', () => this.input.tapVirtual('photo')],
       ['🕊️', 'Mode vol', () => this.input.tapVirtual('fly')],
-      ['⏩', 'Vitesse du temps', () => this.input.tapVirtual('time')],
-      ['🕒', '+3 heures', () => this.input.tapVirtual('skipTime')],
-      ['🌦️', 'Météo', () => this.input.tapVirtual('weather')],
+      // le temps et la météo sont communs à tous en ligne : ces trois entrées ne servent qu'en solo
+      ['⏩', 'Vitesse du temps', () => this.input.tapVirtual('time'), (c) => !c.online],
+      ['🕒', '+3 heures', () => this.input.tapVirtual('skipTime'), (c) => !c.online],
+      ['🌦️', 'Météo', () => this.input.tapVirtual('weather'), (c) => !c.online],
       ['🗺️', 'Carte', () => this.input.tapVirtual('map')],
-      ['📯', 'Klaxon', () => this.input.tapVirtual('horn')],
-      ['📻', 'Radio (voiture)', () => this.input.tapVirtual('radio')],
       ['🔊', 'Réglages du son', () => this.input.tapVirtual('sound')],
       ['❔', 'Aide', () => this.input.tapVirtual('help')],
       // triche du mode hors ligne : en ligne, le serveur tient les comptes
@@ -156,7 +158,8 @@ export class TouchControls {
       b.type = 'button';
       b.className = 'menu-item';
       b.innerHTML = `<span>${icon}</span>${label}`;
-      this.bindTap(b, () => {
+      // l'entrée se déclenche au relâchement : un glissement du doigt fait défiler le menu sans rien choisir
+      this.bindScrollTap(b, () => {
         fn();
         if (label !== 'Plein écran' && label !== 'Tourner le meuble') this.toggleMenu(false);
       });
@@ -164,6 +167,12 @@ export class TouchControls {
       this.menuItems.push({ el: b, when });
     }
     r.appendChild(this.menu);
+    this.scroller.className = 'menu-scroller hidden';
+    this.scrollThumb.className = 'menu-scroller-thumb';
+    this.scroller.appendChild(this.scrollThumb);
+    r.appendChild(this.scroller);
+    this.on(this.menu, 'scroll', () => this.updateScroller(), { passive: true });
+    this.on(window, 'resize', () => this.updateScroller());
 
     // message « tournez votre téléphone »
     this.rotate.className = 'rotate-hint';
@@ -192,6 +201,55 @@ export class TouchControls {
       e.stopPropagation();
       fn();
     });
+  }
+
+  /**
+   * Toucher qui ne déclenche qu'au relâchement, et seulement si le doigt n'a pas glissé : pour les éléments d'une
+   * zone défilante (menu ☰), où `touchstart` + `preventDefault` empêcheraient de faire défiler.
+   */
+  private bindScrollTap(el: HTMLElement, fn: () => void) {
+    let from: { x: number; y: number } | null = null;
+    this.on(el, 'touchstart', (e) => {
+      e.stopPropagation();
+      const t = (e as TouchEvent).changedTouches[0];
+      from = { x: t?.clientX ?? 0, y: t?.clientY ?? 0 };
+      this.input.lastTouch = performance.now();
+    }, { passive: true });
+    this.on(el, 'touchmove', (e) => {
+      const t = (e as TouchEvent).changedTouches[0];
+      if (from && t && Math.hypot(t.clientX - from.x, t.clientY - from.y) > TAP_PX) from = null;
+    }, { passive: true });
+    this.on(el, 'touchcancel', () => (from = null), { passive: true });
+    this.on(el, 'touchend', (e) => {
+      this.input.lastTouch = performance.now();
+      if (!from) return;
+      from = null;
+      e.preventDefault();
+      e.stopPropagation();
+      fn();
+    }, { passive: false });
+    this.on(el, 'click', (e) => {
+      if (performance.now() - this.input.lastTouch < 800) return;
+      e.stopPropagation();
+      fn();
+    });
+  }
+
+  /** Place la poignée de la barre de défilement du menu ; elle n'apparaît que si le menu déborde. */
+  private updateScroller() {
+    const m = this.menu;
+    const open = !m.classList.contains('hidden');
+    const overflow = m.scrollHeight - m.clientHeight;
+    this.scroller.classList.toggle('hidden', !open || overflow <= 2);
+    if (!open || overflow <= 2) return;
+    const r = m.getBoundingClientRect();
+    const track = r.height - 24;
+    const thumb = Math.max(28, (m.clientHeight / m.scrollHeight) * track);
+    this.scroller.style.left = `${r.right - 11}px`;
+    this.scroller.style.top = `${r.top + 12}px`;
+    this.scroller.style.height = `${track}px`;
+    this.scrollThumb.style.height = `${thumb}px`;
+    this.scrollThumb.style.transform = `translateY(${(m.scrollTop / overflow) * (track - thumb)}px)`;
   }
 
   private button(parent: HTMLElement, id: string, icon: string, cls: string, action: Action | undefined, hold: boolean, tap?: () => void): Btn {
@@ -233,6 +291,8 @@ export class TouchControls {
       for (const it of this.menuItems) it.el.hidden = !!it.when && !it.when(c);
     }
     this.menu.classList.toggle('hidden', !open);
+    if (open) this.menu.scrollTop = 0;
+    this.updateScroller();
   }
 
   private fullscreen() {
