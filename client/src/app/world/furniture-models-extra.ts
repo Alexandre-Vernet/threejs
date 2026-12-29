@@ -122,7 +122,8 @@ export const EXTRA_BUILDERS: Record<string, Builder> = {
     bx(g, w - 1.7, 0.14, 0.8, light, -0.35, 0.57, back + 0.05);
     bx(g, 0.78, 0.14, d - 1.4, light, w / 2 - 0.55, 0.57, 0.2 + 0.1);
     for (const x of [-w / 2 + 0.3, w / 2 - 0.4]) bx(g, 0.3, 0.3, 0.1, lighter(c, 0.4), x, 0.78, back + 0.25).rotation.z = 0.25;
-    legs(g, w - 0.1, d - 0.1, 0.1, DARK, 0.03);
+    // trois pieds : le quatrième coin (devant à gauche) est le vide de l'angle, il ne porterait rien
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1]] as const) bx(g, 0.06, 0.1, 0.06, DARK, sx * (w / 2 - 0.15), 0.05, sz * (d / 2 - 0.15));
   },
   chesterfield: (g, w, d, def) => {
     const c = tintOr(def, 0x7b2d26), dark = darker(c, 0.7);

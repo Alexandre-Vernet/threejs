@@ -289,20 +289,14 @@ describe('accès', () => {
   });
 });
 
-describe('établi', () => {
-  it('fabrique un meuble avec des trouvailles', () => {
-    housing.claim(alice, 0);
-    alice.inventory = [{ id: 'luciole', qty: 4 }];
-    assert.deepEqual(housing.craft(alice, 'lampe_lucioles'), { ok: true, item: 'lampe_lucioles' });
-    assert.equal(countItem(alice.inventory, 'luciole'), 1);
-    assert.equal(countItem(alice.inventory, 'lampe_lucioles'), 1);
-  });
-
-  it('refuse sans ingrédients, sans maison ou avec une recette inconnue', () => {
-    assert.deepEqual(housing.craft(alice, 'vase'), { ok: false, error: 'no-home' });
-    housing.claim(alice, 0);
-    assert.deepEqual(housing.craft(alice, 'vase'), { ok: false, error: 'missing' });
-    assert.deepEqual(housing.craft(alice, 'inconnue'), { ok: false, error: 'unknown' });
+describe('animaux dans la vue d’une maison', () => {
+  it('la vue reprend les animaux du propriétaire, pour tous les visiteurs', () => {
+    const home = housing.claim(alice, 0);
+    assert.ok(home.ok);
+    const pets = [{ kind: 'chat', name: 'Minou' }];
+    assert.deepEqual(housing.view(home.home, 'hash-Alice', pets).pets, pets);
+    assert.deepEqual(housing.view(home.home, 'hash-Bob', pets).pets, pets);
+    assert.deepEqual(housing.view(home.home, 'hash-Bob').pets, []);
   });
 });
 

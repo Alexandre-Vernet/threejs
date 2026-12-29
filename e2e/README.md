@@ -36,6 +36,7 @@ bilan par suite ; le code de sortie est 1 si une vérification échoue.
 | `14-sync` | même profil sur PC, téléphone puis navigateur vierge : premiers pas cochés, guide fermé, quêtes en cours (reprises, terminée qui ne revient pas), lieux visités avec leur badge |
 | `15-mayor` | feu d'artifice du maire à prix fixe : trop peu de pièces (rien n'est pris, il dit combien il en manque), annonce du prix sans rien prendre, confirmation en lui reparlant (exactement 5 pièces, solde du serveur identique), pas de seconde facture pendant le spectacle |
 | `16-roads` | la route est libre (aucun collider sur les avenues ni l'anneau du rond-point), lance à incendie de la caserne sur le trottoir et toujours utilisable, hôtel : on traverse la porte tambour sans collision (garde-corps du toit seulement retenu depuis le toit) |
+| `17-pets` | animalerie : fiche et aperçu en image de chaque article avant l'achat, adoption refusée sans maison (message clair, rien de débité), adoption (prix exact, animal dans la maison), promenade d'une minute sans jamais entrer dans un meuble ni sortir de la pièce, caresse puis jeu, nourrir les poissons, limite de quatre animaux, visiteur qui les voit, reconnexion ; au téléphone : fiche qui tient à l'écran (paysage et portrait), joystick masqué, achat au doigt |
 
 ## Écrire une suite
 

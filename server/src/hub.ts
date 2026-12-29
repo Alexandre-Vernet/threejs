@@ -40,6 +40,7 @@ import {
 import * as activities from './activities';
 import { WorldClock } from './clock';
 import * as economy from './economy';
+import * as pets from './pets';
 import { Festivals } from './festivals';
 import { Football, Races, Rides, besideCar } from './minigames';
 import {
@@ -356,11 +357,8 @@ export class Hub {
           this.housing.settings(s.profile!, msg.perm, msg.allowed),
           false,
         );
-      case 'craft': {
-        const r = this.housing.craft(s.profile!, msg.recipe);
-        if (!r.ok) return this.homeResult(s, 'craft', r, undefined, msg.rid);
-        return this.wallet(s, { ok: true, item: r.item }, msg.rid);
-      }
+      case 'adopt':
+        return this.onAdopt(s, msg.kind, msg.rid);
       case 'mail':
         return this.onMail(s, msg.plot, msg.text, msg.item);
       case 'mailTake': {
@@ -870,6 +868,7 @@ export class Hub {
     if (result.ok && result.item) msg.item = result.item;
     if (result.ok && result.gained !== undefined) msg.gained = result.gained;
     if (result.ok && result.isNew) msg.isNew = true;
+    if (result.ok && result.pet) msg.pet = result.pet;
     if (result.ok && result.broken) {
       msg.broken = true;
       if (result.tool) msg.tool = result.tool;
@@ -911,7 +910,7 @@ export class Hub {
     for (const t of this.players.values()) {
       const mine = t.profile?.tokenHash === home.ownerHash;
       if (mine || t.viewing === home.plot)
-        t.conn.send({ t: 'home', view: this.housing.view(home, t.profile!.tokenHash) });
+        t.conn.send({ t: 'home', view: this.viewOf(home, t.profile!.tokenHash) });
     }
   }
 
@@ -968,7 +967,26 @@ export class Hub {
     const r = this.housing.visit(plot, s.profile!.tokenHash, s.name);
     if (!r.ok) return this.homeResult(s, 'visit', r, plot);
     s.viewing = plot;
-    s.conn.send({ t: 'home', view: this.housing.view(r.home, s.profile!.tokenHash) });
+    s.conn.send({ t: 'home', view: this.viewOf(r.home, s.profile!.tokenHash) });
+  }
+
+  /** Maison telle que la voit `viewerHash`, avec les animaux de son propriétaire (en ligne ou non). */
+  private viewOf(home: HomeRecord, viewerHash: string) {
+    const owner =
+      this.playerByHash(home.ownerHash)?.profile ?? this.store.findByToken(home.ownerHash);
+    return this.housing.view(home, viewerHash, owner?.pets ?? []);
+  }
+
+  /** Adoption d'un animal : débit, ajout au profil, puis la maison est renvoyée à ceux qui s'y trouvent. */
+  private onAdopt(s: Session, kind: string, rid: number) {
+    if (!s.offerBucket.take()) return this.wallet(s, { ok: false, error: 'cooldown' }, rid);
+    const hasHome = !!this.housing.byOwner(s.profile!.tokenHash);
+    const r = pets.adopt(s.profile!, hasHome, kind, this.rng());
+    this.wallet(s, r, rid);
+    if (!r.ok) return;
+    this.log(`🐾 ${s.name} adopte ${r.pet?.name} (${kind})`);
+    const home = this.housing.byOwner(s.profile!.tokenHash);
+    if (home) this.pushHome(home);
   }
 
   /** Suite d'une pose, d'un rangement ou d'un réglage : poches (si besoin) et maison mises à jour pour tous les présents. */

@@ -1,4 +1,5 @@
 import { furnitureDef, wallHeightRange, wallSpan, type FurnitureDef } from './furniture';
+import type { PetInfo } from './pets';
 
 /** Maisons des joueurs : parcelles, meubles, règles de placement et d'accès. Partagé par le client et le serveur. */
 
@@ -65,9 +66,6 @@ export const doorZone = (w: number, d: number) => ({
 });
 export const DOOR_ZONE = doorZone(HOME_W, HOME_D);
 
-/** Cases occupées par l'établi (coin nord-ouest de la pièce) : on n'y pose pas de meuble. */
-export const WORKBENCH_ZONE = { x0: 0, x1: 3, z0: 0, z1: 1 } as const;
-
 export type HomePerm = 'open' | 'friends' | 'closed';
 export const HOME_PERMS: readonly HomePerm[] = ['open', 'friends', 'closed'];
 
@@ -76,20 +74,6 @@ export const MAX_ALLOWED = 12;
 export const MAIL_MAX_LENGTH = 140;
 /** Nombre maximal de lettres dans une boîte aux lettres. */
 export const MAILBOX_CAPACITY = 20;
-
-/** Recettes de l'établi : des trouvailles deviennent un meuble unique. */
-export interface CraftRecipe {
-  id: string;
-  furniture: string;
-  needs: Readonly<Record<string, number>>;
-}
-
-export const CRAFTS: readonly CraftRecipe[] = [
-  { id: 'aquarium', furniture: 'aquarium', needs: { carpe: 1, gardon: 2 } },
-  { id: 'lampe_lucioles', furniture: 'lampe_lucioles', needs: { luciole: 3 } },
-  { id: 'vase', furniture: 'vase', needs: { rose: 1, tulipe: 1, marguerite: 1 } },
-  { id: 'vitrine_fossile', furniture: 'vitrine_fossile', needs: { ammonite: 2 } },
-];
 
 /** Meubles offerts à l'emménagement. */
 export const STARTER_FURNITURE: readonly { id: string; qty: number }[] = [
@@ -120,8 +104,7 @@ export function footprint(
   return rot % 2 === 0 ? { w: def.fw, d: def.fd } : { w: def.fd, d: def.fw };
 }
 
-export type PlaceError =
-  'unknown' | 'bounds' | 'door' | 'reserved' | 'overlap' | 'rotation' | 'wall' | 'height';
+export type PlaceError = 'unknown' | 'bounds' | 'door' | 'overlap' | 'rotation' | 'wall' | 'height';
 
 const overlaps = (
   a: { x: number; z: number; w: number; d: number },
@@ -185,20 +168,11 @@ export function checkPlacement(
     const range = wallHeightRange(def, size.h ?? DEFAULT_ROOM_H);
     if (y < range.min || y > range.max) return 'height';
   }
-  // un lustre est suspendu au plafond : la porte et l'établi ne le gênent pas
+  // un lustre est suspendu au plafond : la porte ne le gêne pas
   if (def.layer !== 'ceiling') {
     const door = doorZone(size.w, size.d);
     if (overlaps(box, { x: door.x0, z: door.z0, w: door.x1 - door.x0, d: door.z1 - door.z0 }))
       return 'door';
-    if (
-      overlaps(box, {
-        x: WORKBENCH_ZONE.x0,
-        z: WORKBENCH_ZONE.z0,
-        w: WORKBENCH_ZONE.x1 - WORKBENCH_ZONE.x0,
-        d: WORKBENCH_ZONE.z1 - WORKBENCH_ZONE.z0,
-      })
-    )
-      return 'reserved';
   }
   for (const other of placed) {
     if (other.uid === ignoreUid) continue;
@@ -228,6 +202,8 @@ export interface HomeView {
   mine: boolean;
   /** pseudos admis (visible du propriétaire seulement) */
   allowed?: string[];
+  /** animaux du propriétaire : ils vivent dans la maison et n'en sortent jamais */
+  pets: PetInfo[];
 }
 
 /** Résumé public d'une maison habitée (écriteau à la porte). */

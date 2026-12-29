@@ -769,7 +769,13 @@ describe('maisons', () => {
       send(hello(name, token));
       return { conn, send, handle };
     };
-    return { h, open, store };
+    /** crée un profil à l'avance (le Hub le retrouve à la connexion) */
+    const seed = (name: string, token: string, patch: Partial<Profile>) =>
+      store.create({
+        ...newProfile(hashToken(token), name, nicknameKey(name), 0, now),
+        ...patch,
+      });
+    return { h, open, store, seed };
   };
 
   it('emménager : le village entier voit l’écriteau, le joueur reçoit meubles et courrier', () => {
@@ -944,15 +950,61 @@ describe('maisons', () => {
     assert.equal(countItem(a.conn.last('wallet')!.inventory, 'chair'), 1);
   });
 
-  it('établi : fabrique un meuble à partir de trouvailles', () => {
-    const { h, open } = village();
-    void h;
+  it('animalerie : il faut une maison, de la place et des pièces ; l’animal rejoint la maison', () => {
+    const { open, seed, store } = village();
+    seed('Alice', 'token-alice-0001', { money: 60 });
     const a = open('Alice', 'token-alice-0001');
-    a.send({ t: 'craft', recipe: 'lampe_lucioles', rid: 1 });
-    assert.equal(a.conn.last('homeResult')?.error, 'no-home');
+    a.send({ t: 'adopt', kind: 'chat', rid: 1 });
+    assert.equal(a.conn.last('wallet')?.error, 'no-home');
+    assert.equal(a.conn.last('wallet')?.money, 60, 'rien n’est débité sans maison');
     a.send({ t: 'claim', plot: 3 });
-    a.send({ t: 'craft', recipe: 'lampe_lucioles', rid: 2 });
-    assert.equal(a.conn.last('homeResult')?.error, 'missing');
+    a.send({ t: 'adopt', kind: 'licorne', rid: 2 });
+    assert.equal(a.conn.last('wallet')?.error, 'unknown');
+    a.send({ t: 'adopt', kind: 'chat', rid: 3 });
+    const w = a.conn.last('wallet')!;
+    assert.equal(w.ok, true);
+    assert.equal(w.money, 60 - 26);
+    assert.equal(w.pet?.kind, 'chat');
+    // la maison est renvoyée avec l'animal
+    assert.deepEqual(a.conn.last('home')?.view.pets, [w.pet]);
+    // …et il est gardé dans le profil
+    a.handle.close();
+    const again = open('Alice', 'token-alice-0001');
+    again.send({ t: 'visit', plot: 3 });
+    assert.deepEqual(
+      again.conn.last('home')?.view.pets.map((p) => p.kind),
+      ['chat'],
+    );
+    assert.equal(store.findByToken(hashToken('token-alice-0001'))?.pets.length, 1);
+  });
+
+  it('animalerie : solde insuffisant, et au plus quatre animaux', () => {
+    const { open, seed } = village();
+    seed('Alice', 'token-alice-0001', { money: 5 });
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'claim', plot: 3 });
+    a.send({ t: 'adopt', kind: 'chien', rid: 1 });
+    assert.equal(a.conn.last('wallet')?.error, 'funds');
+    assert.equal(a.conn.last('wallet')?.money, 5);
+    seed('Bobby', 'token-bobby-0002', { money: 500 });
+    const b = open('Bobby', 'token-bobby-0002');
+    b.send({ t: 'claim', plot: 4 });
+    for (let i = 0; i < 4; i++) {
+      now += 1000;
+      b.send({ t: 'adopt', kind: 'hamster', rid: 10 + i });
+      assert.equal(b.conn.last('wallet')?.ok, true, `animal ${i + 1}`);
+    }
+    now += 1000;
+    b.send({ t: 'adopt', kind: 'hamster', rid: 20 });
+    assert.equal(b.conn.last('wallet')?.error, 'pets-full');
+    assert.equal(b.conn.last('wallet')?.money, 500 - 4 * 8);
+  });
+
+  it('plus d’établi : le message craft est refusé', () => {
+    const { open } = village();
+    const a = open('Alice', 'token-alice-0001');
+    a.handle.receive('{"t":"craft","recipe":"vase","rid":1}');
+    assert.equal(a.conn.last('rejected')?.reason, 'protocol');
   });
 });
 

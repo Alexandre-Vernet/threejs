@@ -33,6 +33,29 @@ export interface MenuRow {
   sub?: string;
   enabled: boolean;
   onPick: () => void;
+  /** article choisi (menu avec fiche détaillée) */
+  selected?: boolean;
+}
+
+/** Fiche de l'article choisi dans un menu d'achat : aperçu, description et bouton d'achat. */
+export interface MenuDetail {
+  title: string;
+  icon: string;
+  /** image d'aperçu (`data:`) ; absente : l'icône est affichée en grand */
+  image?: string;
+  lines: string[];
+  price: string;
+  /** remarque (« il faut une maison… ») */
+  note?: string;
+  buy: { label: string; enabled: boolean; onPick: () => void };
+}
+
+export interface MenuSpec {
+  title: string;
+  hint?: string;
+  tabs?: MenuTab[];
+  rows: MenuRow[];
+  detail?: MenuDetail;
 }
 
 export interface ChatLine {
@@ -90,7 +113,7 @@ export class OnlineUi {
   private discardAsk = 0;
   private collection = new Set<string>();
   private menu = h('div', 'rv-pockets rv-menu');
-  private menuBuild?: () => { title: string; hint?: string; tabs?: MenuTab[]; rows: MenuRow[] };
+  private menuBuild?: () => MenuSpec;
   private money = 0;
   private stacks: ItemStack[] = [];
   private recoveryCode = '';
@@ -518,26 +541,39 @@ export class OnlineUi {
   // ---------- menu (cuisine…) ----------
 
   /** Ouvre un menu d'actions ; `build` est rappelée à chaque rafraîchissement (les poches ont changé). */
-  openMenu(build: () => { title: string; hint?: string; tabs?: MenuTab[]; rows: MenuRow[] }) {
+  openMenu(build: () => MenuSpec) {
     this.menuBuild = build;
+    this.menu.replaceChildren(); // un autre menu repart en haut de sa liste
     this.menu.hidden = false;
+    // sur téléphone, le joystick et les boutons s'effacent : ils recouvraient la fiche et captaient les touchers
+    document.body.classList.add('menu-open');
     document.exitPointerLock?.();
     this.renderMenu();
   }
 
-  refreshMenu() {
-    if (this.menuBuild) this.renderMenu();
+  /** Redessine le menu ; `top` : la liste d'articles repart en haut (changement d'onglet). */
+  refreshMenu(top = false) {
+    if (!this.menuBuild) return;
+    if (top) this.menu.replaceChildren();
+    this.renderMenu();
   }
 
   closeMenu() {
     this.menuBuild = undefined;
+    this.shopScroll = 0;
+    document.body.classList.remove('menu-open');
     this.menu.hidden = true;
   }
+
+  /** défilement de la liste d'articles, gardé quand le menu est redessiné (choix d'un article, achat) */
+  private shopScroll = 0;
 
   private renderMenu() {
     const spec = this.menuBuild?.();
     if (!spec) return;
+    this.shopScroll = this.menu.querySelector('.rv-shop-list')?.scrollTop ?? 0;
     this.menu.replaceChildren();
+    this.menu.classList.toggle('rv-menu-shop', !!spec.detail);
     const title = h('div', 'rv-players-title', spec.title);
     const close = h('button', 'rv-players-close', '✕');
     close.type = 'button';
@@ -554,14 +590,39 @@ export class OnlineUi {
       }
       this.menu.append(tabs);
     }
+    // avec une fiche : la liste à gauche, l'aperçu et le bouton d'achat à droite (au-dessus en portrait)
+    const shop = spec.detail ? h('div', 'rv-shop') : undefined;
+    const list = shop ? h('div', 'rv-shop-list') : this.menu;
     for (const r of spec.rows) {
-      const row = h('button', 'rv-menu-row');
+      const row = h('button', r.selected ? 'rv-menu-row on' : 'rv-menu-row');
       row.type = 'button';
       row.disabled = !r.enabled;
       row.append(h('b', '', r.label));
       if (r.sub) row.append(h('small', '', r.sub));
       row.onclick = r.onPick;
-      this.menu.append(row);
+      list.append(row);
+    }
+    if (shop && spec.detail) {
+      const d = spec.detail;
+      const card = h('div', 'rv-shop-detail');
+      const view = h('div', 'rv-preview');
+      if (d.image) {
+        const img = h('img');
+        img.src = d.image;
+        img.alt = d.title;
+        view.append(img);
+      } else view.append(h('span', 'rv-preview-icon', d.icon));
+      card.append(view, h('b', 'rv-detail-title', d.title));
+      for (const line of d.lines) card.append(h('small', 'rv-detail-line', line));
+      if (d.note) card.append(h('small', 'rv-detail-note', d.note));
+      const buy = h('button', 'rv-buy', `${d.buy.label} — ${d.price}`);
+      buy.type = 'button';
+      buy.disabled = !d.buy.enabled;
+      buy.onclick = d.buy.onPick;
+      card.append(buy);
+      shop.append(list, card);
+      this.menu.append(shop);
+      list.scrollTop = this.shopScroll;
     }
     this.menu.append(h('div', 'rv-players-hint', spec.hint ?? 'Échap pour fermer'));
   }

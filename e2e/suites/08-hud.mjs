@@ -197,7 +197,14 @@ export default async function (browser, t) {
     JSON.stringify(ph),
   );
   await d.evaluate(() => (window.__village.player.yaw += Math.PI));
-  await sleep(2500);
+  // le rendu logiciel est lent : on attend que la caméra ait suivi le demi-tour et que la flèche apparaisse
+  await waitFor(
+    d,
+    () => [...document.querySelectorAll('.rv-marker')].some((e) => e.style.display !== 'none'),
+    null,
+    30000,
+  );
+  await sleep(500);
   const phMarkers = await markers(d);
   t.check(
     'mobile : flèche dans l’écran, hors des commandes tactiles',

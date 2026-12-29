@@ -80,6 +80,11 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   la barre des actions ; en haut à gauche, une ligne par objectif (`body.touch` dans `styles.scss`, bloc « Interface
   tactile épurée »). La suite `13-mobile-hud` vérifie les chevauchements : la relancer après tout ajout d'un panneau.
   Les boutiques sont ouvertes 24 h / 24 : ne pas écrire d'horaires dans les textes.
+- **Animaux et boutiques** : espèces et prix dans `shared/src/pets.ts` (`PETS`), liste (espèce + prénom) dans `Profile.pets`,
+  adoption par le message `adopt` (maison obligatoire, 4 au plus), `HomeView.pets` pour les visiteurs ; le client les
+  anime dans `world/pets.ts` (jamais de collision avec un meuble, jamais hors de la pièce). Le menu d'une boutique
+  (`openShop`, `MenuDetail`) montre une fiche avec **aperçu 3D** (`world/preview.ts`) avant l'achat. Il n'y a plus
+  d'établi : tout meuble a un prix et un commerce (test dans `shared/src/housing.test.ts`).
 - **La route est toujours libre** : aucune collision sur la chaussée (avenues : |x| ou |z| < `L.roadHalf`, anneau du
   rond-point entre `ringInner` et `ringOuter`) — pas de plot, borne, mobilier ni décor, même par erreur. Poser les
   objets sur les trottoirs ou en retrait. Un obstacle **en l'air** (garde-corps de toit, balcon) reçoit une base

@@ -110,6 +110,28 @@ export default async function (browser, t) {
     audit.total >= 200,
     String(audit.total),
   );
+  // le canapé d'angle n'a que trois pieds : le quatrième coin (devant à gauche) est le vide de l'angle
+  const corner = await off.evaluate(() => {
+    const out = {};
+    for (const def of window.__furniture.all.filter((d) => d.model === 'sofacorner')) {
+      const g = window.__furniture.make(def, 0, 3.4);
+      g.updateMatrixWorld(true);
+      const legs = [];
+      g.traverse((o) => {
+        const p = o.geometry?.parameters;
+        if (o.isMesh && p && Math.abs(p.height - 0.1) < 1e-6 && Math.abs(p.width - 0.06) < 1e-6)
+          legs.push(o.getWorldPosition(o.position.clone()));
+      });
+      out[def.id] = { legs: legs.length, floating: legs.filter((l) => l.x < 0 && l.z > 0).length };
+    }
+    return out;
+  });
+  t.check(
+    'canapés d’angle : trois pieds, aucun sous le vide de l’angle',
+    Object.keys(corner).length >= 2 &&
+      Object.values(corner).every((c) => c.legs === 3 && c.floating === 0),
+    JSON.stringify(corner),
+  );
   await off.close();
 
   // ---------- 2. boutiques, achats, pose (PC) ----------
@@ -165,8 +187,12 @@ export default async function (browser, t) {
       const b = [...document.querySelectorAll('.rv-menu .rv-menu-row')].find((x) =>
         x.textContent.includes(text),
       );
-      if (!b || b.disabled) return false;
+      if (!b) return false;
+      // un article se choisit dans la liste, puis s'achète depuis sa fiche
       b.click();
+      const buy = document.querySelector('.rv-menu .rv-buy');
+      if (!buy || buy.disabled) return false;
+      buy.click();
       return true;
     }, text);
   t.check('onglet « Murs »', await clickTab('Murs'));
@@ -472,11 +498,12 @@ export default async function (browser, t) {
       .find((x) => x.textContent.includes('Murs'))
       ?.click(),
   );
-  await m.evaluate(() =>
+  await m.evaluate(() => {
     [...document.querySelectorAll('.rv-menu .rv-menu-row')]
       .find((x) => x.textContent.includes('Tableau : paysage'))
-      ?.click(),
-  );
+      ?.click();
+    document.querySelector('.rv-menu .rv-buy')?.click();
+  });
   t.check(
     'mobile : achat d’un tableau',
     await waitFor(m, () =>

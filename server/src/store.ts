@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { CarPose, HomePerm, ItemStack, PlacedFurniture, Progress } from '@rivecourt/shared';
+import { sanitizePets } from '@rivecourt/shared';
+import type {
+  CarPose,
+  HomePerm,
+  ItemStack,
+  PetInfo,
+  PlacedFurniture,
+  Progress,
+} from '@rivecourt/shared';
 
 /** Profil d'un joueur : tout ce qui est conservé d'une visite à l'autre. */
 export interface Profile {
@@ -19,6 +27,8 @@ export interface Profile {
   questsDone: string[];
   /** premiers pas, quêtes en cours, lieux visités (null : aucun appareil ne l'a encore envoyée) */
   progress: Progress | null;
+  /** animaux de compagnie (ils vivent dans la maison du joueur) */
+  pets: PetInfo[];
   /** dernière place de la voiture du joueur */
   car: CarPose | null;
   /** dernière réclamation de récompense par source (ms) */
@@ -114,6 +124,7 @@ export function newProfile(
     collection: [],
     questsDone: [],
     progress: null,
+    pets: [],
     car: null,
     claims: {},
     earned: [],
@@ -267,6 +278,7 @@ interface Row {
   collection: string;
   quests: string;
   progress: string | null;
+  pets: string | null;
   car: string | null;
   claims: string;
   earned: string;
@@ -360,6 +372,8 @@ export class SqliteStore implements ProfileStore {
       this.db.exec("ALTER TABLE profiles ADD COLUMN quests TEXT NOT NULL DEFAULT '[]'");
     if (!columns.some((c) => c.name === 'progress'))
       this.db.exec('ALTER TABLE profiles ADD COLUMN progress TEXT');
+    if (!columns.some((c) => c.name === 'pets'))
+      this.db.exec('ALTER TABLE profiles ADD COLUMN pets TEXT');
     if (!columns.some((c) => c.name === 'car'))
       this.db.exec('ALTER TABLE profiles ADD COLUMN car TEXT');
   }
@@ -380,6 +394,7 @@ export class SqliteStore implements ProfileStore {
       collection: parse<string[]>(row.collection, []),
       questsDone: parse<string[]>(row.quests, []),
       progress: row.progress ? parse<Progress | null>(row.progress, null) : null,
+      pets: row.pets ? sanitizePets(parse<unknown>(row.pets, [])) : [],
       car: row.car ? parse<CarPose | null>(row.car, null) : null,
       claims: parse<Record<string, number>>(row.claims, {}),
       earned: parse<[number, number][]>(row.earned, []),
@@ -403,8 +418,8 @@ export class SqliteStore implements ProfileStore {
     try {
       this.db
         .prepare(
-          `INSERT INTO profiles (token_hash, name, name_key, avatar, money, inventory, collected, collection, quests, progress, car, claims, earned, x, y, z, yaw, created_at, last_seen)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO profiles (token_hash, name, name_key, avatar, money, inventory, collected, collection, quests, progress, pets, car, claims, earned, x, y, z, yaw, created_at, last_seen)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           p.tokenHash,
@@ -417,6 +432,7 @@ export class SqliteStore implements ProfileStore {
           JSON.stringify(p.collection),
           JSON.stringify(p.questsDone),
           p.progress ? JSON.stringify(p.progress) : null,
+          JSON.stringify(p.pets),
           p.car ? JSON.stringify(p.car) : null,
           JSON.stringify(p.claims),
           JSON.stringify(p.earned),
@@ -437,7 +453,7 @@ export class SqliteStore implements ProfileStore {
   save(p: Profile) {
     this.db
       .prepare(
-        `UPDATE profiles SET name = ?, name_key = ?, avatar = ?, money = ?, inventory = ?, collected = ?, collection = ?, quests = ?, progress = ?, car = ?, claims = ?, earned = ?,
+        `UPDATE profiles SET name = ?, name_key = ?, avatar = ?, money = ?, inventory = ?, collected = ?, collection = ?, quests = ?, progress = ?, pets = ?, car = ?, claims = ?, earned = ?,
            x = ?, y = ?, z = ?, yaw = ?, last_seen = ? WHERE token_hash = ?`,
       )
       .run(
@@ -450,6 +466,7 @@ export class SqliteStore implements ProfileStore {
         JSON.stringify(p.collection),
         JSON.stringify(p.questsDone),
         p.progress ? JSON.stringify(p.progress) : null,
+        JSON.stringify(p.pets),
         p.car ? JSON.stringify(p.car) : null,
         JSON.stringify(p.claims),
         JSON.stringify(p.earned),

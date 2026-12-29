@@ -19,6 +19,7 @@ import {
 } from './housing';
 import type { HomeError, HomePerm, HomeSummary, HomeView, MailInfo } from './housing';
 import type { ItemStack } from './items';
+import type { PetInfo } from './pets';
 import type { BallState, GoalSide, RaceView, RideError, RideView } from './minigames';
 import type { FestivalKind, FestivalScore, FestivalView, Season } from './seasons';
 import { sanitizeProgress } from './progress';
@@ -227,10 +228,10 @@ export interface HomeSettingsMessage {
   allowed: string[];
 }
 
-/** Fabrique un meuble à l'établi. */
-export interface CraftMessage {
-  t: 'craft';
-  recipe: string;
+/** Adopte un animal à l'animalerie (il faut un logement) : il rejoint la maison du joueur. */
+export interface AdoptMessage {
+  t: 'adopt';
+  kind: string;
   rid: number;
 }
 
@@ -349,7 +350,7 @@ export type ClientMessage =
   | PickupMessage
   | DiscardMessage
   | HomeSettingsMessage
-  | CraftMessage
+  | AdoptMessage
   | MailSendMessage
   | MailTakeMessage
   | MailDeleteMessage
@@ -498,6 +499,8 @@ export type WalletError =
   | 'far' // trop loin
   | 'tool' // outil manquant ou cassé
   | 'busy' // déjà en train de pêcher
+  | 'no-home' // il faut un logement (adoption)
+  | 'pets-full' // trop d'animaux
   | 'nothing'; // rien à vendre / ingrédients manquants
 
 /** État du portefeuille et des poches : envoyé après chaque opération (`ok: false` : demande refusée, l'état est celui du serveur). */
@@ -518,6 +521,8 @@ export interface WalletMessage {
   broken?: boolean;
   /** identifiant de l'outil cassé */
   tool?: string;
+  /** animal adopté */
+  pet?: PetInfo;
 }
 
 /** Étape de la pêche : en attente d'une touche, ça mord (il faut ferrer vite), poisson perdu, ou terminé. */
@@ -852,10 +857,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         return null;
       return { t: 'settings', perm: perm as HomePerm, allowed: allowed as string[] };
     }
-    case 'craft': {
-      const { recipe, rid } = data;
-      if (!isString(recipe, 40) || recipe.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
-      return { t: 'craft', recipe, rid };
+    case 'adopt': {
+      const { kind, rid } = data;
+      if (!isString(kind, 40) || kind.length === 0 || !isInt(rid, 0, 2 ** 31)) return null;
+      return { t: 'adopt', kind, rid };
     }
     case 'mail': {
       const { plot, text, item } = data;

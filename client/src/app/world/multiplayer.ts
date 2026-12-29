@@ -5,12 +5,14 @@ import {
   carColor,
   ITEMS,
   MUSEUM_ITEMS,
+  PETS,
   RECIPES,
   SHOP_BUYS,
   countItem,
   dayIndex,
   decodeSnap,
   itemDef,
+  petDef,
   seasonOf,
   sellableIn,
   shopGood,
@@ -28,9 +30,10 @@ import type { Input } from '../core/input';
 import { Activities } from './activities';
 import { tintCar } from './vehicle';
 import { HomeSystem } from './homes';
+import { Previews } from './preview';
 import { NetClient, REJECT_TEXT, defaultUrl, type NetStatus } from '../net/connection';
 import { loadMuted, loadProfile, muteKey, saveMuted, saveProfile, type Profile } from '../net/profile';
-import { OnlineUi } from '../ui/online';
+import { OnlineUi, type MenuDetail, type MenuRow } from '../ui/online';
 import type { Ctx } from './context';
 import type { Player } from './player';
 import { RemotePlayers } from './remote-players';
@@ -608,6 +611,8 @@ export class Multiplayer {
       far: '📍 Vous êtes trop loin.',
       nothing: '🛒 Rien à vendre ici, ou il vous manque des ingrédients.',
       tool: '🧰 Il vous faut le bon outil, en bon état (la quincaillerie en vend).',
+      'no-home': '🏠 Il vous faut une maison pour adopter un animal : emménagez d’abord (c’est gratuit) !',
+      'pets-full': '🐾 Votre maison est pleine : quatre animaux au maximum.',
     };
     const text = m.error ? errors[m.error] : undefined;
     if (text) hud.toast(text, 2600);
@@ -616,6 +621,12 @@ export class Multiplayer {
   /** Annonce le résultat d'une opération réussie : prise, cueillette, plat, vente, achat… */
   private announce(m: WalletMessage) {
     const hud = this.ctx.hud;
+    if (m.pet) {
+      const def = petDef(m.pet.kind);
+      hud.banner(`${def?.icon ?? '🐾'} ${m.pet.name} a rejoint votre maison !`, 'Il vous attend chez vous : caressez-le avec ✋ / E.', 5200);
+      this.ctx.sfx.melody([659, 784, 988, 1175], 0.12);
+      this.ctx.effects.sparkleBurst(this.ctx.player.pos.clone().setY(1.5), 0xff8fb1, 30);
+    }
     const def = m.item ? itemDef(m.item) : undefined;
     if (def) {
       const text: Record<string, string> = {
@@ -651,53 +662,137 @@ export class Multiplayer {
     return [...this.collection];
   }
 
+  private previews?: Previews;
+
   /**
-   * Menu d'un commerce qui vend plusieurs articles (outils, meubles, décoration). Quand l'étal est grand, des onglets
-   * séparent les rayons (salon, chambre, lumières…).
+   * Menu d'un commerce qui vend plusieurs articles (outils, meubles, décoration, animaux). Chaque article se choisit
+   * dans la liste : une fiche montre alors son aperçu en 3D, sa description et le bouton d'achat. Quand l'étal est grand,
+   * des onglets séparent les rayons (salon, chambre, lumières…).
    */
   private openShop(shop: string, keeper: string) {
     if (!this.net.online) return;
-    const offers = shopOffers(shop);
-    // rayon d'un article : celui du meuble, ou « Articles » pour le reste (outils, produits du comptoir)
-    const groupOf = (id: string) => furnitureDef(id)?.group ?? 'articles';
-    const tabs = [
-      ...(offers.some((id) => groupOf(id) === 'articles') ? [{ id: 'articles', label: '🛒 Articles' }] : []),
-      ...FURNITURE_GROUPS.filter((g) => offers.some((id) => groupOf(id) === g.id)).map((g) => ({ id: g.id as string, label: `${g.icon} ${g.label}` })),
+    // une entrée = un article du commerce (objet en poches) ou un animal à adopter
+    interface Entry {
+      key: string;
+      group: string;
+      icon: string;
+      name: string;
+      price: number;
+      sub: string;
+      lines: string[];
+      note?: string;
+      image: () => string | undefined;
+      buy: () => void;
+      buyLabel: string;
+    }
+    const previews = (this.previews ??= new Previews(this.ctx));
+    const entries: Entry[] = [];
+    if (shop === 'pets') {
+      for (const pet of PETS) {
+        entries.push({
+          key: `pet:${pet.id}`,
+          group: 'animaux',
+          icon: pet.icon,
+          name: pet.name,
+          price: pet.price,
+          sub: pet.roams ? 'se promène dans votre maison' : 'vit dans un bocal chez vous',
+          lines: [pet.blurb, 'Il vit dans votre maison et n’en sort jamais.', 'Vous pourrez le caresser et jouer avec lui.'],
+          note: this.homes.myPlot === null ? '🏠 Il vous faut une maison pour l’adopter (emménagez : c’est gratuit).' : undefined,
+          image: () => previews.pet(pet.id) || undefined,
+          buy: () => this.adopt(pet.id),
+          buyLabel: 'Adopter',
+        });
+      }
+    }
+    for (const id of shopOffers(shop)) {
+      const def = ITEMS[id]!;
+      const furniture = furnitureDef(id);
+      const layer = furniture?.layer;
+      const size = furniture
+        ? `${furniture.fw}×${furniture.fd} cases${layer === 'wall' ? ' · se pose au mur' : layer === 'ceiling' ? ' · se suspend au plafond' : layer === 'floor' ? ' · se pose au sol, sous les meubles' : ''}`
+        : '';
+      const have = countItem(this.inventory, id);
+      entries.push({
+        key: `item:${id}`,
+        group: furniture?.group ?? 'articles',
+        icon: def.icon,
+        name: def.name,
+        price: def.price ?? GOODS_PRICE,
+        sub: [def.durability ? `${def.durability} utilisations` : size, have ? `vous en avez ${have}` : ''].filter(Boolean).join(' · '),
+        lines: [
+          furniture ? `Meuble : ${size}` : def.durability ? `Outil : ${def.durability} utilisations avant de se casser` : 'Article du commerçant',
+          ...(have ? [`Vous en avez déjà ${have}`] : []),
+        ],
+        image: () => (furniture ? previews.furniture(id) || undefined : undefined),
+        buy: () => void this.ctx.game.buyGoods?.(shop, () => undefined, id),
+        buyLabel: 'Acheter',
+      });
+    }
+    const tabDefs = [
+      ...(shop === 'pets' ? [{ id: 'animaux', label: '🐾 Animaux' }] : []),
+      ...(entries.some((e) => e.group === 'articles') ? [{ id: 'articles', label: '🛒 Articles' }] : []),
+      ...FURNITURE_GROUPS.filter((g) => entries.some((e) => e.group === g.id)).map((g) => ({ id: g.id as string, label: `${g.icon} ${g.label}` })),
     ];
-    const tabbed = offers.length > 6 && tabs.length > 1;
+    const tabbed = entries.length > 6 && tabDefs.length > 1;
     // on s'ouvre sur le rayon le mieux fourni (les plantes chez le fleuriste, les lampes à la quincaillerie…)
-    const sizeOf = (id: string) => offers.filter((o) => groupOf(o) === id).length;
-    let tab = [...tabs].sort((x, y) => sizeOf(y.id) - sizeOf(x.id))[0]?.id ?? 'articles';
-    this.ui.openMenu(() => ({
-      title: `🛒 ${keeper} — articles en vente`,
-      hint: tabbed ? 'Achetez, puis placez vos achats chez vous avec F. Échap pour fermer.' : 'Les outils s’usent à chaque utilisation. Échap pour fermer.',
-      tabs: tabbed
-        ? tabs.map((t) => ({
-            label: t.label,
-            on: t.id === tab,
-            pick: () => {
-              tab = t.id;
-              this.ui.refreshMenu();
-            },
-          }))
-        : undefined,
-      rows: offers
-        .filter((id) => !tabbed || groupOf(id) === tab)
-        .map((id) => {
-          const def = ITEMS[id]!;
-          const price = def.price ?? GOODS_PRICE;
-          const have = countItem(this.inventory, id);
-          const furniture = furnitureDef(id);
-          const size = furniture ? `${furniture.fw}×${furniture.fd} cases${furniture.layer === 'wall' ? ' · se pose au mur' : furniture.layer === 'ceiling' ? ' · se suspend au plafond' : furniture.layer === 'floor' ? ' · se pose au sol, sous les meubles' : ''}` : '';
-          const detail = def.durability ? `${def.durability} utilisations` : size;
-          return {
-            label: `${def.icon} ${def.name} — ${price} 🪙`,
-            sub: [detail, have ? `vous en avez ${have}` : ''].filter(Boolean).join(' · ') || undefined,
-            enabled: this.ctx.game.coins >= price,
-            onPick: () => this.ctx.game.buyGoods?.(shop, () => undefined, id),
-          };
-        }),
-    }));
+    const sizeOf = (id: string) => entries.filter((e) => e.group === id).length;
+    let tab = [...tabDefs].sort((x, y) => sizeOf(y.id) - sizeOf(x.id))[0]?.id ?? 'articles';
+    let chosen = '';
+    this.ui.openMenu(() => {
+      const visible = entries.filter((e) => !tabbed || e.group === tab);
+      const current = visible.find((e) => e.key === chosen) ?? visible[0];
+      const coins = this.ctx.game.coins;
+      const rows: MenuRow[] = visible.map((e) => ({
+        label: `${e.icon} ${e.name} — ${e.price} 🪙`,
+        sub: e.sub || undefined,
+        enabled: true,
+        selected: e === current,
+        onPick: () => {
+          chosen = e.key;
+          this.ui.refreshMenu();
+        },
+      }));
+      const detail: MenuDetail | undefined = current && {
+        title: `${current.icon} ${current.name}`,
+        icon: current.icon,
+        image: current.image(),
+        lines: current.lines,
+        price: `${current.price} 🪙`,
+        note: current.note ?? (coins < current.price ? `Il vous manque ${current.price - coins} 🪙` : undefined),
+        buy: { label: current.buyLabel, enabled: coins >= current.price, onPick: current.buy },
+      };
+      return {
+        title: `🛒 ${keeper} — articles en vente`,
+        hint: 'Touchez un article pour le voir, puis achetez-le. Échap pour fermer.',
+        tabs: tabbed
+          ? tabDefs.map((t) => ({
+              label: t.label,
+              on: t.id === tab,
+              pick: () => {
+                tab = t.id;
+                chosen = '';
+                this.ui.refreshMenu(true);
+              },
+            }))
+          : undefined,
+        rows,
+        detail,
+      };
+    });
+  }
+
+  /** Adopte un animal : il faut un logement (sinon on l'explique), puis le serveur débite et l'installe chez le joueur. */
+  private adopt(kind: string) {
+    const hud = this.ctx.hud;
+    const def = petDef(kind);
+    if (!def) return;
+    if (!this.net.online) return void hud.toast('📡 Connexion perdue : adoption impossible pour le moment.', 2500);
+    if (this.homes.myPlot === null) {
+      this.ctx.sfx.beep(220, 0.25);
+      return void hud.banner('🏠 Il vous faut une maison', `Pour adopter ${def.name.toLowerCase() === 'poissons rouges' ? 'des poissons rouges' : `un ${def.name.toLowerCase()}`}, emménagez d’abord : une maison à louer, c’est gratuit !`, 5000);
+    }
+    if (this.ctx.game.coins < def.price) return void hud.toast(`🪙 Il vous faut ${def.price} pièces pour adopter ce compagnon.`, 2800);
+    this.net.send({ t: 'adopt', kind, rid: ++this.rid });
   }
 
   /** Menu des recettes du feu de camp. */

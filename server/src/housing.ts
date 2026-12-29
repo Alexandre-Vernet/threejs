@@ -1,5 +1,4 @@
 import {
-  CRAFTS,
   ITEMS,
   MAILBOX_CAPACITY,
   MAIL_MAX_LENGTH,
@@ -19,6 +18,7 @@ import {
   type HomeSummary,
   type HomeView,
   type MailInfo,
+  type PetInfo,
 } from '@rivecourt/shared';
 import { maskBannedWords } from './profanity';
 import type { HomeRecord, MailRecord, Profile, ProfileStore } from './store';
@@ -85,7 +85,7 @@ export class Housing {
   }
 
   /** Vue d'une maison pour `viewerHash` : le propriétaire voit aussi la liste des pseudos admis. */
-  view(home: HomeRecord, viewerHash: string): HomeView {
+  view(home: HomeRecord, viewerHash: string, pets: PetInfo[] = []): HomeView {
     const mine = home.ownerHash === viewerHash;
     return {
       plot: home.plot,
@@ -93,6 +93,7 @@ export class Housing {
       perm: home.perm,
       furniture: home.furniture.map((f) => ({ ...f })),
       mine,
+      pets: pets.map((p) => ({ ...p })),
       ...(mine ? { allowed: [...home.allowed] } : {}),
     };
   }
@@ -158,7 +159,7 @@ export class Housing {
       toHash: p.tokenHash,
       from: 'Le maire',
       text: firstHome
-        ? 'Bienvenue chez vous ! Voici quelques meubles pour commencer. Posez-les avec le mode décoration (touche F), et fabriquez-en d’autres à l’établi avec vos trouvailles.'
+        ? 'Bienvenue chez vous ! Voici quelques meubles pour commencer. Posez-les avec le mode décoration (touche F), et achetez-en d’autres chez les commerçants du village (et adoptez un animal à l’animalerie !).'
         : 'Bienvenue dans votre nouveau logement ! Vos meubles sont dans vos poches : installez-les avec le mode décoration (touche F).',
       at: this.now(),
     });
@@ -255,23 +256,6 @@ export class Housing {
     home.allowed = names;
     this.store.saveHome(home);
     return { ok: true, home };
-  }
-
-  /** Établi : transforme des trouvailles en meuble (il faut avoir une maison). */
-  craft(p: Profile, recipeId: string): HomeResult<{ item: string }> {
-    if (!this.byOwner(p.tokenHash)) return fail('no-home');
-    const recipe = CRAFTS.find((r) => r.id === recipeId);
-    if (!recipe) return fail('unknown');
-    let inventory = p.inventory;
-    for (const [id, qty] of Object.entries(recipe.needs)) {
-      const next = removeFromInventory(inventory, id, qty);
-      if (!next) return fail('missing');
-      inventory = next;
-    }
-    const withItem = addToInventory(inventory, recipe.furniture, 1);
-    if (!withItem) return fail('full');
-    p.inventory = withItem;
-    return { ok: true, item: recipe.furniture };
   }
 
   // ---------- courrier ----------

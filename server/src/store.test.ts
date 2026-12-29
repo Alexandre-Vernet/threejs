@@ -44,6 +44,10 @@ function suite(
       p.collected = [1, 5];
       p.collection = ['carpe', 'cepe'];
       p.questsDone = ['croissants'];
+      p.pets = [
+        { kind: 'chat', name: 'Minou' },
+        { kind: 'poissons', name: 'Nemo & Dory' },
+      ];
       p.progress = {
         guide: { done: ['move', 'coin'], closed: false },
         quests: [{ id: 'minou', step: 0, count: 0, seen: [], taken: [] }],

@@ -341,6 +341,8 @@ export const SHOP_GOODS: Readonly<Record<string, string>> = {
   crepes: 'crepe',
   tea: 'the',
   burger: 'burger',
+  // l'animalerie vend des animaux (adoptés dans un menu à part) et l'aquarium : voir `shopHasMenu`
+  pets: 'aquarium',
 };
 
 /** Familles d'objets rachetées par chaque commerce (en plus de ce qu'il vend). */
@@ -362,7 +364,7 @@ export function itemDef(id: string): ItemDef | undefined {
 /** Article vendu par un commerce, avec son prix. */
 /** Articles supplémentaires vendus par un commerce (la quincaillerie propose plusieurs outils). */
 export const SHOP_EXTRA: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
-  ['hardware', 'florist', 'antiques', 'books', 'toys'].map((shop) => [
+  ['hardware', 'florist', 'antiques', 'books', 'toys', 'pets'].map((shop) => [
     shop,
     [
       ...(shop === 'hardware' ? ['net', 'shovel'] : []),
@@ -379,6 +381,10 @@ export function shopOffers(shop: string): string[] {
   const main = SHOP_GOODS[shop];
   return main ? [main, ...(SHOP_EXTRA[shop] ?? [])] : [];
 }
+
+/** Commerce dont le comptoir ouvre un menu d'articles (plusieurs articles, ou l'animalerie et ses animaux). */
+export const shopHasMenu = (shop: string): boolean =>
+  shop === 'pets' || shopOffers(shop).length > 1;
 
 /** Article d'un commerce avec son prix ; `itemId` choisit parmi plusieurs articles (le premier par défaut). */
 export function shopGood(

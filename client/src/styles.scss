@@ -2288,3 +2288,190 @@ body.touch.decorating .hud .side {
     top: calc(100% - 178px);
   }
 }
+
+/* ---------- Boutiques : liste d'articles + fiche avec aperçu (ui/online.ts, MenuDetail) ---------- */
+
+.hud .rv-menu.rv-menu-shop {
+  box-sizing: border-box;
+  width: min(660px, 94vw);
+  max-height: min(88vh, 660px);
+}
+
+.hud .rv-shop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 12px;
+  align-items: start;
+}
+
+.hud .rv-shop-list {
+  max-height: calc(min(88vh, 660px) - 130px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-right: 4px;
+
+  .rv-menu-row {
+    touch-action: pan-y;
+
+    &.on {
+      background: rgba(255, 210, 63, 0.3);
+      box-shadow: inset 0 0 0 2px #ffd23f;
+    }
+  }
+}
+
+.hud .rv-shop-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+
+  .rv-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-width: 170px;
+    margin: 0 auto;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #e8f0f6;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+  }
+
+  .rv-preview-icon {
+    font-size: 72px;
+  }
+
+  .rv-detail-title {
+    font-size: 15px;
+  }
+
+  .rv-detail-line {
+    opacity: 0.82;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .rv-detail-note {
+    color: #ffd27a;
+    font-size: 12px;
+  }
+
+  .rv-buy {
+    margin-top: 4px;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: #ffd23f;
+    color: #3a2d00;
+    font-weight: 700;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  }
+}
+
+/* les menus défilent au doigt (le reste de l'interface ignore les gestes : `touch-action: none`) */
+body.touch .hud .rv-pockets,
+body.touch .hud .rv-players {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+/* petits écrans (téléphone en paysage) : la fiche passe en bandeau compact, l'aperçu rétrécit */
+@media (max-height: 520px) {
+  .hud .rv-menu.rv-menu-shop {
+    max-height: calc(100dvh - 12px);
+    padding: 8px 12px;
+  }
+
+  .hud .rv-shop {
+    grid-template-columns: minmax(0, 1fr) 210px;
+    gap: 8px;
+  }
+
+  .hud .rv-shop-list {
+    max-height: calc(100dvh - 124px);
+  }
+
+  .hud .rv-shop-detail {
+    display: grid;
+    grid-template-columns: 76px 1fr;
+    gap: 2px 8px;
+    padding: 8px;
+    max-height: calc(100dvh - 124px);
+    overflow-y: auto;
+    touch-action: pan-y;
+
+    .rv-preview {
+      grid-row: 1 / span 2;
+      width: 76px;
+      margin: 0;
+    }
+
+    .rv-preview-icon {
+      font-size: 40px;
+    }
+
+    .rv-detail-title {
+      align-self: end;
+      font-size: 14px;
+    }
+
+    .rv-detail-line:nth-of-type(n + 2) {
+      display: none;
+    }
+
+    .rv-detail-note,
+    .rv-buy {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+@media (orientation: portrait) and (max-width: 760px) {
+  .hud .rv-shop {
+    grid-template-columns: 1fr;
+  }
+
+  .hud .rv-shop-detail {
+    order: -1;
+    display: grid;
+    grid-template-columns: 104px 1fr;
+    column-gap: 10px;
+    row-gap: 2px;
+
+    .rv-preview {
+      grid-row: 1 / span 5;
+      width: 104px;
+      margin: 0;
+    }
+
+    .rv-buy {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .hud .rv-shop-list {
+    max-height: calc(100dvh - 330px);
+  }
+}
+
+/* un menu d'achat est ouvert : au doigt, le joystick et les boutons s'effacent (ils recouvraient la fiche) */
+body.touch.menu-open .touch-pad,
+body.touch.menu-open .joy-base {
+  display: none;
+}

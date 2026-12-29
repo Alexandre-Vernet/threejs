@@ -48,7 +48,7 @@ export interface FurnitureDef extends ItemDef {
   /** forme dessinée par le client */
   model: string;
   group: FurnitureGroup;
-  /** commerce qui le vend (absent : fabriqué à l'établi) */
+  /** commerce qui le vend */
   shop?: string;
   /** couleur principale et secondaire du modèle (la même forme sert à plusieurs articles) */
   tint?: number;
@@ -108,8 +108,8 @@ const wall: Extra = { layer: 'wall' };
 const ceiling: Extra = { layer: 'ceiling' };
 
 /**
- * Meubles et décoration : achetés chez l'antiquaire, la quincaillerie, le fleuriste, la librairie et le magasin de
- * jouets, ou fabriqués à l'établi (sans prix ni commerce).
+ * Meubles et décoration : tout s'achète, chez l'antiquaire, la quincaillerie, le fleuriste, la librairie, le magasin de
+ * jouets et l'animalerie (il n'y a plus d'établi : rien ne se fabrique).
  */
 export const FURNITURE: readonly FurnitureDef[] = [
   // ---------- salon ----------
@@ -566,11 +566,11 @@ export const FURNITURE: readonly FurnitureDef[] = [
   f('crates', 'Caisses en bois', '📦', 1, 1, 'crates', 3, 'deco', A),
   f('trash', 'Corbeille', '🗑️', 1, 1, 'trash', 2, 'deco', H),
 
-  // ---------- fabriqués à l'établi ----------
-  f('aquarium', 'Aquarium', '🐠', 2, 1, 'aquarium', undefined, 'deco'),
-  f('lampe_lucioles', 'Lampe à lucioles', '🏮', 1, 1, 'firefly', undefined, 'lumiere'),
-  f('vase', 'Vase fleuri', '🏺', 1, 1, 'vase', undefined, 'plantes'),
-  f('vitrine_fossile', 'Vitrine à fossiles', '🦴', 2, 1, 'fossilcase', undefined, 'deco'),
+  // ---------- anciennement fabriqués à l'établi (supprimé) : désormais en vente ----------
+  f('aquarium', 'Aquarium', '🐠', 2, 1, 'aquarium', 20, 'deco', 'pets'),
+  f('lampe_lucioles', 'Lampe à lucioles', '🏮', 1, 1, 'firefly', 14, 'lumiere', H),
+  f('vase', 'Vase fleuri', '🏺', 1, 1, 'vase', 6, 'plantes', FL),
+  f('vitrine_fossile', 'Vitrine à fossiles', '🦴', 2, 1, 'fossilcase', 18, 'deco', A),
 ];
 
 /** Marge (m) gardée entre un objet mural et le sol ou le plafond. */

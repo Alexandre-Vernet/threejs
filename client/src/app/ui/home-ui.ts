@@ -197,7 +197,7 @@ export class HomeUi {
       ? state.pickup ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le ranger.' : 'Visez le sol puis 🛋️ Poser · ☰ : tourner'
       : state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner · ←/→ : objet · ↑/↓ : rayon'));
     if (state.tip && !state.pickup) this.decor.append(h('div', 'rv-decor-tip', state.tip));
-    if (!state.items.length) this.decor.append(h('div', 'rv-decor-hint', 'Aucun meuble en poche : achetez-en chez l’antiquaire, la quincaillerie, le fleuriste, la librairie ou le magasin de jouets, ou fabriquez-en à l’établi.'));
+    if (!state.items.length) this.decor.append(h('div', 'rv-decor-hint', 'Aucun meuble en poche : achetez-en chez l’antiquaire, la quincaillerie, le fleuriste, la librairie, le magasin de jouets ou l’animalerie.'));
     // rayons : on ne montre qu'une famille à la fois quand les poches se remplissent
     if (state.groups.length > 1) {
       const chips = h('div', 'rv-decor-groups');

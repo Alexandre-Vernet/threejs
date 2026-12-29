@@ -1,10 +1,8 @@
 import * as T from 'three';
 import {
-  CRAFTS,
   ITEMS,
   FURNITURE_GROUPS,
   PLOT_COUNT,
-  WORKBENCH_ZONE,
   checkPlacement,
   countItem,
   footprint,
@@ -28,6 +26,7 @@ import { HomeUi, type DecorState } from '../ui/home-ui';
 import type { MenuRow } from '../ui/online';
 import type { Ctx } from './context';
 import { makeFurniture } from './furniture-models';
+import { HomePets } from './pets';
 import type { FloorKind, RoomKit } from './interiors';
 import { clamp } from '../core/rng';
 import { box, cyl, mat, signTexture } from './kit';
@@ -52,7 +51,6 @@ const ERROR_TEXT: Partial<Record<HomeError, string>> = {
   cooldown: '⏳ Doucement : une lettre toutes les 30 secondes.',
   bounds: 'Le meuble sortirait de la pièce.',
   door: 'Laissez la porte dégagée.',
-  reserved: 'Cet emplacement est réservé à l’établi.',
   overlap: 'Il y a déjà un meuble ici.',
   wall: 'Cet objet se pose contre un mur : visez un mur.',
   height: 'Cette hauteur sort de la pièce.',
@@ -76,7 +74,7 @@ export const homeTitle = (plot: number, owner: string) => `${homeKind(plot).name
 
 /**
  * Maisons des joueurs : écriteaux et boîtes aux lettres devant les maisons du village, pièce personnalisable à l'intérieur
- * (meubles, établi, réglages d'accès), éditeur de décoration. Le serveur fait foi pour tout ce qui est stocké ou échangé.
+ * (meubles, animaux, réglages d'accès), éditeur de décoration. Le serveur fait foi pour tout ce qui est stocké ou échangé.
  */
 export class HomeSystem {
   readonly ui = new HomeUi();
@@ -90,6 +88,7 @@ export class HomeSystem {
   private kits = new Map<number, RoomKit>();
   private roots = new Map<number, T.Group>();
   private colliders = new Map<number, { enabled?: boolean }[]>();
+  private pets = new Map<number, HomePets>();
   private seats = new Map<number, { pos: T.Vector3 }[]>();
   private exteriors = new Map<number, { plate: T.Mesh; sign: T.Group; mailbox: T.Group }>();
   private pending?: { plot: number; go: () => void; timer: ReturnType<typeof setTimeout> };
@@ -394,18 +393,9 @@ export class HomeSystem {
     this.kits.set(plot, k);
     const mine = () => this.views.get(plot)?.mine ?? false;
 
-    // établi (coin nord-ouest)
     const W = k.w, D = k.d;
-    const zx = (WORKBENCH_ZONE.x0 + WORKBENCH_ZONE.x1) / 2 - W / 2;
-    const zz = (WORKBENCH_ZONE.z0 + WORKBENCH_ZONE.z1) / 2 - D / 2;
-    const bench = k.grp(zx, zz);
-    k.box(2.9, 0.12, 0.9, 0x8a5a2b, 0, 0.92, 0, bench);
-    for (const sx of [-1, 1]) k.box(0.1, 0.9, 0.7, 0x5a3b24, sx * 1.3, 0.45, 0, bench);
-    k.box(2.6, 0.08, 0.5, 0x6b4426, 0, 0.35, 0, bench);
-    k.box(0.9, 0.06, 0.4, 0xb8bec6, -0.8, 1.0, 0, bench, false);
-    k.box(0.14, 0.4, 0.14, 0xc0392b, 0.6, 1.2, 0.1, bench, false);
-    k.solidAt(zx, zz, 3, 1);
-    k.act(zx, zz + 1.4, 2.6, () => (mine() ? 'Établi : fabriquer un meuble' : null), () => this.openWorkbench());
+    // animaux de compagnie : ils vivent ici et n'en sortent jamais
+    this.pets.set(plot, new HomePets(ctx, k));
     // tableau des réglages (mur ouest)
     k.label(homeKind(plot).name.toUpperCase(), '#3a2a1a', '#f4e4b8', 1.6, 0.5, -W / 2 + 0.07, 2.2, 0, Math.PI / 2);
     k.act(-W / 2 + 1.4, 0, 2.2, () => (mine() ? 'Régler l’accès au logement' : null), () => this.openSettings(plot));
@@ -413,24 +403,6 @@ export class HomeSystem {
     k.box(1.6, 0.03, 0.8, 0x44302a, 0, 0.02, D / 2 - 0.5, k.g, false);
     void ctx;
     this.renderFurniture(plot);
-  }
-
-  private openWorkbench() {
-    this.host.menu(() => ({
-      title: '🔨 Établi — fabriquer un meuble',
-      hint: 'Les meubles fabriqués vont dans vos poches. Échap pour fermer.',
-      rows: CRAFTS.map((c) => {
-        const def = furnitureDef(c.furniture)!;
-        const inv = this.host.inventory();
-        const needs = Object.entries(c.needs);
-        return {
-          label: `${def.icon} ${def.name}`,
-          sub: needs.map(([id, q]) => `${q}× ${ITEMS[id]?.name ?? id} (vous : ${countItem(inv, id)})`).join(' + '),
-          enabled: needs.every(([id, q]) => countItem(inv, id) >= q),
-          onPick: () => this.host.send({ t: 'craft', recipe: c.id, rid: Math.floor(Math.random() * 1e9) }),
-        };
-      }),
-    }));
   }
 
   private openSettings(plot: number) {
@@ -500,6 +472,7 @@ export class HomeSystem {
     this.colliders.set(plot, newColliders);
     this.seats.set(plot, newSeats);
     root.updateMatrixWorld(true); // la pièce est figée : on met à jour les matrices à la main
+    this.pets.get(plot)?.sync(view.pets ?? [], view.furniture);
   }
 
   // ---------- décoration ----------
@@ -508,6 +481,11 @@ export class HomeSystem {
     if (this.currentPlot === null || this.currentPlot !== this.myPlot) return undefined;
     const v = this.views.get(this.currentPlot);
     return v?.mine ? v : undefined;
+  }
+
+  /** Pour les tests : état des animaux d'une maison construite. */
+  petStates(plot: number) {
+    return this.pets.get(plot)?.debug() ?? [];
   }
 
   /** dans sa propre maison, en ligne : la décoration est possible */

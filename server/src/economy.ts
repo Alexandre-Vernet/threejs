@@ -14,13 +14,22 @@ import {
   removeFromInventory,
   sellPrice,
   shopGood,
+  type PetInfo,
   type WalletError,
 } from '@rivecourt/shared';
 import type { Profile } from './store';
 
 /** Résultat d'une opération économique : le profil n'est modifié que si `ok` est vrai. */
 export type EcoResult =
-  | { ok: true; item?: string; gained?: number; isNew?: boolean; broken?: boolean; tool?: string }
+  | {
+      ok: true;
+      item?: string;
+      gained?: number;
+      isNew?: boolean;
+      broken?: boolean;
+      tool?: string;
+      pet?: PetInfo;
+    }
   | { ok: false; error: WalletError };
 
 const HOUR_MS = 3_600_000;

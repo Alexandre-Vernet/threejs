@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  CRAFTS,
   DISTRICT_PLOTS,
   DOOR_ZONE,
   HOME_KINDS,
@@ -36,7 +35,7 @@ const at = (uid: number, id: string, x: number, z: number, rot = 0): PlacedFurni
   rot,
 });
 
-const SHOPS = ['antiques', 'florist', 'hardware', 'books', 'toys'];
+const SHOPS = ['antiques', 'florist', 'hardware', 'books', 'toys', 'pets'];
 
 describe('grand catalogue de décoration', () => {
   it('propose plus de cent articles, répartis dans tous les rayons', () => {
@@ -64,7 +63,8 @@ describe('grand catalogue de décoration', () => {
       if (d.price === undefined) continue;
       assert.ok(d.shop && SHOP_GOODS[d.shop], `${d.id} : commerce ${d.shop}`);
     }
-    for (const shop of SHOPS) assert.ok(furnitureSoldBy(shop).length >= 5, shop);
+    for (const shop of SHOPS)
+      assert.ok(furnitureSoldBy(shop).length >= (shop === 'pets' ? 1 : 5), shop);
   });
 
   it('les articles d’une même forme se distinguent (couleur ou taille)', () => {
@@ -98,18 +98,17 @@ describe('catalogue de meubles', () => {
     assert.equal(new Set(FURNITURE.map((f) => f.id)).size, FURNITURE.length);
   });
 
-  it('les meubles vendus ont un prix, ceux de l’établi n’en ont pas', () => {
+  it('les meubles vendus ont un prix', () => {
     for (const shop of SHOPS) {
       for (const id of shopOffers(shop).filter((i) => ITEMS[i]!.category === 'furniture'))
         assert.ok(shopGood(shop, id)!.price >= 2, `${shop}/${id}`);
     }
-    for (const c of CRAFTS) assert.equal(furnitureDef(c.furniture)?.price, undefined, c.id);
   });
 
-  it('les recettes de l’établi utilisent des objets existants', () => {
-    for (const c of CRAFTS) {
-      assert.ok(furnitureDef(c.furniture), c.id);
-      for (const id of Object.keys(c.needs)) assert.ok(ITEMS[id], `${c.id} : ${id}`);
+  it('plus d’établi : tout meuble a un prix et un commerce (rien ne se fabrique)', () => {
+    for (const f of FURNITURE) {
+      assert.ok(f.price !== undefined && f.price >= 2, `${f.id} : prix`);
+      assert.ok(f.shop && SHOP_GOODS[f.shop], `${f.id} : commerce`);
     }
   });
 
@@ -148,11 +147,10 @@ describe('placement', () => {
     assert.equal(checkPlacement([], 'sofa', DOOR_ZONE.x0 - 1, HOME_D - 1, 0), 'door');
   });
 
-  it('laisse la place de l’établi', () => {
-    assert.equal(checkPlacement([], 'chair', 0, 0, 0), 'reserved');
-    assert.equal(checkPlacement([], 'chair', 2, 0, 0), 'reserved');
-    assert.equal(checkPlacement([], 'chair', 3, 0, 0), null);
-    assert.equal(checkPlacement([], 'chair', 0, 1, 0), null);
+  it('le coin nord-ouest est libre (il n’y a plus d’établi)', () => {
+    assert.equal(checkPlacement([], 'chair', 0, 0, 0), null);
+    assert.equal(checkPlacement([], 'chair', 2, 0, 0), null);
+    assert.equal(checkPlacement([], 'sofa', 0, 0, 0), null);
   });
 
   it('refuse deux meubles au même endroit', () => {
@@ -205,12 +203,12 @@ describe('placement mural et plafond', () => {
     assert.equal(checkPlacement(wallPlaced, 'painting_portrait', 6, 0, 0), null);
   });
 
-  it('l’établi et la porte réservent aussi le mur', () => {
-    assert.equal(checkPlacement([], 'painting_portrait', 1, 0, 0), 'reserved');
+  it('la porte réserve aussi le mur', () => {
+    assert.equal(checkPlacement([], 'painting_portrait', 1, 0, 0), null);
     assert.equal(checkPlacement([], 'painting_portrait', DOOR_ZONE.x0, HOME_D - 1, 2), 'door');
   });
 
-  it('un lustre est suspendu : il passe au-dessus des meubles, de la porte et de l’établi', () => {
+  it('un lustre est suspendu : il passe au-dessus des meubles et de la porte', () => {
     const placed = [at(1, 'table', 6, 4)];
     assert.equal(checkPlacement(placed, 'chandelier', 6, 4, 0), null);
     assert.equal(checkPlacement([], 'chandelier', DOOR_ZONE.x0, DOOR_ZONE.z0, 0), null);
@@ -264,11 +262,13 @@ describe('messages des maisons', () => {
       item: 'pizza',
     });
     assert.deepEqual(parseClientMessage('{"t":"mailTake","id":4}'), { t: 'mailTake', id: 4 });
-    assert.deepEqual(parseClientMessage('{"t":"craft","recipe":"vase","rid":1}'), {
-      t: 'craft',
-      recipe: 'vase',
+    assert.deepEqual(parseClientMessage('{"t":"adopt","kind":"chat","rid":1}'), {
+      t: 'adopt',
+      kind: 'chat',
       rid: 1,
     });
+    assert.equal(parseClientMessage('{"t":"adopt","kind":"","rid":1}'), null);
+    assert.equal(parseClientMessage('{"t":"craft","recipe":"vase","rid":1}'), null);
   });
 });
 
