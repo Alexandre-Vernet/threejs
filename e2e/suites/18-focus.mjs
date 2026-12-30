@@ -13,7 +13,19 @@ export default async function (browser, t) {
   const A = `Foc${RUN}`;
   const a = await newPage(browser, t, A);
   await join(a, A);
-  await a.mouse.click(500, 300);
+  // entrer dans le village (pseudo validé) prend la souris tout de suite : pas de « Cliquez pour jouer »
+  const entered = await waitFor(
+    a,
+    () => document.pointerLockElement === document.getElementById('app'),
+    null,
+    6000,
+  );
+  t.check(
+    'connexion : la souris est prise sans clic',
+    entered && (await state(a)).start === false,
+    JSON.stringify(await state(a)),
+  );
+  if (!entered) await a.mouse.click(500, 300);
   t.check(
     'la souris est dans le jeu après un clic',
     await waitFor(
@@ -145,12 +157,74 @@ export default async function (browser, t) {
     s.locked && s.ptr.holds.length === 0,
     JSON.stringify(s),
   );
+
+  // souris perdue (Échap, autre fenêtre) : la pancarte apparaît, puis une touche du jeu suffit à reprendre
+  await a.evaluate(() => document.exitPointerLock());
+  t.check(
+    'souris perdue : « Cliquez pour jouer » s’affiche',
+    await waitFor(
+      a,
+      () => !document.getElementById('start').classList.contains('hidden'),
+      null,
+      5000,
+    ),
+  );
+  await holdKey(a, 'KeyW', 400);
+  const relocked = await waitFor(
+    a,
+    () => document.pointerLockElement === document.getElementById('app'),
+    null,
+    6000,
+  );
+  s = await state(a);
+  t.check(
+    '…une touche du jeu (Z/W) reprend la souris et la fait disparaître',
+    relocked && !s.start,
+    JSON.stringify(s),
+  );
+
+  // regard à la souris : un mouvement parasite énorme (défaut de Chrome à la prise de la souris) est ignoré,
+  // un mouvement normal fait tourner la vue, et on peut toujours regarder sous ses pieds
+  await sleep(500);
+  const look = await a.evaluate(async () => {
+    const pl = window.__village.player;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const fire = (dx, dy) =>
+      document.dispatchEvent(new MouseEvent('mousemove', { movementX: dx, movementY: dy }));
+    const y0 = pl.yaw;
+    const p0 = pl.pitch;
+    fire(1900, -1400);
+    await wait(1500);
+    const spike = { dyaw: Math.abs(pl.yaw - y0), dpitch: Math.abs(pl.pitch - p0) };
+    for (let i = 0; i < 6; i++) {
+      fire(30, 0);
+      await wait(250);
+    }
+    await wait(800);
+    const turned = Math.abs(pl.yaw - y0);
+    for (let i = 0; i < 40; i++) {
+      fire(0, 60);
+      await wait(60);
+    }
+    await wait(1200);
+    return { spike, turned, pitch: pl.pitch };
+  });
+  t.check(
+    'souris : un saut parasite (demi-tour) est ignoré',
+    look.spike.dyaw < 0.05 && look.spike.dpitch < 0.05,
+    JSON.stringify(look),
+  );
+  t.check('souris : un mouvement normal tourne la vue', look.turned > 0.2, JSON.stringify(look));
+  t.check('souris : on regarde jusque sous ses pieds', look.pitch < -1.3, JSON.stringify(look));
   await a.close();
 
   // ---------- téléphone : pas de souris à rendre, les panneaux s'ouvrent et se ferment sans erreur ----------
   const M = `Fom${RUN}`;
   const m = await newPage(browser, t, M, 'iPhone 13 landscape');
   await join(m, M, { tap: true });
+  const startShown = () =>
+    m.evaluate(() => !document.getElementById('start').classList.contains('hidden'));
+  t.check('mobile : jamais de « Touchez l’écran pour jouer » à l’arrivée', !(await startShown()));
   await m.tap('.rv-q-players');
   await sleep(600);
   const open = await m.evaluate(() => ({
@@ -172,5 +246,49 @@ export default async function (browser, t) {
     'mobile : la croix la referme, rien ne reste retenu',
     !closed.panel && closed.ptr.holds.length === 0,
     JSON.stringify(closed),
+  );
+  await sleep(1200);
+  t.check('mobile : ni après la fermeture d’un panneau', !(await startShown()));
+  // poches, carte, menu d'une boutique : ouvrir et fermer ne fait jamais apparaître la pancarte
+  await m.tap('.rv-q-pockets');
+  await sleep(600);
+  await m.tap('.rv-q-pockets');
+  await sleep(600);
+  await m.tap('#minimap');
+  await sleep(800);
+  await m.tap('.bigmap-tools button[title="Fermer"]');
+  await m.evaluate(() => window.__village.ctx.game.openShop('florist', 'Test'));
+  await sleep(600);
+  await m.evaluate(() => document.querySelector('.rv-menu .rv-players-close')?.click());
+  await sleep(1500);
+  const after = await m.evaluate(() => ({
+    start: !document.getElementById('start').classList.contains('hidden'),
+    ptr: window.__pointer.debug(),
+  }));
+  t.check(
+    'mobile : poches, carte, boutique ouvertes puis fermées, toujours pas de pancarte',
+    !after.start && after.ptr.holds.length === 0,
+    JSON.stringify(after),
+  );
+  // le jeu répond au doigt : glisser fait tourner la vue
+  const yaw0 = await m.evaluate(() => window.__village.player.yaw);
+  const cdp = await m.createCDPSession();
+  const touch = (type, x) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y: 200 }],
+    });
+  await touch('touchStart', 600);
+  for (let x = 600; x >= 420; x -= 30) {
+    await touch('touchMove', x);
+    await sleep(120);
+  }
+  await touch('touchEnd', 420);
+  await sleep(1500);
+  const yaw1 = await m.evaluate(() => window.__village.player.yaw);
+  t.check(
+    'mobile : le regard au doigt fonctionne',
+    Math.abs(yaw1 - yaw0) > 0.05,
+    `${yaw0} → ${yaw1}`,
   );
 }

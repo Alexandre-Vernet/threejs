@@ -74,7 +74,9 @@ export default async function (browser, t) {
     'mode décoration',
     await waitFor(a, () => window.__village.multiplayer.homes.decorating, null, 8000),
   );
-  await a.mouse.click(940, 560);
+  // la souris est prise dès la connexion : on ne clique (pour la reprendre) que si elle est libre, sinon le clic poserait un meuble
+  if (!(await a.evaluate(() => document.pointerLockElement === document.getElementById('app'))))
+    await a.mouse.click(940, 560);
   await waitFor(
     a,
     () => document.pointerLockElement === document.getElementById('app'),

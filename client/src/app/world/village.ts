@@ -303,12 +303,14 @@ export class Village {
     });
     if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
     // « Cliquez pour jouer » : seulement quand la souris est libre et qu'aucun panneau ne la retient (core/pointer.ts)
-    Pointer.init(this.canvas);
-    Pointer.onChange = () => {
-      hud.setStartVisible(!Pointer.locked && !Pointer.busy);
-      // l'aide se range toute seule 12 s après le premier clic (touche I pour la rouvrir)
-      if (Pointer.locked && !helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
+    // (jamais au doigt, jamais devant un panneau, et seulement si la souris manque encore un instant plus tard)
+    Pointer.touch = () => this.input.touchMode;
+    Pointer.onShow = (v) => hud.setStartVisible(v);
+    // l'aide se range toute seule 12 s après le premier clic (touche I pour la rouvrir)
+    Pointer.onLock = () => {
+      if (!helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
     };
+    Pointer.init(this.canvas);
     // ?event=thief|fire|stars|balloons|rainbow|coins|ufo : déclenche un événement aléatoire tout de suite (après la fusion statique)
     const wanted = new URLSearchParams(location.search).get('event');
     if (wanted) ctx.randomEvents?.trigger(wanted);

@@ -296,6 +296,8 @@ export class OnlineUi {
     this.join?.remove();
     this.join = undefined;
     Pointer.release('join', false);
+    // on entre dans le village : la souris est prise aussitôt (la validation du pseudo était un geste)
+    Pointer.enter();
   }
 
   get joinVisible() {
@@ -560,9 +562,35 @@ export class OnlineUi {
     this.renderMenu();
   }
 
+  /**
+   * Message de confirmation affiché dans le menu ouvert (« ✅ Acheté ! »), quelques secondes : le menu recouvre le
+   * milieu de l'écran (et tout l'écran sur téléphone), un toast resterait inaperçu derrière la fiche.
+   */
+  flashMenu(text: string, ms = 2600) {
+    if (!this.menuBuild) return;
+    clearTimeout(this.flashTimer);
+    this.flash = { text, n: (this.flash?.n ?? 0) + 1 };
+    this.renderMenu();
+    this.flashTimer = setTimeout(() => {
+      this.flash = undefined;
+      this.refreshMenu();
+    }, ms);
+  }
+
+  /** vrai tant qu'un menu (boutique, cuisine…) est ouvert */
+  get menuOpen() {
+    return !!this.menuBuild;
+  }
+
+  private flash?: { text: string; n: number };
+  private flashTimer?: ReturnType<typeof setTimeout>;
+  private flashShown = 0;
+
   closeMenu() {
     this.menuBuild = undefined;
     this.shopScroll = 0;
+    clearTimeout(this.flashTimer);
+    this.flash = undefined;
     document.body.classList.remove('menu-open');
     this.menu.hidden = true;
     Pointer.release('menu');
@@ -618,6 +646,7 @@ export class OnlineUi {
       card.append(view, h('b', 'rv-detail-title', d.title));
       for (const line of d.lines) card.append(h('small', 'rv-detail-line', line));
       if (d.note) card.append(h('small', 'rv-detail-note', d.note));
+      if (this.flash) card.append(this.flashEl());
       const buy = h('button', 'rv-buy', `${d.buy.label} — ${d.price}`);
       buy.type = 'button';
       buy.disabled = !d.buy.enabled;
@@ -627,7 +656,18 @@ export class OnlineUi {
       this.menu.append(shop);
       list.scrollTop = this.shopScroll;
     }
+    // menu sans fiche (cuisine…) : le message s'affiche sous le titre
+    if (!shop && this.flash) this.menu.insertBefore(this.flashEl(), this.menu.children[1] ?? null);
     this.menu.append(h('div', 'rv-players-hint', spec.hint ?? 'Échap pour fermer'));
+  }
+
+  /** bandeau « ✅ Acheté ! » ; l'animation ne rejoue que pour un nouveau message (pas à chaque redessin) */
+  private flashEl() {
+    const f = this.flash!;
+    const el = h('div', f.n !== this.flashShown ? 'rv-menu-flash pop' : 'rv-menu-flash', f.text);
+    el.setAttribute('role', 'status');
+    this.flashShown = f.n;
+    return el;
   }
 
   // ---------- liste des joueurs ----------

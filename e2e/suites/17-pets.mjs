@@ -372,6 +372,54 @@ export default async function (browser, t) {
       /maison/i.test(await m.evaluate(() => document.getElementById('banner')?.textContent ?? '')),
   );
 
+  // ---------- 8 bis. téléphone : un achat se voit (bandeau « acheté » dans la fiche, quantité, pièces) ----------
+  await m.evaluate(() => document.querySelector('.rv-menu .rv-players-close')?.click());
+  await m.evaluate(() => window.__village.ctx.game.openShop('florist', 'Test'));
+  await sleep(800);
+  const fb = await m.evaluate(() => {
+    const b = document.querySelector('.rv-menu .rv-buy');
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, enabled: !b.disabled };
+  });
+  const beforeBuy = await coins(m);
+  await m.touchscreen.tap(fb.x, fb.y);
+  const seen = await waitFor(
+    m,
+    () => /Acheté/.test(document.querySelector('.rv-menu .rv-menu-flash')?.textContent ?? ''),
+    null,
+    10000,
+  );
+  const flash = await m.evaluate(() => {
+    const f = document.querySelector('.rv-menu .rv-menu-flash');
+    const r = f?.getBoundingClientRect();
+    return {
+      text: f?.textContent ?? '',
+      inside: !!r && r.top >= 0 && r.bottom <= innerHeight + 1 && r.height > 10,
+      lines: [...document.querySelectorAll('.rv-menu .rv-detail-line')].map((x) => x.textContent),
+    };
+  });
+  t.check(
+    'mobile : acheter au doigt affiche « acheté » dans la fiche, à l’écran',
+    fb.enabled && seen && flash.inside,
+    JSON.stringify({ fb, flash }),
+  );
+  t.check(
+    '…les pièces sont débitées et la fiche compte l’article',
+    (await coins(m)) < beforeBuy && flash.lines.some((l) => /Vous en avez 1/.test(l)),
+    JSON.stringify(flash.lines),
+  );
+  await shot(m, 'shop-bought-mobile.png');
+  t.check(
+    '…et « Touchez l’écran pour jouer » ne s’affiche jamais',
+    await m.evaluate(() => document.getElementById('start').classList.contains('hidden')),
+  );
+  await m.evaluate(() => document.querySelector('.rv-menu .rv-players-close')?.click());
+  await sleep(1500);
+  t.check(
+    '…même après la fermeture du menu',
+    await m.evaluate(() => document.getElementById('start').classList.contains('hidden')),
+  );
+
   // ---------- 9. portrait ----------
   await m.emulate((await import('../lib.mjs')).KnownDevices['iPhone 13']);
   await sleep(1500);

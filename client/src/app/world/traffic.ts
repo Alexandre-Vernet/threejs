@@ -1,7 +1,7 @@
 import { CAR_MODELS } from '../core/assets';
 import { Point2 } from '../core/colliders';
 import { clamp, rand } from '../core/rng';
-import { Ctx, DynamicObstacle, MinimapDot } from './context';
+import { Ctx, DynamicObstacle } from './context';
 import { ARMS, Arm, L, armPoint } from './layout';
 import { CarModel, makeCar } from './vehicle';
 
@@ -197,7 +197,7 @@ export class Traffic {
     // population initiale répartie sur le réseau
     for (let i = 0; i < 22; i++) this.spawn(true);
     ctx.updaters.push((dt) => this.update(dt));
-    ctx.minimapSources.push(() => this.cars.map((c): MinimapDot => ({ x: c.x, z: c.z, color: '#ffd23f', size: 3 })));
+    // les voitures de passage ne figurent pas sur les cartes : elles bougeaient sans cesse et brouillaient la lecture
   }
 
   private pickPath(): CarPath {

@@ -1581,17 +1581,108 @@ body.touch .festival-panel {
     }
   }
 
+  .bigmap-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
   canvas {
     flex: 1;
+    min-width: 0;
     min-height: 0;
     width: 100%;
     touch-action: none;
     cursor: grab;
   }
+
+  /* liste des boutiques : toucher un nom centre la carte dessus */
+  .bigmap-shops {
+    width: 250px;
+    flex: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom)) 8px;
+    margin-right: env(safe-area-inset-right);
+    background: rgba(15, 20, 30, 0.92);
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+
+    &[hidden] {
+      display: none;
+    }
+
+    b {
+      display: block;
+      margin: 4px 2px 8px;
+      font-size: 14px;
+      color: #ffd23f;
+    }
+
+    button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      margin-bottom: 4px;
+      padding: 7px 8px;
+      border: 0;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      font: 600 14px 'Segoe UI', system-ui, sans-serif;
+      text-align: left;
+      cursor: pointer;
+
+      span {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 0 0 2px #ff8c1a;
+        font-size: 17px;
+      }
+
+      &:hover,
+      &.on {
+        background: rgba(255, 210, 63, 0.28);
+      }
+    }
+  }
 }
 
 body.touch .bigmap .bigmap-hint {
   display: none;
+}
+
+/* téléphone en portrait : la liste passe sous la carte */
+@media (orientation: portrait) and (max-width: 760px) {
+  .bigmap .bigmap-body {
+    flex-direction: column;
+  }
+
+  .bigmap .bigmap-shops {
+    width: auto;
+    max-height: 38%;
+    margin-right: 0;
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
+}
+
+/* petit écran en paysage : liste plus étroite */
+@media (max-height: 520px) {
+  .bigmap .bigmap-shops {
+    width: 200px;
+
+    button {
+      padding: 5px 6px;
+      font-size: 13px;
+    }
+  }
 }
 
 /* ---------- Menu du son (ui/sound-panel.ts) ---------- */
@@ -2382,6 +2473,47 @@ body.touch.decorating .hud .side {
       cursor: not-allowed;
     }
   }
+}
+
+/* confirmation d'achat dans le menu lui-même (un toast resterait caché derrière la fiche) */
+.hud .rv-menu-flash {
+  grid-column: 1 / -1;
+  margin: 4px 0 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #2fbf71;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+
+  &.pop {
+    animation: rv-flash-pop 0.45s ease-out;
+  }
+}
+
+@keyframes rv-flash-pop {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+
+  60% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* toasts et bandeaux passent devant les panneaux (menus, poches, joueurs) */
+.hud #toast,
+.hud #banner {
+  z-index: 26;
 }
 
 /* les menus défilent au doigt (le reste de l'interface ignore les gestes : `touch-action: none`) */

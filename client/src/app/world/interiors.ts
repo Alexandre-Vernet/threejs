@@ -368,7 +368,8 @@ export class Interiors {
   places(): { x: number; z: number; icon: string; title: string }[] {
     const out: { x: number; z: number; icon: string; title: string }[] = [];
     for (const d of this.doors) {
-      if (d.plot !== undefined) continue;
+      // logements (des joueurs ou des habitants) : ce ne sont pas des lieux à chercher sur la carte
+      if (d.plot !== undefined || d.key.startsWith('flat:') || d.key.startsWith('house:')) continue;
       const spec = this.specs.get(d.key);
       if (spec) out.push({ x: d.pos.x, z: d.pos.z, icon: spec.icon, title: spec.title });
     }

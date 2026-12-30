@@ -70,6 +70,39 @@ export default async function (browser, t) {
     return [c.width, ...c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data];
   });
   t.check('carte dessinée', px[0] > 500 && px[4] === 255, JSON.stringify(px));
+  // pas de voitures de passage sur les cartes (points jaunes qui défilaient)
+  t.check(
+    'aucune voiture de passage sur la carte',
+    await p.evaluate(
+      () =>
+        !window.__village.ctx.minimapSources
+          .flatMap((f) => f())
+          .some((d) => d.color === '#ffd23f' && d.size === 3),
+    ),
+  );
+  // boutiques : liste sur le côté (bouton 🛍️ si elle est repliée), toucher un nom centre la carte dessus
+  if (await p.evaluate(() => document.querySelector('.bigmap-shops').hidden))
+    await p.click('.bigmap-tools button[title="Boutiques"]');
+  const list = await p.evaluate(() =>
+    [...document.querySelectorAll('.bigmap-shops button')].map((b) => b.textContent),
+  );
+  t.check('liste des boutiques sur la carte', list.length >= 10, list.join(', '));
+  const target = await p.evaluate(() => {
+    const b = [...document.querySelectorAll('.bigmap-shops button')].find((x) =>
+      /Fleur/.test(x.textContent),
+    );
+    b.click();
+    const m = window.__village.bigmap;
+    const pl = m.places().find((q) => b.textContent.includes(q.title));
+    return { cx: m.cx, cz: m.cz, x: pl.x, z: pl.z, rel: m.zoom / m.fitZoom() };
+  });
+  t.check(
+    'toucher une boutique de la liste centre et zoome la carte dessus',
+    Math.hypot(target.cx - target.x, target.cz - target.z) < 30 && target.rel >= 3,
+    JSON.stringify(target),
+  );
+  await sleep(1200);
+  await shot(p, 'map-shop-focus.png');
   await p.mouse.move(450, 320);
   for (let i = 0; i < 6; i++) {
     await p.mouse.wheel({ deltaY: -300 });
@@ -83,6 +116,9 @@ export default async function (browser, t) {
   await shot(p, 'map.png');
   await p.keyboard.press('Escape');
   t.check('Échap ferme la carte', await p.evaluate(() => !window.__village.bigmap.isOpen));
+  // fermer la carte rend la souris au jeu ; pour cliquer sur la minimap, le joueur la libère d'abord (Échap)
+  await p.evaluate(() => document.exitPointerLock());
+  await sleep(800);
   await p.click('#minimap');
   t.check(
     'clic sur la minimap : ouvre la carte',

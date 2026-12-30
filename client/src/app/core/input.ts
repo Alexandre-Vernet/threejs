@@ -42,6 +42,29 @@ export function isTyping(target: EventTarget | null): boolean {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
 }
 
+/**
+ * Prend la souris (verrouillage du pointeur) en mouvement brut (`unadjustedMovement`) quand le navigateur le permet :
+ * sous Windows, Chrome envoie sinon de temps en temps des déplacements énormes et faux (demi-tour soudain, regard bloqué
+ * en butée). Repli sur la demande classique si l'option n'existe pas. L'échec (pas de geste) est silencieux.
+ */
+export function lockPointer(el: HTMLElement) {
+  const req = el.requestPointerLock as (o?: { unadjustedMovement?: boolean }) => Promise<void> | void;
+  try {
+    const p = req.call(el, { unadjustedMovement: true });
+    void Promise.resolve(p).catch((e: unknown) => {
+      // option refusée (navigateur ou système sans entrée brute) : demande classique
+      if ((e as { name?: string })?.name === 'NotSupportedError') void Promise.resolve(req.call(el)).catch(() => undefined);
+    });
+  } catch {
+    /* le navigateur exige un geste : « Cliquez pour jouer » s'affichera */
+  }
+}
+
+/** au-delà, un déplacement de souris reçu en un seul événement est un artefact du navigateur (≈ 60° de rotation) */
+const MAX_MOUSE_STEP = 480;
+/** juste après la prise de la souris, Chrome envoie l'écart entre l'ancien curseur et le centre : on l'ignore */
+const LOCK_SETTLE_MS = 150;
+
 export class Input {
   private held = new Set<Action>();
   private pressedThisFrame = new Set<Action>();
@@ -50,6 +73,8 @@ export class Input {
   mouseDX = 0;
   mouseDY = 0;
   locked = false;
+  /** instant de la dernière prise de la souris (filtre des sauts parasites) */
+  private lockedAt = 0;
   /** commandes tactiles actives (téléphone / tablette) */
   touchMode = false;
   /** les flèches ne déplacent plus le joueur (un menu les utilise : décoration de la maison) */
@@ -83,18 +108,24 @@ export class Input {
     });
     this.on(window, 'blur', () => this.releaseAll());
     this.on(document, 'pointerlockchange', () => {
+      // au doigt, le regard ne dépend pas du verrouillage de la souris (un appareil hybride peut en émettre)
+      if (this.touchMode) return;
       this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) this.held.clear();
+      if (this.locked) this.lockedAt = performance.now();
+      else this.held.clear();
     });
     this.on(document, 'mousemove', (e) => {
-      if (!this.locked) return;
+      if (!this.locked || this.touchMode) return;
       const ev = e as MouseEvent;
+      // filtre des sauts parasites : à la prise de la souris, et tout déplacement invraisemblable en un événement
+      if (performance.now() - this.lockedAt < LOCK_SETTLE_MS) return;
+      if (Math.abs(ev.movementX) > MAX_MOUSE_STEP || Math.abs(ev.movementY) > MAX_MOUSE_STEP) return;
       this.mouseDX += ev.movementX;
       this.mouseDY += ev.movementY;
     });
     this.on(canvas, 'mousedown', (e) => {
       if (this.touchMode && performance.now() - this.lastTouch < 1000) return;
-      if (!this.locked) return void canvas.requestPointerLock();
+      if (!this.locked) return void lockPointer(canvas);
       // le clic droit sert à saisir un meuble en décoration ; il ne compte pas comme un clic d'action
       if ((e as MouseEvent).button === 2) this.rightDownThisFrame = true;
       else this.mouseDownThisFrame = true;

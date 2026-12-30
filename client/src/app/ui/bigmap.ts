@@ -4,15 +4,18 @@ import { L, POIS } from '../world/layout';
 
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 6;
-/** zoom (par rapport à la vue d'ensemble) à partir duquel les boutiques apparaissent, puis leur nom */
-const SHOPS_ZOOM = 1.8;
-const SHOP_NAMES_ZOOM = 3;
+/** zoom (par rapport à la vue d'ensemble) choisi quand on cherche une boutique dans la liste */
+const FOCUS_ZOOM = 3.4;
+/** durée (ms) du halo qui signale la boutique choisie */
+const FOCUS_MS = 6000;
 /** fond de carte dessiné à 2,5 px par mètre (la minimap se contente de 1) : net même zoomé */
 const BG_SCALE = 2.5;
 
 /**
  * Grande carte en plein écran (touche N, ou toucher la minimap) : tout le village, nord en haut, lieux nommés,
  * joueurs proches, pièces et événements. Molette ou pincement pour zoomer, glisser pour se déplacer.
+ * Les boutiques et lieux publics sont toujours affichés (pastille bien visible, nom dès qu'il a la place) et listés
+ * sur le côté : toucher un nom centre la carte dessus et l'entoure d'un halo.
  */
 export class BigMap {
   private el = document.createElement('div');
@@ -26,6 +29,10 @@ export class BigMap {
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch = 0;
   private bg?: HTMLCanvasElement;
+  private list = document.createElement('div');
+  private listOpen = true;
+  /** boutique choisie dans la liste (halo jusqu'à `until`) */
+  private focus?: { x: number; z: number; title: string; until: number };
 
   constructor(
     private ctx: Ctx,
@@ -54,9 +61,16 @@ export class BigMap {
     btn('＋', 'Zoomer', () => this.zoomBy(1.4));
     btn('－', 'Dézoomer', () => this.zoomBy(1 / 1.4));
     btn('◎', 'Me retrouver', () => this.centerOnMe());
+    btn('🛍️', 'Boutiques', () => this.toggleList());
     btn('✕', 'Fermer', () => this.close());
     head.append(title, hint, tools);
-    this.el.append(head, this.canvas);
+    const body = document.createElement('div');
+    body.className = 'bigmap-body';
+    this.list.className = 'bigmap-shops';
+    body.append(this.canvas, this.list);
+    this.el.append(head, body);
+    // sur un petit écran, la liste reste repliée au départ (bouton 🛍️)
+    this.listOpen = window.innerWidth >= 900 && window.innerHeight >= 520;
     document.body.append(this.el);
 
     this.canvas.addEventListener('wheel', (e) => {
@@ -114,6 +128,7 @@ export class BigMap {
     if (this.isOpen) return;
     Pointer.hold('bigmap');
     this.el.hidden = false;
+    this.renderList();
     this.bg ??= this.makeBackground();
     this.fit(true);
     const loop = () => {
@@ -129,6 +144,58 @@ export class BigMap {
     cancelAnimationFrame(this.raf);
     this.pointers.clear();
     Pointer.release('bigmap');
+  }
+
+  private placeCache?: { x: number; z: number; icon: string; title: string }[];
+
+  /** Boutiques et lieux publics, une entrée par lieu (un commerce à deux portes n'apparaît qu'une fois). */
+  places() {
+    if (this.placeCache?.length) return this.placeCache;
+    const out: { x: number; z: number; icon: string; title: string }[] = (this.placeCache = []);
+    for (const p of this.ctx.interiors?.places() ?? []) {
+      if (out.some((q) => q.title === p.title && Math.hypot(q.x - p.x, q.z - p.z) < 25)) continue;
+      out.push(p);
+    }
+    return out;
+  }
+
+  private toggleList(force?: boolean) {
+    this.listOpen = force ?? !this.listOpen;
+    this.renderList();
+    this.fit(false);
+  }
+
+  /** Liste des boutiques (ordre alphabétique) : toucher un nom centre la carte dessus. */
+  private renderList() {
+    this.list.hidden = !this.listOpen;
+    this.el.classList.toggle('with-shops', this.listOpen);
+    if (!this.listOpen) return;
+    const places = [...this.places()].sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+    const title = document.createElement('b');
+    title.textContent = `🛍️ Boutiques et lieux (${places.length})`;
+    const rows = places.map((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = this.focus?.title === p.title && performance.now() < this.focus.until ? 'on' : '';
+      const icon = document.createElement('span');
+      icon.textContent = p.icon;
+      b.append(icon, document.createTextNode(p.title));
+      b.addEventListener('click', () => this.focusOn(p));
+      return b;
+    });
+    this.list.replaceChildren(title, ...rows);
+  }
+
+  /** Centre la carte sur un lieu, zoomé, avec un halo qui pulse quelques secondes. */
+  focusOn(p: { x: number; z: number; title: string }) {
+    this.focus = { x: p.x, z: p.z, title: p.title, until: performance.now() + FOCUS_MS };
+    this.zoom = Math.max(this.zoom, this.fitZoom() * FOCUS_ZOOM);
+    this.cx = p.x;
+    this.cz = p.z;
+    this.clamp();
+    // sur un petit écran, la liste se replie pour laisser voir la carte
+    if (window.innerWidth < 900 || window.innerHeight < 520) this.toggleList(false);
+    else this.renderList();
   }
 
   private makeBackground() {
@@ -208,34 +275,65 @@ export class BigMap {
     g.drawImage(bg, -bg.width / 2, -bg.height / 2);
     g.setTransform(1, 0, 0, 1, 0, 0);
 
-    // lieux : les grands repères toujours nommés, les boutiques quand on a zoomé
+    // lieux : les grands repères toujours nommés ; les boutiques toujours visibles (pastille), nommées dès qu'il y a la place
     const rel = this.zoom / this.fitZoom();
     // un nom qui en chevaucherait un autre déjà écrit est omis (il apparaît en zoomant)
     const taken: [number, number, number, number][] = [];
-    const text = (t: string, x: number, y: number, size: number, color: string) => {
-      g.font = `600 ${Math.round(size * dpr)}px 'Segoe UI', system-ui, sans-serif`;
+    const text = (t: string, x: number, y: number, size: number, color: string, force = false) => {
+      g.font = `700 ${Math.round(size * dpr)}px 'Segoe UI', system-ui, sans-serif`;
       const hw = g.measureText(t).width / 2 + 2 * dpr;
       const box: [number, number, number, number] = [x - hw, y, x + hw, y + size * 1.25 * dpr];
-      if (taken.some((r) => box[0] < r[2] && box[2] > r[0] && box[1] < r[3] && box[3] > r[1])) return;
+      if (!force && taken.some((r) => box[0] < r[2] && box[2] > r[0] && box[1] < r[3] && box[3] > r[1])) return;
       taken.push(box);
-      g.lineWidth = 3 * dpr;
-      g.strokeStyle = 'rgba(0, 0, 0, 0.65)';
+      g.lineWidth = 3.5 * dpr;
+      g.strokeStyle = 'rgba(0, 0, 0, 0.75)';
       g.fillStyle = color;
       g.strokeText(t, x, y);
       g.fillText(t, x, y);
     };
-    const shops = rel >= SHOPS_ZOOM ? (this.ctx.interiors?.places() ?? []) : [];
-    const visible = shops.filter((p) => {
+    const visible = this.places().filter((p) => {
       const x = sx(p.x), y = sy(p.z);
       return x > -60 && y > -20 && x < w + 60 && y < h + 20;
     });
+    // pastille : grossit un peu avec le zoom (lisible d'ensemble, pas envahissante de près)
+    const r = Math.min(17, 10 + 2.2 * Math.sqrt(rel)) * dpr;
+    const now = performance.now();
+    const focus = this.focus && now < this.focus.until ? this.focus : undefined;
+    if (this.focus && !focus) {
+      this.focus = undefined;
+      this.renderList();
+    }
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = `${Math.round(13 * dpr)}px sans-serif`;
-    for (const p of visible) g.fillText(p.icon, sx(p.x), sy(p.z));
+    for (const p of visible) {
+      const x = sx(p.x), y = sy(p.z);
+      g.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      g.strokeStyle = '#ff8c1a';
+      g.lineWidth = 2.5 * dpr;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.font = `${Math.round(r * 1.15)}px sans-serif`;
+      g.fillStyle = '#000';
+      g.fillText(p.icon, x, y + dpr);
+    }
+    if (focus) {
+      // halo qui pulse autour de la boutique cherchée
+      const x = sx(focus.x), y = sy(focus.z);
+      const pulse = (now / 700) % 1;
+      g.strokeStyle = `rgba(255, 210, 63, ${1 - pulse})`;
+      g.lineWidth = 4 * dpr;
+      g.beginPath();
+      g.arc(x, y, r + (6 + 26 * pulse) * dpr, 0, Math.PI * 2);
+      g.stroke();
+    }
     g.textBaseline = 'top';
-    for (const p of POIS) text(p.name, sx(p.x), sy(p.z) + Math.max(7 * k, 6 * dpr) + 2 * dpr, 12, '#ffe9a8');
-    if (rel >= SHOP_NAMES_ZOOM) for (const p of visible) text(p.title, sx(p.x), sy(p.z) + 9 * dpr, 10, '#e8f0ff');
+    // la boutique cherchée est nommée en premier (et toujours), puis les grands repères, puis les autres boutiques
+    if (focus) text(focus.title, sx(focus.x), sy(focus.z) + r + 3 * dpr, 15, '#ffd23f', true);
+    for (const p of POIS) text(p.name, sx(p.x), sy(p.z) + Math.max(7 * k, 6 * dpr) + 2 * dpr, 13, '#ffe9a8');
+    const shopSize = rel >= 2 ? 13 : 12;
+    for (const p of visible) if (p.title !== focus?.title) text(p.title, sx(p.x), sy(p.z) + r + 3 * dpr, shopSize, '#ffffff');
 
     // points dynamiques (pièces, habitants, événements, joueurs)
     const labels: { x: number; y: number; text: string }[] = [];

@@ -82,8 +82,13 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   Les boutiques sont ouvertes 24 h / 24 : ne pas écrire d'horaires dans les textes.
 - **Souris du jeu** : tout panneau qui a besoin du curseur appelle `Pointer.hold(id)` à l'ouverture et
   `Pointer.release(id)` à la fermeture (`core/pointer.ts`) — **jamais** `document.exitPointerLock()` directement : la souris
-  est ainsi reprise automatiquement à la fermeture du dernier panneau (pas de « Cliquez pour jouer » après Tab). La suite
-  `18-focus` le vérifie ; y ajouter tout nouveau panneau.
+  est ainsi reprise automatiquement à la fermeture du dernier panneau (pas de « Cliquez pour jouer » après Tab). La
+  pancarte n'est gérée que par `Pointer` : jamais au doigt, jamais devant un panneau, avec un court délai, et une touche du
+  jeu reprend la souris ; ne pas l'afficher à la main (`hud.setStartVisible`). La souris se prend par `lockPointer`
+  (`core/input.ts` : mouvement brut, sauts parasites de Chrome filtrés), jamais par `requestPointerLock` directement. La
+  suite `18-focus` le vérifie ; y ajouter tout nouveau panneau.
+- **Confirmer un achat dans le menu** : un menu de boutique recouvre l'écran (tout l'écran au téléphone) ; un résultat
+  s'annonce dans le menu avec `ui.flashMenu(texte)`, pas seulement par un toast.
 - **Animaux et boutiques** : espèces et prix dans `shared/src/pets.ts` (`PETS`), liste (espèce + prénom) dans `Profile.pets`,
   adoption par le message `adopt` (maison obligatoire, 4 au plus), `HomeView.pets` pour les visiteurs ; le client les
   anime dans `world/pets.ts` (jamais de collision avec un meuble, jamais hors de la pièce). Le menu d'une boutique

@@ -70,6 +70,15 @@ const BUYS: Record<string, Purchase> = {
   bank: { label: 'Placer une pièce', price: 0, reply: 'Votre pièce est en sécurité. Elle ne rapportera rien, mais elle est en sécurité.', fx: 'bell' },
 };
 
+/** Icône de chaque commerce (carte, liste des boutiques, nom du lieu à l'entrée) : on les reconnaît d'un coup d'œil. */
+const SHOP_ICONS: Record<string, string> = {
+  bakery: '🥖', cafe: '☕', florist: '💐', grocery: '🍎', pharmacy: '💊', books: '📖', post: '✉️', pizza: '🍕',
+  hair: '💇', bank: '🏦', music: '🎸', toys: '🧸', butcher: '🥩', cheese: '🧀', chocolate: '🍫', icecream: '🍦',
+  optician: '👓', bikes: '🚲', pets: '🐾', jeweler: '💍', hardware: '🔨', fish: '🐟', sushi: '🍣', crepes: '🥞',
+  tea: '🫖', laundry: '🧺', tattoo: '🖋️', games: '🕹️', antiques: '🏺', photo: '📷', perfume: '🌸', cobbler: '👞',
+  burger: '🍔',
+};
+
 /** Enregistre (une seule fois) la pièce d'une boutique et renvoie sa clé. */
 export function registerShopRoom(ctx: Ctx, def: ShopDef & { buy?: Purchase }): string {
   const key = `shop:${def.id}`;
@@ -79,7 +88,7 @@ export function registerShopRoom(ctx: Ctx, def: ShopDef & { buy?: Purchase }): s
   const buy = def.buy ?? BUYS[def.id] ?? { label: 'Acheter un article', price: 1, reply: 'Merci de votre visite !', fx: 'bell' as const };
   const spec: RoomSpec = {
     key, title: def.sign.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase()),
-    icon: '🛍️', w: 14, d: 10, floor: theme.floor, wall: lighten(def.wall), accent: parseInt(def.awning[0].slice(1), 16),
+    icon: SHOP_ICONS[def.id] ?? '🛍️', w: 14, d: 10, floor: theme.floor, wall: lighten(def.wall), accent: parseInt(def.awning[0].slice(1), 16),
     build: (k) => buildShop(k, ctx, def, theme, buy),
   };
   interiors.register(spec);

@@ -203,6 +203,22 @@ export default async function (browser, t) {
         window.__village.multiplayer.inventory.some((s) => s.id === 'painting_sea'),
       )),
   );
+  // l'achat se voit dans la fiche elle-même (un toast resterait caché derrière le menu)
+  t.check(
+    'achat confirmé dans la fiche (« acheté », quantité à jour)',
+    await waitFor(
+      a,
+      () =>
+        /Acheté : .*Tableau : marine/.test(
+          document.querySelector('.rv-menu .rv-menu-flash')?.textContent ?? '',
+        ) &&
+        [...document.querySelectorAll('.rv-menu .rv-menu-row')].some(
+          (r) => r.textContent.includes('Tableau : marine') && /vous en avez 1/.test(r.textContent),
+        ),
+      null,
+      8000,
+    ),
+  );
   t.check(
     'achat de rideaux bleus',
     (await buyRow('Rideaux bleus')) &&

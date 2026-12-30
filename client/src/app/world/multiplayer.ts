@@ -624,6 +624,7 @@ export class Multiplayer {
     if (m.pet) {
       const def = petDef(m.pet.kind);
       hud.banner(`${def?.icon ?? '🐾'} ${m.pet.name} a rejoint votre maison !`, 'Il vous attend chez vous : caressez-le avec ✋ / E.', 5200);
+      this.ui.flashMenu(`✅ Adopté : ${def?.icon ?? '🐾'} ${m.pet.name} · il vous attend dans votre maison`, 3200);
       this.ctx.sfx.melody([659, 784, 988, 1175], 0.12);
       this.ctx.effects.sparkleBurst(this.ctx.player.pos.clone().setY(1.5), 0xff8fb1, 30);
     }
@@ -640,7 +641,10 @@ export class Multiplayer {
         fossil: `⛏️ Vous avez déterré : ${def.name} !`,
         farm: `🧺 Vous avez récolté : ${def.name}`,
       };
-      hud.toast(text[def.category] ?? `${def.icon} ${def.name} rangé dans vos poches (K)`, 2600);
+      // achat depuis un menu de boutique : la fiche le confirme déjà (pas de toast en double par-dessus)
+      const msg = text[def.category];
+      if (msg) hud.toast(msg, 2600);
+      else if (!this.ui.menuOpen) hud.toast(`${def.icon} ${def.name} rangé dans vos poches (K)`, 2600);
       if (def.category === 'fish') this.activities?.celebrateCatch();
       if (def.category === 'fruit' || def.category === 'flower' || def.category === 'mushroom') this.ctx.sfx.ding();
     }
@@ -678,8 +682,8 @@ export class Multiplayer {
       icon: string;
       name: string;
       price: number;
-      sub: string;
-      lines: string[];
+      sub: () => string;
+      lines: () => string[];
       note?: string;
       image: () => string | undefined;
       buy: () => void;
@@ -695,8 +699,8 @@ export class Multiplayer {
           icon: pet.icon,
           name: pet.name,
           price: pet.price,
-          sub: pet.roams ? 'se promène dans votre maison' : 'vit dans un bocal chez vous',
-          lines: [pet.blurb, 'Il vit dans votre maison et n’en sort jamais.', 'Vous pourrez le caresser et jouer avec lui.'],
+          sub: () => (pet.roams ? 'se promène dans votre maison' : 'vit dans un bocal chez vous'),
+          lines: () => [pet.blurb, 'Il vit dans votre maison et n’en sort jamais.', 'Vous pourrez le caresser et jouer avec lui.'],
           note: this.homes.myPlot === null ? '🏠 Il vous faut une maison pour l’adopter (emménagez : c’est gratuit).' : undefined,
           image: () => previews.pet(pet.id) || undefined,
           buy: () => this.adopt(pet.id),
@@ -711,20 +715,27 @@ export class Multiplayer {
       const size = furniture
         ? `${furniture.fw}×${furniture.fd} cases${layer === 'wall' ? ' · se pose au mur' : layer === 'ceiling' ? ' · se suspend au plafond' : layer === 'floor' ? ' · se pose au sol, sous les meubles' : ''}`
         : '';
-      const have = countItem(this.inventory, id);
+      // la quantité possédée est relue à chaque redessin : elle monte dès que l'achat est confirmé
+      const have = () => countItem(this.inventory, id);
       entries.push({
         key: `item:${id}`,
         group: furniture?.group ?? 'articles',
         icon: def.icon,
         name: def.name,
         price: def.price ?? GOODS_PRICE,
-        sub: [def.durability ? `${def.durability} utilisations` : size, have ? `vous en avez ${have}` : ''].filter(Boolean).join(' · '),
-        lines: [
+        sub: () => [def.durability ? `${def.durability} utilisations` : size, have() ? `vous en avez ${have()}` : ''].filter(Boolean).join(' · '),
+        lines: () => [
           furniture ? `Meuble : ${size}` : def.durability ? `Outil : ${def.durability} utilisations avant de se casser` : 'Article du commerçant',
-          ...(have ? [`Vous en avez déjà ${have}`] : []),
+          ...(have() ? [`Vous en avez ${have()}`] : []),
         ],
         image: () => (furniture ? previews.furniture(id) || undefined : undefined),
-        buy: () => void this.ctx.game.buyGoods?.(shop, () => undefined, id),
+        buy: () =>
+          void this.ctx.game.buyGoods?.(shop, (ok) => {
+            if (!ok) return;
+            // l'achat est confirmé par le serveur : on le montre dans la fiche, là où le joueur regarde
+            this.ctx.sfx.melody([784, 1047], 0.09);
+            this.ui.flashMenu(`✅ Acheté : ${def.icon} ${def.name} · rangé dans vos poches (vous en avez ${have()})`);
+          }, id),
         buyLabel: 'Acheter',
       });
     }
@@ -744,7 +755,7 @@ export class Multiplayer {
       const coins = this.ctx.game.coins;
       const rows: MenuRow[] = visible.map((e) => ({
         label: `${e.icon} ${e.name} — ${e.price} 🪙`,
-        sub: e.sub || undefined,
+        sub: e.sub() || undefined,
         enabled: true,
         selected: e === current,
         onPick: () => {
@@ -756,7 +767,7 @@ export class Multiplayer {
         title: `${current.icon} ${current.name}`,
         icon: current.icon,
         image: current.image(),
-        lines: current.lines,
+        lines: current.lines(),
         price: `${current.price} 🪙`,
         note: current.note ?? (coins < current.price ? `Il vous manque ${current.price - coins} 🪙` : undefined),
         buy: { label: current.buyLabel, enabled: coins >= current.price, onPick: current.buy },

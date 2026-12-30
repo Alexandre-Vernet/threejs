@@ -74,7 +74,11 @@ export class TouchControls {
   enable() {
     if (this.input.touchMode) return;
     this.input.touchMode = true;
+    // au doigt, le regard ne passe pas par le verrouillage de la souris : le jeu répond tout de suite
+    this.input.locked = true;
     document.body.classList.add('touch');
+    // jamais de « Touchez l'écran pour jouer » : le premier toucher joue directement
+    this.hud.setStartVisible(false);
     this.build();
     this.hud.setTouch(true);
   }
@@ -185,8 +189,6 @@ export class TouchControls {
     document.body.appendChild(this.rotate);
 
     document.body.appendChild(r);
-    const start = document.getElementById('start');
-    if (start) start.textContent = 'Touchez l\'écran pour jouer';
   }
 
   private bindTap(el: HTMLElement, fn: () => void) {
@@ -323,10 +325,8 @@ export class TouchControls {
     e.preventDefault();
     this.enable();
     this.input.lastTouch = performance.now();
-    if (!this.started) {
-      this.start();
-      return;
-    }
+    // le premier toucher lance la partie (son, plein écran) et compte déjà comme un geste du jeu
+    if (!this.started) this.start();
     this.toggleMenu(false);
     for (const t of Array.from(e.changedTouches)) {
       if (this.joyId === null && t.clientX < window.innerWidth * 0.42) {
