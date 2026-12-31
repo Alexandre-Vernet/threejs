@@ -82,9 +82,12 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   Les boutiques sont ouvertes 24 h / 24 : ne pas écrire d'horaires dans les textes.
 - **Souris du jeu** : tout panneau qui a besoin du curseur appelle `Pointer.hold(id)` à l'ouverture et
   `Pointer.release(id)` à la fermeture (`core/pointer.ts`) — **jamais** `document.exitPointerLock()` directement : la souris
-  est ainsi reprise automatiquement à la fermeture du dernier panneau (pas de « Cliquez pour jouer » après Tab). La
-  pancarte n'est gérée que par `Pointer` : jamais au doigt, jamais devant un panneau, avec un court délai, et une touche du
-  jeu reprend la souris ; ne pas l'afficher à la main (`hud.setStartVisible`). La souris se prend par `lockPointer`
+  est ainsi reprise automatiquement à la fermeture du dernier panneau (le journal J la retient aussi). **Il n'y a plus de
+  « Cliquez pour jouer » ni de souris libre dans le jeu** : quand le navigateur refuse le verrouillage (après Échap, qui
+  n'est pas un geste), le **regard sans verrouillage** (`Input.softLook` ← `Pointer.soft`, curseur masqué par
+  `body.soft-look`) tourne la caméra, et le prochain clic ou la prochaine touche du jeu verrouille la souris sans rien
+  afficher. Fermer la pause par Échap ne redemande pas la souris, et une perte de souris juste après une fermeture ne
+  rouvre pas la pause. La souris se prend par `lockPointer`
   (`core/input.ts` : demande classique, sauts parasites de Chrome filtrés), jamais par `requestPointerLock` directement.
   **Pas** de `unadjustedMovement` : sous Windows, Chrome confine alors le curseur à la fenêtre, parfois encore après la
   fermeture du jeu. La souris est rendue à `pagehide` / onglet masqué. La suite `18-focus` le vérifie ; y ajouter tout
@@ -95,9 +98,11 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   `core/settings.ts` (`Settings.get/set/watch`). **Une seule liste des commandes** : `ui/controls.ts`, qui alimente
   l'aide (I) et l'onglet « Commandes » ; une touche qui ne fait rien dans le contexte (temps et météo en ligne, vol pour
   un non-administrateur) n'y figure pas et ne doit rien faire ni rien afficher.
-- **Décoration à la souris** : curseur libre (`input.setFreeCursor`, `Pointer.hold('decor')`) : on vise avec le curseur,
-  clic = poser, clic droit bref = saisir / annuler, clic droit maintenu = tourner la vue (`input.dragLook`), Échap =
-  lâcher puis quitter (jamais la pause). Au doigt : centre de l'écran et bouton « Poser ».
+- **Décoration** : pas de curseur, la souris reste au jeu (aucun `Pointer.hold`) : on se déplace et on regarde
+  normalement, on vise avec le centre de l'écran (comme au doigt, bouton « Poser »). Clic = poser, clic droit =
+  saisir / annuler, molette ou ←/→ = meuble, Suppr = ranger, Échap = lâcher puis quitter (jamais la pause :
+  `PauseMenu.blocked`) ; Chrome garde Échap pour lui quand la souris est verrouillée, la perte de la souris en décoration
+  compte donc comme Échap (une seule fois par appui).
 - **Bâtiments où l'on entre à pied** (hôtel, cathédrale, cinéma, caserne, gare) et **tout toit sous lequel on marche**
   (atelier du garage, auvents, marquises, stands et tribune du circuit, abri de quai) : déclarer la zone couverte par
   `addRoof` (`world/context.ts`) ou `lot.roof` — ni pluie ni neige dessous. L'herbe évite d'elle-même tout sol construit

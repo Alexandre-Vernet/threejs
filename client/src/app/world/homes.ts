@@ -154,11 +154,18 @@ export class HomeSystem {
       if (e.repeat || this.typing(e.target)) return;
       if (e.code === 'KeyF') this.toggleDecor();
       else if (e.key === 'Escape' && this.decorating) {
-        // Échap : lâche le meuble en main, sinon sort du mode ranger / déplacer, sinon quitte la décoration
         e.preventDefault();
-        if (this.holding) this.cancelHold();
-        else if (this.pickup || this.moveMode) this.pickup = this.moveMode = false;
-        else return this.setDecorating(false);
+        // la perte de la souris a déjà compté pour ce même appui
+        if (performance.now() - this.lostEscAt < 600) return;
+        this.keyEscAt = performance.now();
+        this.escape();
+      } else if ((e.code === 'Delete' || e.code === 'Backspace') && this.decorating) {
+        // Suppr : mode « ranger » (le meuble visé retourne dans les poches) ; la souris est verrouillée, le bouton
+        // du panneau n'est pas cliquable
+        e.preventDefault();
+        this.pickup = !this.pickup;
+        this.moveMode = false;
+        this.cancelHold();
         this.ghostKey = '';
         this.refreshDecorPanel();
       } else if (e.code === 'KeyR' && this.decorating) {
@@ -171,13 +178,24 @@ export class HomeSystem {
         else this.stepGroup(e.code === 'ArrowDown' ? 1 : -1);
       }
     });
+    document.addEventListener('pointerlockchange', () => {
+      // souris perdue pendant la décoration sans qu'un panneau ne la demande : c'est Échap (après le menu pause,
+      // qui voit encore la décoration en cours et ne s'ouvre pas)
+      if (document.pointerLockElement || !this.decorating || Pointer.busy) return;
+      // la touche Échap peut arriver juste après (ou juste avant) : un seul appui, une seule action
+      setTimeout(() => {
+        if (performance.now() - this.keyEscAt < 700) return;
+        this.lostEscAt = performance.now();
+        this.escape();
+      }, 250);
+    });
     // molette : fait défiler les meubles à poser, comme ←/→ (Maj + molette : change de rayon)
     let wheelAcc = 0;
     let wheelAt = 0;
     ctx.renderer.domElement.addEventListener(
       'wheel',
       (e) => {
-        if (!this.decorating || (document.pointerLockElement !== ctx.renderer.domElement && !this.input.freeCursor)) return;
+        if (!this.decorating || !this.input.looking) return;
         e.preventDefault();
         if (e.timeStamp - wheelAt > 400) wheelAcc = 0; // un nouveau geste repart de zéro
         wheelAt = e.timeStamp;
@@ -590,15 +608,28 @@ export class HomeSystem {
     this.ui.scrollDecorToSelection();
   }
 
+  /**
+   * Échap en décoration : lâche le meuble en main, sinon sort du mode ranger / déplacer, sinon quitte la décoration
+   * (jamais la pause). La souris étant verrouillée, Chrome garde ce premier Échap pour lui : la perte de la souris
+   * pendant la décoration compte alors comme Échap.
+   */
+  private keyEscAt = 0;
+  private lostEscAt = 0;
+  private escape() {
+    if (!this.decorating) return;
+    if (this.holding) this.cancelHold();
+    else if (this.pickup || this.moveMode) this.pickup = this.moveMode = false;
+    else return this.setDecorating(false);
+    this.ghostKey = '';
+    this.refreshDecorPanel();
+  }
+
   private setDecorating(on: boolean) {
     if (on === this.decorating) return;
     this.decorating = on;
     this.input.arrowsFree = on;
-    // sur PC, la souris reste libre pendant la décoration : on vise avec le curseur, on clique dans le panneau
-    // directement, le clic droit maintenu fait tourner la vue ; à la fin, la souris est reprise pour jouer
-    this.input.setFreeCursor(on && !this.input.touchMode);
-    if (on) Pointer.hold('decor');
-    else Pointer.release('decor');
+    // pas de curseur : on se déplace et on regarde comme d'habitude, et on vise avec le centre de l'écran (comme au
+    // doigt) ; la molette et les flèches choisissent le meuble, clic = poser, clic droit = saisir / lâcher
     this.pickup = false;
     this.moveMode = false;
     this.cancelHold();
@@ -610,7 +641,7 @@ export class HomeSystem {
       this.wallY = 0;
       this.ghostKey = '';
       this.refreshDecorPanel();
-      this.ctx.hud.toast(this.input.touchMode ? '🛋️ Décoration : visez le sol puis 🛋️ Poser.' : '🛋️ Décoration : pointez le sol avec la souris et cliquez pour poser · clic droit maintenu : tourner la vue · Échap : terminer.', 4500);
+      this.ctx.hud.toast(this.input.touchMode ? '🛋️ Décoration : visez le sol puis 🛋️ Poser.' : '🛋️ Décoration : visez le sol avec la caméra et cliquez pour poser · molette : choisir le meuble · clic droit : saisir · Échap : terminer.', 4500);
     } else this.ui.setDecor(null);
   }
 
@@ -675,12 +706,10 @@ export class HomeSystem {
     const view = this.myView();
     const kit = this.currentPlot === null ? undefined : this.kits.get(this.currentPlot);
     if (!view || !kit || !this.ctx.interiors?.inside) return this.setDecorating(false);
-    // au doigt : on vise le centre de l'écran et le bouton « Poser » remplace le clic ; sur PC (curseur libre) on vise
-    // avec le curseur, tant qu'il est sur le jeu (pas sur le panneau)
-    const free = this.input.freeCursor && document.pointerLockElement !== this.ctx.renderer.domElement;
-    const locked = free ? this.input.cursor.inside : document.pointerLockElement === this.ctx.renderer.domElement || this.input.touchMode;
+    // on vise avec le centre de l'écran (PC comme au doigt, où le bouton « Poser » remplace le clic)
+    const locked = this.input.looking || this.input.touchMode;
     // point visé sur le sol
-    this.raycaster.setFromCamera(free ? new T.Vector2(this.input.cursor.x, this.input.cursor.y) : new T.Vector2(0, 0), this.ctx.camera);
+    this.raycaster.setFromCamera(new T.Vector2(0, 0), this.ctx.camera);
     const ray = this.raycaster.ray;
     const hit = new T.Vector3();
     const hasFloor = ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), -FLOOR_Y), hit) !== null && ray.direction.y < 0;

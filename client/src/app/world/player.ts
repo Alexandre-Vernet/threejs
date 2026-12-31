@@ -141,7 +141,7 @@ export class Player implements PlayerLike {
   update(dt: number) {
     const { input, ctx } = this;
     // Regard
-    if (input.locked || input.dragLook) {
+    if (input.looking) {
       // viseur plus lent quand on zoome ; sensibilité et inversion du menu pause (Réglages)
       const set = Settings.get();
       const sens = 0.0022 * (ctx.camera.fov / 70) * set.sensitivity;
@@ -342,7 +342,7 @@ export class Player implements PlayerLike {
 
   private updateCarCamera(dt: number) {
     const car = this.car!, input = this.input, look = this.carLook;
-    if (input.locked && (input.mouseDX || input.mouseDY)) {
+    if (input.looking && (input.mouseDX || input.mouseDY)) {
       const sens = 0.0022 * (this.ctx.camera.fov / 70) * Settings.get().sensitivity;
       look.yaw = -angleDiff(0, look.yaw - input.mouseDX * sens); // souris à droite = regard à droite, ramené dans [-π, π]
       look.pitch = clamp(look.pitch - input.mouseDY * sens, CAR_LOOK_MIN_PITCH, CAR_LOOK_MAX_PITCH);

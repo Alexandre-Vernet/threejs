@@ -411,13 +411,13 @@ export default async function (browser, t) {
   await shot(m, 'shop-bought-mobile.png');
   t.check(
     '…et « Touchez l’écran pour jouer » ne s’affiche jamais',
-    await m.evaluate(() => document.getElementById('start').classList.contains('hidden')),
+    await m.evaluate(() => !document.getElementById('start')),
   );
   await m.evaluate(() => document.querySelector('.rv-menu .rv-players-close')?.click());
   await sleep(1500);
   t.check(
     '…même après la fermeture du menu',
-    await m.evaluate(() => document.getElementById('start').classList.contains('hidden')),
+    await m.evaluate(() => !document.getElementById('start')),
   );
 
   // ---------- 9. portrait ----------

@@ -81,8 +81,6 @@ export class TouchControls {
     // au doigt, le regard ne passe pas par le verrouillage de la souris : le jeu répond tout de suite
     this.input.locked = true;
     document.body.classList.add('touch');
-    // jamais de « Touchez l'écran pour jouer » : le premier toucher joue directement
-    this.hud.setStartVisible(false);
     this.build();
     this.hud.setTouch(true);
   }

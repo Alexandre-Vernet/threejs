@@ -75,9 +75,9 @@ function pcSections(c: ControlsContext): ControlSection[] {
       title: 'Décorer sa maison',
       rows: [
         row(['F'], 'décorer (dans sa maison) / terminer'),
-        row(['Clic'], 'poser le meuble là où pointe la souris'),
+        row(['Clic'], 'poser le meuble au centre de l’écran (on vise avec la caméra)'),
         row(['Clic droit'], 'saisir un meuble posé pour le déplacer'),
-        row(['Clic droit maintenu'], 'tourner la vue'),
+        row(['Suppr'], 'ranger le meuble visé dans les poches'),
         row(['R'], 'tourner le meuble'),
         row(['Molette', '←', '→'], 'meuble suivant / précédent (Maj + molette, ↑ ↓ : rayon)'),
         row(['Échap'], 'lâcher le meuble en main, puis quitter la décoration'),

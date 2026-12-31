@@ -288,6 +288,8 @@ export class Village {
         return list;
       },
     });
+    // en décoration, Échap lâche le meuble puis termine : jamais la pause
+    this.pause.blocked = () => !!this.multiplayer?.homes?.decorating;
     // réglages du menu pause : minimap, économie d'énergie (la sensibilité est lue par le joueur à chaque image)
     Settings.watch((s) => {
       hud.minimapCanvas.classList.toggle('hidden', !s.minimap);
@@ -338,7 +340,6 @@ export class Village {
     let helpTimer: ReturnType<typeof setTimeout> | undefined;
     // commandes tactiles (téléphone / tablette) : le premier toucher lance la partie
     this.touch = new TouchControls(this.canvas, this.input, hud, () => {
-      hud.setStartVisible(false);
       void sfx.init();
       if (!helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
     });
@@ -372,10 +373,9 @@ export class Village {
       inCar: this.player.inCar,
     });
     if (!new URLSearchParams(location.search).has('offline')) void this.multiplayer.start();
-    // « Cliquez pour jouer » : seulement quand la souris est libre et qu'aucun panneau ne la retient (core/pointer.ts)
-    // (jamais au doigt, jamais devant un panneau, et seulement si la souris manque encore un instant plus tard)
+    // jamais de « Cliquez pour jouer » : sans verrouillage, la souris tourne quand même la caméra (core/pointer.ts)
     Pointer.touch = () => this.input.touchMode;
-    Pointer.onShow = (v) => hud.setStartVisible(v);
+    this.input.softLook = () => Pointer.soft;
     // l'aide se range toute seule 12 s après le premier clic (touche I pour la rouvrir)
     Pointer.onLock = () => {
       if (!helpTimer) helpTimer = setTimeout(() => hud.hideHelp(), 12000);
@@ -518,6 +518,7 @@ export class Village {
 
     // touches globales
     hud.renderHelp(this.controlsContext());
+    Pointer.update(); // curseur masqué pendant le regard sans verrouillage
     if (input.pressed('help')) hud.toggleHelp();
     // N : grande carte · Maj+N : afficher ou masquer la minimap
     if (input.pressed('map')) {

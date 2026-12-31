@@ -146,11 +146,6 @@ body.touch {
     font-size: 22px;
   }
 
-  .hud .start {
-    font-size: 20px;
-    white-space: nowrap;
-  }
-
   /* aide compacte, se ferme d'un toucher */
   .hud .help {
     pointer-events: auto;
@@ -3043,4 +3038,9 @@ body.touch .hud .rv-players {
 body.touch.menu-open .touch-pad,
 body.touch.menu-open .joy-base {
   display: none;
+}
+
+/* regard sans verrouillage (souris pas encore reprise après Échap ou un menu) : pas de curseur sur le jeu */
+body.soft-look canvas {
+  cursor: none;
 }

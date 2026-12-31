@@ -30,7 +30,7 @@ export default async function (browser, t) {
   );
   const st = await p.evaluate(() => ({
     held: window.__pointer.debug().holds.includes('pause'),
-    start: !document.getElementById('start').classList.contains('hidden'),
+    start: !!document.getElementById('start'),
     tab: window.__village.pause.debug().tab,
   }));
   t.check(
@@ -164,7 +164,7 @@ export default async function (browser, t) {
   const sc = await o.evaluate(() => ({
     pause: window.__village.pause.isOpen,
     holds: window.__pointer.debug().holds,
-    start: !document.getElementById('start').classList.contains('hidden'),
+    start: !!document.getElementById('start'),
   }));
   t.check(
     'raccourci « Poches » : le menu pause cède la place aux poches',

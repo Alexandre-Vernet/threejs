@@ -216,22 +216,6 @@ canvas#app {
   }
 }
 
-.start {
-  position: absolute;
-  left: 50%;
-  top: 40%;
-  transform: translateX(-50%);
-  padding: 14px 30px;
-  border-radius: 14px;
-  background: rgba(15, 20, 30, 0.7);
-  font-size: 26px;
-  font-weight: 600;
-
-  &.hidden {
-    display: none;
-  }
-}
-
 .admin {
   position: absolute;
   left: 16px;

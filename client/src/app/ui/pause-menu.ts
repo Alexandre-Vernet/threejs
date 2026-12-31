@@ -49,7 +49,10 @@ export class PauseMenu {
   private tab: Tab = 'game';
   private sound: SoundControls;
   private openedAt = 0;
+  private closedAt = 0;
   private wasLocked = false;
+  /** vrai quand Échap appartient à autre chose (décoration de la maison : lâcher le meuble, terminer) */
+  blocked: () => boolean = () => false;
 
   constructor(
     sfx: Sfx,
@@ -95,7 +98,10 @@ export class PauseMenu {
           // juste après une ouverture par la perte de la souris, c'est la même touche Échap : on ne referme pas
           if (performance.now() - this.openedAt < 400) return;
           e.preventDefault();
-          this.close();
+          // Échap n'est pas un geste pour le navigateur : la demande de souris échouerait (ou serait aussitôt perdue
+          // et rouvrirait le menu). La caméra suit déjà la souris (regard sans verrouillage) ; le prochain clic ou la
+          // prochaine touche du jeu la verrouille
+          this.close(false);
           return;
         }
         if (this.canOpen() && !isTyping(e.target)) {
@@ -105,10 +111,12 @@ export class PauseMenu {
       },
       true,
     );
-    // souris perdue sans qu'un panneau l'ait demandé : c'est Échap (ou un changement de fenêtre) → pause
+    // souris perdue sans qu'un panneau l'ait demandé : c'est Échap (ou un changement de fenêtre) → pause. Pas juste
+    // après une fermeture : le même Échap (ou la reprise de la souris qui échoue aussitôt) ne doit pas rouvrir le menu
     document.addEventListener('pointerlockchange', () => {
       const locked = !!document.pointerLockElement;
-      if (this.wasLocked && !locked && !this.isOpen && this.canOpen()) this.open();
+      const justClosed = performance.now() - this.closedAt < 1500;
+      if (this.wasLocked && !locked && !this.isOpen && !justClosed && this.canOpen()) this.open();
       this.wasLocked = locked;
     });
   }
@@ -119,7 +127,7 @@ export class PauseMenu {
 
   /** le jeu peut être mis en pause : pas sur l'écran d'accueil, aucun panneau ne retient la souris */
   private canOpen() {
-    return !Pointer.busy && !document.querySelector('.rv-join');
+    return !Pointer.busy && !this.blocked() && !document.querySelector('.rv-join');
   }
 
   toggle() {
@@ -138,6 +146,7 @@ export class PauseMenu {
 
   close(relock = true) {
     if (!this.isOpen) return;
+    this.closedAt = performance.now();
     this.el.hidden = true;
     document.body.classList.remove('paused');
     (document.activeElement as HTMLElement | null)?.blur?.();

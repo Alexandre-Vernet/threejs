@@ -1,3 +1,4 @@
+import { Pointer } from '../core/pointer';
 import { controlSections, rowHtml, type ControlsContext } from './controls';
 
 /** Quête telle qu'affichée dans le suivi et le journal. */
@@ -30,10 +31,6 @@ export class Hud {
   hideLoading() {
     this.$('loading').classList.add('done');
     setTimeout(() => this.$('loading').remove(), 1000);
-  }
-
-  setStartVisible(v: boolean) {
-    this.$('start').classList.toggle('hidden', !v);
   }
 
   setPrompt(text: string | null) {
@@ -204,6 +201,7 @@ export class Hud {
     }
   }
 
+  private journalEsc?: (e: KeyboardEvent) => void;
   /** fermeture du journal par sa croix (branché par les quêtes) */
   onJournalClose: () => void = () => undefined;
 
@@ -214,7 +212,24 @@ export class Hud {
   /** Affiche / masque le journal de quêtes. */
   setJournal(open: boolean, active: QuestView[], done: QuestView[], available: string[]) {
     const el = this.$('journal');
+    const was = el.classList.contains('visible');
     el.classList.toggle('visible', open);
+    // journal ouvert : la souris est rendue (on le fait défiler, on clique sa croix) et la caméra ne bouge plus ;
+    // Échap le referme (sans ouvrir la pause : le journal retient la souris)
+    if (open && !was) {
+      Pointer.hold('journal');
+      this.journalEsc = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.onJournalClose();
+      };
+      window.addEventListener('keydown', this.journalEsc, true);
+    } else if (!open && was) {
+      if (this.journalEsc) window.removeEventListener('keydown', this.journalEsc, true);
+      this.journalEsc = undefined;
+      Pointer.release('journal');
+    }
     if (!open) return;
     el.replaceChildren();
     const h = document.createElement('h2');

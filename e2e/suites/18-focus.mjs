@@ -6,7 +6,7 @@ const state = (p) =>
   p.evaluate(() => ({
     locked: document.pointerLockElement === document.getElementById('app'),
     ptr: window.__pointer.debug(),
-    start: !document.getElementById('start').classList.contains('hidden'),
+    start: !!document.getElementById('start'),
   }));
 
 export default async function (browser, t) {
@@ -185,12 +185,70 @@ export default async function (browser, t) {
     relocked && !s.start && s.ptr.holds.length === 0,
     JSON.stringify(s),
   );
-  // le menu pause lui-même, comme les autres panneaux
+  // le bug signalé : Échap ouvre la pause, Échap la referme… et elle ne se rouvre pas toute seule
+  await a.evaluate(() => window.__village.pause.open());
+  await waitFor(a, () => window.__village.pause.isOpen, null, 5000);
+  await sleep(700);
+  await a.keyboard.press('Escape');
+  t.check(
+    'Échap referme le menu pause',
+    await waitFor(a, () => !window.__village.pause.isOpen, null, 5000),
+  );
+  // ce qui le rouvrait : la souris reprise puis aussitôt perdue
+  await a.evaluate(() => document.getElementById('app').requestPointerLock());
+  await sleep(150);
+  await a.evaluate(() => document.exitPointerLock());
+  await sleep(2500);
+  s = await state(a);
+  t.check(
+    '…et il ne se rouvre pas tout seul',
+    await a.evaluate(() => !window.__village.pause.isOpen),
+    JSON.stringify(s),
+  );
+  // souris pas verrouillée, sans panneau : pas de pancarte, pas de curseur, la souris tourne quand même la caméra
+  const soft = await a.evaluate(() => ({
+    soft: window.__pointer.debug().soft,
+    cls: document.body.classList.contains('soft-look'),
+    start: !!document.getElementById('start'),
+  }));
+  t.check(
+    'souris non verrouillée : regard sans verrouillage, curseur masqué, aucune pancarte',
+    (s.locked || (soft.soft && soft.cls)) && !soft.start,
+    JSON.stringify(soft),
+  );
+  if (!s.locked) {
+    const y0 = await a.evaluate(() => window.__village.player.yaw);
+    for (let i = 0; i < 6; i++) {
+      await a.evaluate(() =>
+        document.dispatchEvent(new MouseEvent('mousemove', { movementX: 40, bubbles: true })),
+      );
+      await sleep(250);
+    }
+    await sleep(1500);
+    const y1 = await a.evaluate(() => window.__village.player.yaw);
+    t.check(
+      '…la souris tourne la caméra sans clic',
+      Math.abs(y1 - y0) > 0.05,
+      `${y0.toFixed(2)} → ${y1.toFixed(2)}`,
+    );
+    // une touche du jeu reprend la souris, sans rien afficher
+    await holdKey(a, 'KeyW', 200);
+    t.check(
+      '…et une touche du jeu la verrouille',
+      await waitFor(
+        a,
+        () => document.pointerLockElement === document.getElementById('app'),
+        null,
+        6000,
+      ),
+    );
+  }
+  // fermer la pause par sa croix à la souris : le jeu reprend la souris, sans pancarte
   await roundTrip(
-    'menu pause',
+    'menu pause (croix)',
     'pause',
     () => a.evaluate(() => window.__village.pause.open()),
-    () => a.keyboard.press('Escape'),
+    () => a.click('.pause-close'),
   );
 
   // regard à la souris : un mouvement parasite énorme (défaut de Chrome à la prise de la souris) est ignoré,
@@ -264,8 +322,7 @@ export default async function (browser, t) {
   const M = `Fom${RUN}`;
   const m = await newPage(browser, t, M, 'iPhone 13 landscape');
   await join(m, M, { tap: true });
-  const startShown = () =>
-    m.evaluate(() => !document.getElementById('start').classList.contains('hidden'));
+  const startShown = () => m.evaluate(() => !!document.getElementById('start'));
   t.check('mobile : jamais de « Touchez l’écran pour jouer » à l’arrivée', !(await startShown()));
   await m.tap('.rv-q-players');
   await sleep(600);
@@ -304,7 +361,7 @@ export default async function (browser, t) {
   await m.evaluate(() => document.querySelector('.rv-menu .rv-players-close')?.click());
   await sleep(1500);
   const after = await m.evaluate(() => ({
-    start: !document.getElementById('start').classList.contains('hidden'),
+    start: !!document.getElementById('start'),
     ptr: window.__pointer.debug(),
   }));
   t.check(

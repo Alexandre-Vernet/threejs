@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { Rng, clamp, headingY, rand } from '../core/rng';
-import { Ctx, DynamicObstacle, MinimapDot } from './context';
+import { Ctx, DynamicObstacle, Interactable, MinimapDot } from './context';
 import { ARMS, L, armPoint } from './layout';
 import { Npcs } from './npcs';
 
@@ -251,6 +251,28 @@ export const EVENTS: EventDef[] = [
       const dot = () => [{ x: root.position.x, z: root.position.z, color: '#ff3b3b', size: 4.5 }];
       env.dots.push(dot);
       ctx.sfx.whoosh();
+      // attrapé : il rend le sac (au contact, ou avec E quand on est tout près)
+      const me = ctx.player.pos;
+      const catchIt = () => {
+        if (caught > 0) return;
+        caught = 2.2;
+        mixer.stopAllAction();
+        const c = clips.find((x) => x.name === 'emote-no');
+        if (c) mixer.clipAction(c).reset().play();
+        mark.visible = false;
+        ctx.game.giveCoins(4, 'event:random');
+        ctx.hud.toast('🦹 Voleur attrapé ! Il rend le sac : +4 🪙', 3800);
+        ctx.sfx.melody([523, 659, 784, 1047], 0.1);
+        ctx.effects.sparkleBurst(root.position.clone().setY(1.4), 0xffd23f, 40);
+        ctx.game.emit('thief:caught');
+      };
+      const grab: Interactable = {
+        pos: root.position,
+        radius: 3.5,
+        label: () => (caught > 0 || ctx.player.inCar ? null : '🦹 Attraper le voleur'),
+        action: catchIt,
+      };
+      ctx.interactables.push(grab);
       return {
         update: (dt) => {
           elapsed += dt;
@@ -262,7 +284,8 @@ export const EVENTS: EventDef[] = [
           const to = loop[target];
           const dx = to.x - root.position.x, dz = to.z - root.position.z;
           const dist = Math.hypot(dx, dz);
-          const near = Math.hypot(pl.x - root.position.x, pl.z - root.position.z);
+          // distance au joueur (et non au point de départ : en ligne, celui-ci est la place du village)
+          const near = Math.hypot(me.x - root.position.x, me.z - root.position.z);
           // il accélère quand on s'approche, et fuit vers le point de son circuit le plus loin de nous
           const speed = near < 9 ? 7.4 : 6.0;
           if (dist < 1.2) target = (target + (near < 20 && Math.random() < 0.35 ? loop.length - 1 : 1)) % loop.length;
@@ -278,17 +301,8 @@ export const EVENTS: EventDef[] = [
           }
           obstacle.x = root.position.x;
           obstacle.z = root.position.z;
-          if (near < 1.9 && Math.abs(pl.y - root.position.y) < 2 && !ctx.player.inCar) {
-            caught = 2.2;
-            mixer.stopAllAction();
-            const c = clips.find((x) => x.name === 'emote-no');
-            if (c) mixer.clipAction(c).reset().play();
-            mark.visible = false;
-            ctx.game.giveCoins(4, 'event:random');
-            ctx.hud.toast('🦹 Voleur attrapé ! Il rend le sac : +4 🪙', 3800);
-            ctx.sfx.melody([523, 659, 784, 1047], 0.1);
-            ctx.effects.sparkleBurst(root.position.clone().setY(1.4), 0xffd23f, 40);
-            ctx.game.emit('thief:caught');
+          if (near < 1.9 && Math.abs(me.y - root.position.y) < 2 && !ctx.player.inCar) {
+            catchIt();
             return true;
           }
           return elapsed < 90;
@@ -296,6 +310,8 @@ export const EVENTS: EventDef[] = [
         end: () => {
           if (caught <= 0 && elapsed >= 90) ctx.hud.toast('🦹 Le voleur a disparu dans la nature…', 3000);
           root.removeFromParent();
+          const k = ctx.interactables.indexOf(grab);
+          if (k >= 0) ctx.interactables.splice(k, 1);
           const i = ctx.obstacles.indexOf(obstacle);
           if (i >= 0) ctx.obstacles.splice(i, 1);
           const d = env.dots.indexOf(dot);
