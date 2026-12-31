@@ -148,5 +148,16 @@ export default async function (browser, t) {
     await waitFor(p, () => window.__village.bigmap.isOpen, null, 5000),
   );
   await shot(p, 'mobile-map.png');
+  await p.tap('.bigmap-tools button[title="Quêtes, boutiques et lieux"]');
+  await sleep(800);
+  const heads = await p.evaluate(() =>
+    [...document.querySelectorAll('.bigmap-shops:not([hidden]) b')].map((b) => b.textContent),
+  );
+  t.check(
+    'carte au téléphone : liste des quêtes',
+    heads.some((h) => h.includes('Quêtes')),
+    heads.join(' · '),
+  );
+  await shot(p, 'mobile-map-quests.png');
   await p.tap('.bigmap-tools button[title="Fermer"]');
 }

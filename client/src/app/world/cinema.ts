@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Ctx } from './context';
+import { Ctx, addRoof } from './context';
 import { box, canvasTex, cyl, dayFill, mat, signTexture } from './kit';
 import { POIS } from './layout';
 import { Shell, lit } from './props';
@@ -315,6 +315,7 @@ export function buildCinema(ctx: Ctx) {
   // placement : façade vers la route (nord de l'avenue ouest) = -z monde → yaw π
   g.position.set(cx, 0, cz);
   g.rotation.y = Math.PI;
+  addRoof(ctx, g, -W / 2, W / 2, -D / 2, D / 2, H);
   ctx.scene.add(g);
   sh.commit(ctx);
   ctx.colliders.addBox(cx + 5, cx + 6.6, cz + 0.8, cz + 2.8, 2); // confiserie (monde, symétrie yaw π)
@@ -380,6 +381,7 @@ export function buildCinema(ctx: Ctx) {
   );
   ctx.noTree.push({ minX: cx - 24, maxX: cx + 24, minZ: cz - 14, maxZ: cz + 18 });
   POIS.push({ x: cx, z: cz, icon: '🎬', name: 'Cinéma' });
+  ctx.landmarks.set('cinema', { x: cx, z: cz });
   ctx.minimapStatics.push((c) => {
     c.fillStyle = '#8b1e2d';
     c.fillRect(cx - W / 2, cz - D / 2, W, D);

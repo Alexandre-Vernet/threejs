@@ -364,6 +364,13 @@ export class Interiors {
     }
   }
 
+  /** Portes dont la clé commence par `prefix` (repères des quêtes), avec le nom du lieu. */
+  doorsWith(prefix: string): { key: string; x: number; z: number; title: string }[] {
+    const out: { key: string; x: number; z: number; title: string }[] = [];
+    for (const d of this.doors) if (d.key.startsWith(prefix)) out.push({ key: d.key, x: d.pos.x, z: d.pos.z, title: this.specs.get(d.key)?.title ?? '' });
+    return out;
+  }
+
   /** Boutiques et lieux publics (portes, sans les maisons habitables) : nommés sur la grande carte. */
   places(): { x: number; z: number; icon: string; title: string }[] {
     const out: { x: number; z: number; icon: string; title: string }[] = [];

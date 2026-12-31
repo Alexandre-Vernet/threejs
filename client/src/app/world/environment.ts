@@ -97,6 +97,8 @@ export class Environment {
   readonly planetDir = new T.Vector3(-520, 620, 380).normalize();
   /** vrai quand le joueur est dans un intérieur : soleil coupé, éclairage d'ambiance chaud, pas de météo */
   indoor = false;
+  /** sous un toit du village (hall de l'hôtel, nef de la cathédrale…) : ni pluie ni neige, mais l'éclairage du dehors */
+  sheltered = false;
 
   private skyMat: T.ShaderMaterial;
   private stars: T.Points;
@@ -381,8 +383,8 @@ export class Environment {
   }
 
   private updatePrecipitation(dt: number, camera: T.Camera) {
-    const raining = this.weather === 'rain' && this.precip > 0.02 && !this.indoor;
-    const snowing = this.weather === 'snow' && this.precip > 0.02 && !this.indoor;
+    const raining = this.weather === 'rain' && this.precip > 0.02 && !this.indoor && !this.sheltered;
+    const snowing = this.weather === 'snow' && this.precip > 0.02 && !this.indoor && !this.sheltered;
     this.rain.visible = raining;
     this.snow.visible = snowing;
     (this.rain.material as T.LineBasicMaterial).opacity = 0.45 * this.precip;

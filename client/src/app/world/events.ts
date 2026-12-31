@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { clamp, headingY, rand } from '../core/rng';
 import { Ctx, DynamicObstacle, MinimapDot } from './context';
-import { ARMS, armPoint } from './layout';
+import { ARMS, L, armPoint } from './layout';
 import { Npcs } from './npcs';
 
 /**
@@ -41,6 +41,21 @@ const sidewalkPoint = (arm: number, s: number, side: number) => {
   const p = armPoint(ARMS[arm], s, side * 6.75);
   return new T.Vector3(p.x, 0.14, p.z);
 };
+
+/**
+ * Circuit du voleur, sur les trottoirs autour du rond-point : il remonte chaque avenue jusqu'à 58 m, traverse, redescend
+ * l'autre trottoir puis passe par l'angle de la place (comme les piétons). Avant, il allait en ligne droite d'une avenue
+ * à l'autre et traversait les maisons des angles.
+ */
+export function thiefLoop(): T.Vector3[] {
+  const loop: T.Vector3[] = [];
+  ARMS.forEach((_a, i) => {
+    loop.push(sidewalkPoint(i, L.crossS, 1), sidewalkPoint(i, 58, 1), sidewalkPoint(i, 58, -1), sidewalkPoint(i, L.crossS, -1));
+    const ka = armPoint(ARMS[i], L.crossS), kb = armPoint(ARMS[(i + 1) % 4], L.crossS);
+    loop.push(new T.Vector3(ka.x + kb.x, 0.14, ka.z + kb.z));
+  });
+  return loop;
+}
 
 const coinGeo = (() => {
   const g = new T.CylinderGeometry(0.36, 0.36, 0.07, 18);
@@ -212,9 +227,7 @@ export const EVENTS: EventDef[] = [
       mark.position.y = 2.5;
       root.add(mark);
       ctx.scene.add(root);
-      // circuit sur les trottoirs autour du rond-point, ordonné par angle
-      const s = 58;
-      const loop = ARMS.flatMap((_a, i) => [sidewalkPoint(i, s, 1), sidewalkPoint(i, s, -1)]).sort((a, b) => Math.atan2(a.z, a.x) - Math.atan2(b.z, b.x));
+      const loop = thiefLoop();
       // départ : le point du circuit le plus proche du joueur… mais à au moins 25 m de lui
       const pl = ctx.player.pos;
       let start = 0, best = Infinity;
@@ -542,6 +555,11 @@ export class RandomEvents {
   /** nom de l'événement en cours (ou null) */
   get name() {
     return this.current?.def.id ?? null;
+  }
+
+  /** circuit du voleur (tests : il ne doit traverser aucun mur) */
+  get thiefPath() {
+    return thiefLoop().map((p) => ({ x: p.x, z: p.z }));
   }
 
   running(id: string) {

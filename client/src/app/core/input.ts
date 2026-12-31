@@ -43,21 +43,29 @@ export function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * Prend la souris (verrouillage du pointeur) en mouvement brut (`unadjustedMovement`) quand le navigateur le permet :
- * sous Windows, Chrome envoie sinon de temps en temps des déplacements énormes et faux (demi-tour soudain, regard bloqué
- * en butée). Repli sur la demande classique si l'option n'existe pas. L'échec (pas de geste) est silencieux.
+ * Prend la souris (verrouillage du pointeur), demande classique. Pas de mouvement brut (`unadjustedMovement`) : sous
+ * Windows, Chrome confine alors le curseur au rectangle de la fenêtre, et ce confinement pouvait survivre à la fermeture
+ * du jeu (curseur bloqué par des « murs invisibles » sur le bureau). Les sauts parasites de Chrome sont filtrés dans
+ * `Input` (`MAX_MOUSE_STEP`, `LOCK_SETTLE_MS`). L'échec (pas de geste) est silencieux.
  */
 export function lockPointer(el: HTMLElement) {
-  const req = el.requestPointerLock as (o?: { unadjustedMovement?: boolean }) => Promise<void> | void;
   try {
-    const p = req.call(el, { unadjustedMovement: true });
-    void Promise.resolve(p).catch((e: unknown) => {
-      // option refusée (navigateur ou système sans entrée brute) : demande classique
-      if ((e as { name?: string })?.name === 'NotSupportedError') void Promise.resolve(req.call(el)).catch(() => undefined);
-    });
+    void Promise.resolve(el.requestPointerLock() as unknown).catch(() => undefined);
   } catch {
     /* le navigateur exige un geste : « Cliquez pour jouer » s'affichera */
   }
+}
+
+/** La page se ferme ou passe en arrière-plan : on rend la souris au système sans attendre le navigateur. */
+export function releasePointerOnLeave() {
+  const leave = () => {
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  };
+  window.addEventListener('pagehide', leave);
+  window.addEventListener('beforeunload', leave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) leave();
+  });
 }
 
 /** au-delà, un déplacement de souris reçu en un seul événement est un artefact du navigateur (≈ 60° de rotation) */

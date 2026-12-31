@@ -1634,7 +1634,7 @@ body.touch .festival-panel {
       text-align: left;
       cursor: pointer;
 
-      span {
+      .ico {
         flex: none;
         width: 28px;
         height: 28px;
@@ -1642,14 +1642,33 @@ body.touch .festival-panel {
         place-items: center;
         border-radius: 50%;
         background: #fff;
-        box-shadow: 0 0 0 2px #ff8c1a;
+        box-shadow: 0 0 0 2px var(--pin, #ff8c1a);
         font-size: 17px;
+      }
+
+      /* quêtes : où aller, sous le titre */
+      .txt {
+        min-width: 0;
+
+        small {
+          display: block;
+          overflow: hidden;
+          font-weight: 400;
+          font-size: 12px;
+          opacity: 0.75;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
       }
 
       &:hover,
       &.on {
         background: rgba(255, 210, 63, 0.28);
       }
+    }
+
+    b ~ b {
+      margin-top: 12px;
     }
   }
 }

@@ -150,7 +150,10 @@ export class Hud {
     if (el.textContent !== text) el.textContent = text;
   }
 
-  /** Suivi des quêtes en cours (panneau à droite). */
+  /**
+   * Suivi des quêtes en cours (panneau en haut à gauche) : volontairement limité aux 3 premières pour ne pas masquer le
+   * jeu ; le total est dans l'en-tête et le journal (J) les montre toutes.
+   */
   setTracker(views: QuestView[]) {
     const el = this.$('quests');
     el.classList.toggle('visible', views.length > 0);
@@ -158,7 +161,7 @@ export class Hud {
     if (!views.length) return;
     const head = document.createElement('div');
     head.className = 'qh';
-    head.textContent = '📜 Quêtes · J : journal';
+    head.textContent = views.length > 3 ? `📜 Quêtes (${views.length}) · J : journal` : '📜 Quêtes · J : journal';
     el.appendChild(head);
     for (const [i, v] of views.slice(0, 3).entries()) {
       const q = document.createElement('div');
@@ -186,7 +189,7 @@ export class Hud {
     if (views.length > 3) {
       const more = document.createElement('div');
       more.className = 'qs';
-      more.textContent = `… et ${views.length - 3} autre(s)`;
+      more.textContent = `… et ${views.length - 3} autre${views.length - 3 > 1 ? 's' : ''} : J pour tout voir`;
       el.appendChild(more);
     }
   }

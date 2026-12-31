@@ -85,8 +85,12 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   est ainsi reprise automatiquement à la fermeture du dernier panneau (pas de « Cliquez pour jouer » après Tab). La
   pancarte n'est gérée que par `Pointer` : jamais au doigt, jamais devant un panneau, avec un court délai, et une touche du
   jeu reprend la souris ; ne pas l'afficher à la main (`hud.setStartVisible`). La souris se prend par `lockPointer`
-  (`core/input.ts` : mouvement brut, sauts parasites de Chrome filtrés), jamais par `requestPointerLock` directement. La
-  suite `18-focus` le vérifie ; y ajouter tout nouveau panneau.
+  (`core/input.ts` : demande classique, sauts parasites de Chrome filtrés), jamais par `requestPointerLock` directement.
+  **Pas** de `unadjustedMovement` : sous Windows, Chrome confine alors le curseur à la fenêtre, parfois encore après la
+  fermeture du jeu. La souris est rendue à `pagehide` / onglet masqué. La suite `18-focus` le vérifie ; y ajouter tout
+  nouveau panneau.
+- **Bâtiments où l'on entre à pied** (hôtel, cathédrale, cinéma, caserne, gare) : déclarer la zone couverte par
+  `addRoof` (`world/context.ts`) — pas d'herbe sur le sol, ni pluie ni neige dessous. Suite `20-shelter`.
 - **Confirmer un achat dans le menu** : un menu de boutique recouvre l'écran (tout l'écran au téléphone) ; un résultat
   s'annonce dans le menu avec `ui.flashMenu(texte)`, pas seulement par un toast.
 - **Animaux et boutiques** : espèces et prix dans `shared/src/pets.ts` (`PETS`), liste (espèce + prénom) dans `Profile.pets`,

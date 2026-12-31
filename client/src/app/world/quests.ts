@@ -16,10 +16,29 @@ export type Step =
   | { kind: 'talk'; npc: string; text: string; line?: string }
   /** visiter un lieu (identifiant de `game.visit`) — compte aussi s'il a déjà été visité */
   | { kind: 'visit'; place: string; text: string }
-  /** vivre un événement du jeu `count` fois (`distinct` : valeurs différentes ; `prefix` : filtre sur l'argument) */
-  | { kind: 'event'; event: string; text: string; count?: number; distinct?: boolean; prefix?: string }
+  /**
+   * vivre un événement du jeu `count` fois (`distinct` : valeurs différentes ; `prefix` : filtre sur l'argument).
+   * Sur la carte : `at` (repère de `ctx.landmarks`, ou `door:<début de clé>` pour des portes), sinon le repère du même
+   * nom que l'événement, sinon les portes dont la clé commence par `prefix`.
+   */
+  | { kind: 'event'; event: string; text: string; count?: number; distinct?: boolean; prefix?: string; at?: string }
   /** ramasser des objets posés dans le village */
   | { kind: 'items'; icon: string; spots: [number, number][]; text: string };
+
+/** Repère d'une quête sur la carte : quête à prendre, objectif de l'étape en cours, retour au donneur. */
+export interface QuestPin {
+  x: number;
+  z: number;
+  kind: 'start' | 'do' | 'end';
+  icon: string;
+  /** titre de la quête */
+  title: string;
+  /** où aller (habitant, lieu…) */
+  label: string;
+}
+
+/** couleur du contour des repères de quête (carte et minimap) */
+export const PIN_COLORS: Record<QuestPin['kind'], string> = { start: '#ffd23f', do: '#4cc9f0', end: '#3ddc84' };
 
 export interface QuestDef {
   id: string;
@@ -144,7 +163,7 @@ export const QUESTS: QuestDef[] = [
     id: 'jam', giver: 'Miles', icon: '🎷', title: 'Jam session', coins: 2,
     desc: 'Jouer de la musique sur un piano.',
     offer: 'Il me faut un pianiste pour ma prochaine jam ! Allez vous faire la main sur un piano : chez un habitant, ou sur la scène de la salle de concert. (Quête acceptée)',
-    steps: [{ kind: 'event', event: 'piano', text: 'Jouez du piano (maison d\'un pianiste ou salle de concert)' }],
+    steps: [{ kind: 'event', event: 'piano', text: 'Jouez du piano (maison d\'un pianiste ou salle de concert)', at: 'door:civic:concert' }],
     thanks: 'Ça swingue ! Vous avez le rythme dans la peau.',
   },
   {
@@ -475,14 +494,65 @@ export class Quests {
     }
   }
 
-  private minimapDots(): MinimapDot[] {
-    const out: MinimapDot[] = [];
-    for (const [ref, m] of this.markers) {
-      if (ref.pos.x > 1000) continue;
-      out.push({ x: ref.pos.x, z: ref.pos.z, color: m.icon === '❗' ? '#ffd23f' : m.icon === '❓' ? '#ffd23f' : '#4cc9f0', size: 3.4 });
+  /** habitants dehors portant ce nom (les intérieurs sont loin, au-delà de x = 1000) */
+  private outside(name: string) {
+    return this.npcs.find(name).filter((r) => r.pos.x < 1000);
+  }
+
+  /** Où aller pour l'étape en cours d'une quête. */
+  private targets(st: State): { x: number; z: number; label: string }[] {
+    const { def, step } = this.current(st);
+    if (!step) return [];
+    if (step.kind === 'talk') return this.outside(step.npc).map((r) => ({ x: r.pos.x, z: r.pos.z, label: step.npc }));
+    if (step.kind === 'items') {
+      const out: { x: number; z: number; label: string }[] = [];
+      for (const [key, it] of this.items) if (key.startsWith(`${st.id}:`) && !it.taken) out.push({ x: it.base.x, z: it.base.z, label: def.title });
+      return out;
     }
-    for (const it of this.items.values()) if (!it.taken) out.push({ x: it.base.x, z: it.base.z, color: '#ff9f1c', size: 3 });
+    const key = step.kind === 'visit' ? step.place : step.at ?? (this.ctx.landmarks.has(step.event) ? step.event : step.prefix ? `door:${step.prefix}` : step.event);
+    if (key.startsWith('door:')) {
+      // portes (boutiques, musée…) : les plus proches parmi celles qui restent à faire
+      const prefix = key.slice(5);
+      const need = step.kind === 'event' ? Math.max(1, (step.count ?? 1) - st.count) : 1;
+      const p = this.ctx.player.pos;
+      const seen = new Set<string>();
+      return (this.ctx.interiors?.doorsWith(prefix) ?? [])
+        .filter((d) => !(step.kind === 'event' && st.seen.includes(d.key)) && !seen.has(d.key) && !!seen.add(d.key))
+        .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
+        .slice(0, Math.min(need, 3))
+        .map((d) => ({ x: d.x, z: d.z, label: d.title || def.title }));
+    }
+    const at = this.ctx.landmarks.get(key);
+    return at ? [{ x: at.x, z: at.z, label: step.text }] : [];
+  }
+
+  /**
+   * Repères des quêtes pour la carte et la minimap : ❗ chez les habitants qui proposent une quête, l'icône de la
+   * quête là où se fait l'étape en cours, ❓ chez le donneur quand il ne reste qu'à revenir le voir.
+   */
+  mapPins(): QuestPin[] {
+    const out: QuestPin[] = [];
+    for (const st of this.active) {
+      const { def, steps } = this.current(st);
+      const end = st.step === steps.length - 1 && steps[st.step]?.kind === 'talk' && def.returnToGiver !== false;
+      for (const t of this.targets(st)) out.push({ ...t, kind: end ? 'end' : 'do', icon: end ? '❓' : def.icon, title: def.title });
+    }
+    const givers = new Set<string>();
+    for (const q of QUESTS) {
+      if (!this.available(q) || givers.has(q.giver)) continue;
+      givers.add(q.giver);
+      for (const r of this.outside(q.giver)) out.push({ x: r.pos.x, z: r.pos.z, kind: 'start', icon: '❗', title: q.title, label: q.giver });
+    }
     return out;
+  }
+
+  private minimapDots(): MinimapDot[] {
+    return this.mapPins().map((p) => ({
+      x: p.x, z: p.z, color: PIN_COLORS[p.kind], size: 4, icon: p.icon,
+      // sur la carte, le nom de l'habitant pour une quête à prendre, sinon le titre de la quête (l'icône dit laquelle)
+      label: p.kind === 'start' ? p.label : p.title,
+      ...(p.kind === 'start' ? { minor: true } : {}),
+    }));
   }
 
   // ---------- boucle ----------

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Ctx } from './context';
+import { Ctx, addRoof } from './context';
 import { box, canvasTex, cyl, dayFill, gableRoof, mat, roofTexture } from './kit';
 import { POIS, SITES } from './layout';
 import { addBench, Shell, lit } from './props';
@@ -229,6 +229,10 @@ export function buildCathedral(ctx: Ctx) {
   g.add(box(2 * NW - 1.6, 0.3, NZ1 - NZ0 - 1.6, inside, 0, H - 0.2, (NZ0 + NZ1) / 2, false));
 
   g.position.set(x, 0, z);
+  // nef et transept couverts ; le dallage (parvis compris) ne laisse pas passer l'herbe
+  addRoof(ctx, g, -NW, NW, NZ0, NZ1, H);
+  addRoof(ctx, g, -TX, TX, TZ0, TZ1, TH);
+  ctx.pavedAreas.push({ minX: x - NW - 20, maxX: x + NW + 20, minZ: z - 47, maxZ: z + 43 });
   ctx.scene.add(g);
   sh.commit(ctx);
   // décor extérieur : parvis dallé, statues, bancs, lampadaires, chemin vers le parc
@@ -302,6 +306,7 @@ export function buildCathedral(ctx: Ctx) {
     roseMat.emissiveIntensity = k;
   });
   POIS.push({ x, z: z - 10, icon: '⛪', name: 'Cathédrale' });
+  ctx.landmarks.set('cathedral', { x, z: z - 10 });
   ctx.minimapStatics.push((c) => {
     c.fillStyle = '#d8d0bd';
     c.fillRect(x - NW, z + NZ0, 2 * NW, NZ1 - NZ0);

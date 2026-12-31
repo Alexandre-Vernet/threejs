@@ -95,6 +95,25 @@ export interface MinimapDot {
    * il reste collé au bord quand il est hors de portée : on sait toujours dans quelle direction il se trouve.
    */
   icon?: string;
+  /** repère secondaire (quête à prendre) : sur la minimap, masqué hors de portée au lieu d'être collé au bord ; sur la grande carte, nom omis s'il manque de place */
+  minor?: boolean;
+}
+
+/**
+ * Déclare une zone couverte : rectangle (coordonnées locales du groupe `g`, déjà placé et tourné) jusqu'à `top` m.
+ * Son sol est aussi pavé : pas d'herbe qui le traverse.
+ */
+export function addRoof(ctx: Ctx, g: T.Object3D, x0: number, x1: number, z0: number, z1: number, top: number) {
+  g.updateMatrixWorld(true);
+  const pts = [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].map(([x, z]) => g.localToWorld(new T.Vector3(x, 0, z)));
+  const r = { minX: Math.min(...pts.map((p) => p.x)), maxX: Math.max(...pts.map((p) => p.x)), minZ: Math.min(...pts.map((p) => p.z)), maxZ: Math.max(...pts.map((p) => p.z)) };
+  ctx.roofs.push({ ...r, top });
+  ctx.pavedAreas.push(r);
+}
+
+/** Vrai si le point est sous un toit déclaré par `addRoof`. */
+export function underRoof(ctx: Ctx, x: number, y: number, z: number) {
+  return ctx.roofs.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ && y < r.top);
 }
 
 /** Contexte partagé entre tous les modules du village. */
@@ -121,9 +140,16 @@ export interface Ctx {
   minimapSources: Array<() => MinimapDot[]>;
   /** dessins statiques de la minimap (coordonnées monde, 1 px = 1 m) */
   minimapStatics: Array<(g: CanvasRenderingContext2D) => void>;
+  /** lieux où se vivent les étapes de quêtes (clé = lieu de `game.visit` ou nom d'événement), pour la carte */
+  landmarks: Map<string, { x: number; z: number }>;
   lamps: LampField;
   /** surfaces dallées (pas d'herbe) */
   pavedAreas: Rect[];
+  /**
+   * Bâtiments où l'on entre à pied (hôtel, cathédrale…), jusqu'à la hauteur `top` : ni herbe au sol, ni pluie ni
+   * neige quand la caméra est dessous (voir `addRoof`).
+   */
+  roofs: (Rect & { top: number })[];
   /** zones où l'on ne plante pas d'arbres aléatoires */
   noTree: Rect[];
   creatures: Creatures;

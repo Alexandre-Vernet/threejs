@@ -13,7 +13,7 @@ import { ACTIONS, Actions } from './actions';
 import { PerfMeter } from '../ui/perf';
 import { Minimap } from '../ui/minimap';
 import { TouchControls, isTouchDevice } from '../ui/touch';
-import { Ctx, Interactable } from './context';
+import { Ctx, Interactable, underRoof } from './context';
 import { Birds, Creatures } from './creatures';
 import { buildCamp } from './camp';
 import { buildCenter } from './center';
@@ -163,8 +163,8 @@ export class Village {
       colliders: new Colliders(), sfx, env, hud, effects,
       player: undefined as never,
       creatures: undefined as never,
-      lamps: new LampField(), noTree: [], pavedAreas: [], obstacles: [], npcSpawns: [], crowds: [], treeZones: [],
-      water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [],
+      lamps: new LampField(), noTree: [], pavedAreas: [], roofs: [], obstacles: [], npcSpawns: [], crowds: [], treeZones: [],
+      water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [], landmarks: new Map(),
       game: {
         coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, setCoins: () => undefined, restoreCollected: () => undefined, visit: () => undefined, exportVisited: () => [], restoreVisited: () => undefined,
         visited: new Set<string>(),
@@ -495,9 +495,12 @@ export class Village {
     ctx.sfx.listener.copy(this.camera.position);
     player.updateInteractions();
     this.touch?.sync({ inCar: player.inCar, flying: player.flying, prompt: hud.promptVisible ? 'oui' : null, decorating: !!this.multiplayer?.homes?.decorating });
+    // sous un toit (caméra ou joueur) : pas de pluie ni de neige
+    const cam = this.camera.position;
+    ctx.env.sheltered = underRoof(ctx, cam.x, cam.y, cam.z) || underRoof(ctx, player.pos.x, player.pos.y + 1, player.pos.z);
     ctx.env.update(dt, player.pos, this.camera);
     updateDayFill(ctx.env.night);
-    const indoor = !!ctx.interiors?.inside;
+    const indoor = !!ctx.interiors?.inside || ctx.env.sheltered;
     ctx.sfx.setRain(ctx.env.weather === 'rain' && !indoor ? ctx.env.precip : 0);
     ctx.sfx.setWind(indoor ? 0 : 0.3 + ctx.env.precip * 0.7);
     for (const fn of ctx.updaters) fn(dt, this.time);

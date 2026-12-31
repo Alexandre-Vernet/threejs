@@ -128,6 +128,7 @@ export function buildObservatory(ctx: Ctx) {
     }
   });
   POIS.push({ x, z, icon: '🔭', name: 'Observatoire' });
+  ctx.landmarks.set('planet', { x: sx, z: sz });
   ctx.minimapStatics.push((c) => {
     c.fillStyle = '#dfe3ea';
     c.beginPath();

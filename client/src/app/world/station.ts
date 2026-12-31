@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Ctx, DynamicObstacle } from './context';
+import { Ctx, addRoof, DynamicObstacle } from './context';
 import { box, canvasTex, cyl, dayFill, gableRoof, mat, signTexture, windowMaterial } from './kit';
 import { L, POIS, SITES } from './layout';
 import { makeClock } from './plaza';
@@ -199,6 +199,7 @@ export function buildStation(ctx: Ctx) {
   boardMesh.position.set(-10, 3.2, -BD / 2 + 0.4);
   g.add(boardMesh);
   g.position.set(sx, 0, RAIL_Z - 19);
+  addRoof(ctx, g, -BW / 2, BW / 2, -BD / 2, BD / 2, 7);
   scene.add(g);
   sh.commit(ctx);
   ctx.npcSpawns.push(
@@ -330,6 +331,7 @@ export function buildStation(ctx: Ctx) {
     }
   });
   POIS.push({ x: sx, z: RAIL_Z - 18, icon: '🚉', name: 'Gare' });
+  ctx.landmarks.set('train', { x: boarding.x, z: boarding.z });
   ctx.minimapStatics.push((c) => {
     c.strokeStyle = '#4a3f33';
     c.lineWidth = 3;

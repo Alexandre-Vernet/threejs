@@ -1,4 +1,4 @@
-import { isTyping, lockPointer } from './input';
+import { isTyping, lockPointer, releasePointerOnLeave } from './input';
 
 /**
  * Souris du jeu (verrouillage du pointeur). Un panneau qui a besoin de la souris (liste des joueurs, poches, menu,
@@ -33,6 +33,7 @@ class PointerControl {
 
   init(canvas: HTMLElement) {
     this.canvas = canvas;
+    releasePointerOnLeave();
     document.addEventListener('pointerlockchange', () => {
       // quelqu'un a repris la main (clic dans le jeu) : plus rien à rendre
       if (this.locked) {

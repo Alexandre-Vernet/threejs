@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Ctx } from './context';
+import { Ctx, addRoof } from './context';
 import { box, canvasTex, cyl, dayFill, mat, signTexture, sphere, windowMaterial } from './kit';
 import { POIS } from './layout';
 import { Shell, lit, localBox } from './props';
@@ -141,6 +141,7 @@ export function buildHotel(ctx: Ctx) {
   // placement : façade vers l'avenue (nord)
   g.position.set(cx, 0, cz);
   g.rotation.y = Math.PI;
+  addRoof(ctx, g, -W / 2, W / 2, -D / 2, D / 2, H);
   ctx.scene.add(g);
   sh.commit(ctx);
   // pas de boîte pleine sur l'empreinte (elle bloquerait le hall) : seuls les murs du hall ont une collision

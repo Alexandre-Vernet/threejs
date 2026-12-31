@@ -61,6 +61,55 @@ export default async function (browser, t) {
     JSON.stringify(pr),
   );
 
+  // quêtes sur la carte : ❗ chez qui en propose une, icône de la quête là où se fait l'étape, ❓ pour la rendre
+  const starts = await p.evaluate(() =>
+    window.__village.ctx.quests.mapPins().filter((x) => x.kind === 'start'),
+  );
+  t.check(
+    'repères ❗ des quêtes à prendre',
+    starts.length >= 10 && starts.some((x) => x.label === 'Jean-Pierre'),
+    String(starts.length),
+  );
+  const q1 = await p.evaluate(() => {
+    const v = window.__village.ctx;
+    for (const n of ['Jean-Pierre', 'Hélène', 'Mamadou']) v.quests.onTalk(n);
+    const pins = v.quests.mapPins();
+    const near = (pin, x, z) => !!pin && Math.hypot(pin.x - x, pin.z - z) < 3;
+    const colette = pins.find((x) => x.title === 'Croissants chauds');
+    const tour = pins.find((x) => x.title === 'Guide touristique');
+    const cinema = v.landmarks.get('cinema');
+    return {
+      colette: colette?.label,
+      kind: colette?.kind,
+      tour: near(tour, cinema.x, cinema.z),
+      shops: pins.filter((x) => x.title === 'Le tour des commerçants').map((x) => x.label),
+      jp: pins.some((x) => x.kind === 'start' && x.label === 'Jean-Pierre'),
+      dots: v.minimapSources.flatMap((f) => f()).filter((d) => d.icon === '🥐').length,
+    };
+  });
+  t.check(
+    'quête acceptée : repère chez Colette, plus de ❗ chez Jean-Pierre',
+    q1.colette === 'Colette' && q1.kind === 'do' && !q1.jp && q1.dots > 0,
+    JSON.stringify(q1),
+  );
+  t.check('étape « visiter » : repère au cinéma', q1.tour, JSON.stringify(q1));
+  t.check(
+    'tour des commerçants : 3 boutiques repérées',
+    q1.shops.length === 3 && new Set(q1.shops).size === 3,
+    q1.shops.join(', '),
+  );
+  const q2 = await p.evaluate(() => {
+    const v = window.__village.ctx;
+    v.quests.onTalk('Colette');
+    const pin = v.quests.mapPins().find((x) => x.title === 'Croissants chauds');
+    return { kind: pin?.kind, icon: pin?.icon, label: pin?.label };
+  });
+  t.check(
+    'reste à rendre la quête : ❓ chez Jean-Pierre',
+    q2.kind === 'end' && q2.icon === '❓' && q2.label === 'Jean-Pierre',
+    JSON.stringify(q2),
+  );
+
   // grande carte
   await holdKey(p, 'KeyN', 900);
   t.check('N ouvre la grande carte', await p.evaluate(() => window.__village.bigmap.isOpen));
@@ -82,7 +131,7 @@ export default async function (browser, t) {
   );
   // boutiques : liste sur le côté (bouton 🛍️ si elle est repliée), toucher un nom centre la carte dessus
   if (await p.evaluate(() => document.querySelector('.bigmap-shops').hidden))
-    await p.click('.bigmap-tools button[title="Boutiques"]');
+    await p.click('.bigmap-tools button[title="Quêtes, boutiques et lieux"]');
   const list = await p.evaluate(() =>
     [...document.querySelectorAll('.bigmap-shops button')].map((b) => b.textContent),
   );
@@ -103,6 +152,31 @@ export default async function (browser, t) {
   );
   await sleep(1200);
   await shot(p, 'map-shop-focus.png');
+  const heads = await p.evaluate(() =>
+    [...document.querySelectorAll('.bigmap-shops b')].map((b) => b.textContent),
+  );
+  t.check(
+    'liste : quêtes en cours et à prendre',
+    heads.some((h) => h.includes('Quêtes en cours')) &&
+      heads.some((h) => h.includes('Quêtes à prendre')),
+    heads.join(' · '),
+  );
+  const qf = await p.evaluate(() => {
+    const b = [...document.querySelectorAll('.bigmap-shops button')].find((x) =>
+      x.textContent.includes('Croissants chauds'),
+    );
+    b?.click();
+    const m = window.__village.bigmap;
+    const jp = window.__village.ctx.quests.mapPins().find((x) => x.title === 'Croissants chauds');
+    return { found: !!b, d: Math.hypot(m.cx - jp.x, m.cz - jp.z), text: b?.textContent };
+  });
+  t.check(
+    "toucher une quête centre la carte sur l'endroit où aller",
+    qf.found && qf.d < 30 && /Revenir voir Jean-Pierre/.test(qf.text),
+    JSON.stringify(qf),
+  );
+  await sleep(1200);
+  await shot(p, 'map-quest-focus.png');
   await p.mouse.move(450, 320);
   for (let i = 0; i < 6; i++) {
     await p.mouse.wheel({ deltaY: -300 });

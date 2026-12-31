@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Ctx } from './context';
+import { Ctx, addRoof } from './context';
 import { box, cyl, dayFill, mat, signTexture, windowMaterial } from './kit';
 import { POIS } from './layout';
 import { Shell, lit } from './props';
@@ -68,6 +68,7 @@ export function buildFireStation(ctx: Ctx) {
 
   g.position.set(cx, 0, cz);
   g.rotation.y = -Math.PI / 2;
+  addRoof(ctx, g, -W / 2, W / 2, -D / 2, D / 2, H);
   ctx.scene.add(g);
   sh.commit(ctx);
 

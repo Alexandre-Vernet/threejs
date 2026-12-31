@@ -61,6 +61,7 @@ export function buildCenter(ctx: Ctx) {
       effects.fountainJet(0, 3.0, 0);
     }
   });
+  ctx.landmarks.set('wish', { x: 0, z: 0 });
   ctx.interactables.push({
     pos: new T.Vector3(0, 0, 0),
     radius: 7.5,

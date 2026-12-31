@@ -190,6 +190,7 @@ function buildChurch(ctx: Ctx, x: number, z: number, yaw: number) {
   // cloche
   const doorPos = g.localToWorld(new T.Vector3(0, 0, tz + tw / 2 + 4));
   let ringing = 0;
+  ctx.landmarks.set('bell', { x: doorPos.x, z: doorPos.z });
   ctx.interactables.push({
     pos: doorPos,
     radius: 4.5,

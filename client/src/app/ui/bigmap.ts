@@ -1,6 +1,7 @@
 import { Pointer } from '../core/pointer';
 import { Ctx } from '../world/context';
 import { L, POIS } from '../world/layout';
+import { PIN_COLORS, QuestPin } from '../world/quests';
 
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 6;
@@ -61,7 +62,7 @@ export class BigMap {
     btn('＋', 'Zoomer', () => this.zoomBy(1.4));
     btn('－', 'Dézoomer', () => this.zoomBy(1 / 1.4));
     btn('◎', 'Me retrouver', () => this.centerOnMe());
-    btn('🛍️', 'Boutiques', () => this.toggleList());
+    btn('🛍️', 'Quêtes, boutiques et lieux', () => this.toggleList());
     btn('✕', 'Fermer', () => this.close());
     head.append(title, hint, tools);
     const body = document.createElement('div');
@@ -165,25 +166,66 @@ export class BigMap {
     this.fit(false);
   }
 
-  /** Liste des boutiques (ordre alphabétique) : toucher un nom centre la carte dessus. */
+  /**
+   * Liste à côté de la carte : quêtes en cours (où aller), quêtes à prendre, puis boutiques (ordre alphabétique).
+   * Toucher une ligne centre la carte dessus.
+   */
   private renderList() {
     this.list.hidden = !this.listOpen;
     this.el.classList.toggle('with-shops', this.listOpen);
     if (!this.listOpen) return;
-    const places = [...this.places()].sort((a, b) => a.title.localeCompare(b.title, 'fr'));
-    const title = document.createElement('b');
-    title.textContent = `🛍️ Boutiques et lieux (${places.length})`;
-    const rows = places.map((p) => {
+    const on = (title: string) => (this.focus?.title === title && performance.now() < this.focus.until ? 'on' : '');
+    const row = (icon: string, text: string, target: { x: number; z: number; title: string }, color?: string, sub?: string) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = this.focus?.title === p.title && performance.now() < this.focus.until ? 'on' : '';
-      const icon = document.createElement('span');
-      icon.textContent = p.icon;
-      b.append(icon, document.createTextNode(p.title));
-      b.addEventListener('click', () => this.focusOn(p));
+      b.className = on(target.title);
+      const i = document.createElement('span');
+      i.textContent = icon;
+      i.className = 'ico';
+      if (color) i.style.setProperty('--pin', color);
+      const label = document.createElement('span');
+      label.className = 'txt';
+      label.textContent = text;
+      if (sub) {
+        const s = document.createElement('small');
+        s.textContent = sub;
+        label.append(s);
+      }
+      b.append(i, label);
+      b.addEventListener('click', () => this.focusOn(target));
       return b;
-    });
-    this.list.replaceChildren(title, ...rows);
+    };
+    const head = (text: string) => {
+      const b = document.createElement('b');
+      b.textContent = text;
+      return b;
+    };
+    const out: HTMLElement[] = [];
+    // quêtes : une ligne par quête (le repère le plus proche)
+    const pins = this.ctx.quests?.mapPins() ?? [];
+    const me = this.ctx.player.pos;
+    const nearest = (list: QuestPin[]) => {
+      const by = new Map<string, QuestPin>();
+      for (const p of list) {
+        const cur = by.get(p.title);
+        if (!cur || Math.hypot(p.x - me.x, p.z - me.z) < Math.hypot(cur.x - me.x, cur.z - me.z)) by.set(p.title, p);
+      }
+      return [...by.values()];
+    };
+    const doing = nearest(pins.filter((p) => p.kind !== 'start'));
+    const offers = nearest(pins.filter((p) => p.kind === 'start')).sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+    if (doing.length) {
+      out.push(head(`📜 Quêtes en cours (${doing.length})`));
+      for (const p of doing) out.push(row(p.icon, p.title, { x: p.x, z: p.z, title: p.title }, PIN_COLORS[p.kind], p.kind === 'end' ? `Revenir voir ${p.label}` : p.label));
+    }
+    if (offers.length) {
+      out.push(head(`❗ Quêtes à prendre (${offers.length})`));
+      for (const p of offers) out.push(row('❗', p.label, { x: p.x, z: p.z, title: p.title }, PIN_COLORS.start, p.title));
+    }
+    const places = [...this.places()].sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+    out.push(head(`🛍️ Boutiques et lieux (${places.length})`));
+    for (const p of places) out.push(row(p.icon, p.title, p));
+    this.list.replaceChildren(...out);
   }
 
   /** Centre la carte sur un lieu, zoomé, avec un halo qui pulse quelques secondes. */
@@ -329,33 +371,41 @@ export class BigMap {
       g.stroke();
     }
     g.textBaseline = 'top';
-    // la boutique cherchée est nommée en premier (et toujours), puis les grands repères, puis les autres boutiques
-    if (focus) text(focus.title, sx(focus.x), sy(focus.z) + r + 3 * dpr, 15, '#ffd23f', true);
-    for (const p of POIS) text(p.name, sx(p.x), sy(p.z) + Math.max(7 * k, 6 * dpr) + 2 * dpr, 13, '#ffe9a8');
-    const shopSize = rel >= 2 ? 13 : 12;
-    for (const p of visible) if (p.title !== focus?.title) text(p.title, sx(p.x), sy(p.z) + r + 3 * dpr, shopSize, '#ffffff');
-
-    // points dynamiques (pièces, habitants, événements, joueurs)
-    const labels: { x: number; y: number; text: string }[] = [];
-    const pins: { x: number; y: number; icon: string; color: string; label: string | undefined }[] = [];
+    // points dynamiques (pièces, habitants, événements, joueurs) et repères (ma maison, ma voiture, quêtes)
+    const dots: { x: number; y: number; color: string; size: number; label: string | undefined }[] = [];
+    const pins: { x: number; y: number; icon: string; color: string; label: string | undefined; minor: boolean }[] = [];
     for (const src of this.ctx.minimapSources) {
       for (const d of src()) {
         const x = sx(d.x), y = sy(d.z);
         if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
-        if (d.icon) {
-          pins.push({ x, y, icon: d.icon, color: d.color, label: d.label });
-          continue;
-        }
-        g.fillStyle = d.color;
-        g.beginPath();
-        g.arc(x, y, (d.label ? Math.max(3, d.size) : Math.max(1.2, d.size * 0.5 * Math.min(1.8, Math.sqrt(rel)))) * dpr, 0, Math.PI * 2);
-        g.fill();
-        if (d.label) {
-          g.strokeStyle = '#fff';
-          g.lineWidth = 1.5 * dpr;
-          g.stroke();
-          labels.push({ x, y, text: d.label });
-        }
+        if (d.icon) pins.push({ x, y, icon: d.icon, color: d.color, label: d.label, minor: !!d.minor });
+        else dots.push({ x, y, color: d.color, size: d.size, label: d.label });
+      }
+    }
+    // les quêtes à prendre, plus petites, sont dessous
+    pins.sort((a, b) => Number(b.minor) - Number(a.minor));
+    const pinR = (p: { minor: boolean }) => (p.minor ? 10 : 13) * dpr;
+
+    // noms, par priorité (un nom qui en chevauche un autre est omis) : la boutique cherchée (toujours), les repères
+    // (maison, voiture, objectifs de quêtes), les grands lieux, les quêtes à prendre, puis les boutiques
+    if (focus) text(focus.title, sx(focus.x), sy(focus.z) + r + 3 * dpr, 15, '#ffd23f', true);
+    for (const p of pins) if (p.label && !p.minor) text(p.label, p.x, p.y + pinR(p) + 2 * dpr, 12, '#ffffff');
+    for (const p of POIS) text(p.name, sx(p.x), sy(p.z) + Math.max(7 * k, 6 * dpr) + 2 * dpr, 13, '#ffe9a8');
+    for (const p of pins) if (p.label && p.minor) text(p.label, p.x, p.y + pinR(p) + 2 * dpr, 11, '#ffe08a');
+    const shopSize = rel >= 2 ? 13 : 12;
+    for (const p of visible) if (p.title !== focus?.title) text(p.title, sx(p.x), sy(p.z) + r + 3 * dpr, shopSize, '#ffffff');
+
+    const labels: { x: number; y: number; text: string }[] = [];
+    for (const d of dots) {
+      g.fillStyle = d.color;
+      g.beginPath();
+      g.arc(d.x, d.y, (d.label ? Math.max(3, d.size) : Math.max(1.2, d.size * 0.5 * Math.min(1.8, Math.sqrt(rel)))) * dpr, 0, Math.PI * 2);
+      g.fill();
+      if (d.label) {
+        g.strokeStyle = '#fff';
+        g.lineWidth = 1.5 * dpr;
+        g.stroke();
+        labels.push({ x: d.x, y: d.y, text: d.label });
       }
     }
     g.font = `700 ${Math.round(12 * dpr)}px 'Segoe UI', system-ui, sans-serif`;
@@ -368,29 +418,20 @@ export class BigMap {
       g.fillText(l.text, l.x, l.y - 6 * dpr);
     }
 
-    // ma maison, ma voiture : pastilles avec icône
     for (const p of pins) {
+      const pr = pinR(p);
       g.fillStyle = 'rgba(255,255,255,0.95)';
       g.strokeStyle = p.color;
       g.lineWidth = 3 * dpr;
       g.beginPath();
-      g.arc(p.x, p.y, 13 * dpr, 0, Math.PI * 2);
+      g.arc(p.x, p.y, pr, 0, Math.PI * 2);
       g.fill();
       g.stroke();
-      g.font = `${Math.round(17 * dpr)}px sans-serif`;
+      g.font = `${Math.round(pr * 1.3)}px sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillStyle = '#000';
       g.fillText(p.icon, p.x, p.y + dpr);
-      if (p.label) {
-        g.font = `700 ${Math.round(12 * dpr)}px 'Segoe UI', system-ui, sans-serif`;
-        g.textBaseline = 'top';
-        g.lineWidth = 3 * dpr;
-        g.strokeStyle = 'rgba(0, 0, 0, 0.7)';
-        g.fillStyle = '#ffffff';
-        g.strokeText(p.label, p.x, p.y + 15 * dpr);
-        g.fillText(p.label, p.x, p.y + 15 * dpr);
-      }
     }
 
     // moi : flèche dans la direction du regard (nord en haut : la flèche tourne de -yaw)

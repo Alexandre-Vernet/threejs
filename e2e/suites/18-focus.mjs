@@ -216,6 +216,38 @@ export default async function (browser, t) {
   );
   t.check('souris : un mouvement normal tourne la vue', look.turned > 0.2, JSON.stringify(look));
   t.check('souris : on regarde jusque sous ses pieds', look.pitch < -1.3, JSON.stringify(look));
+
+  // la souris se prend en demande classique (le mouvement brut faisait confiner le curseur par Windows, parfois
+  // encore après la fermeture du jeu) et se rend dès que la page se ferme ou passe en arrière-plan
+  const leave = await a.evaluate(() => {
+    const canvas = document.getElementById('app');
+    const args = [];
+    const req = canvas.requestPointerLock;
+    canvas.requestPointerLock = (...x) => {
+      args.push(x);
+      return Promise.resolve();
+    };
+    // souris libre au moment de la demande
+    Object.defineProperty(document, 'pointerLockElement', { get: () => null, configurable: true });
+    window.__pointer.request();
+    canvas.requestPointerLock = req;
+    let exited = 0;
+    const exit = document.exitPointerLock;
+    document.exitPointerLock = () => void exited++;
+    Object.defineProperty(document, 'pointerLockElement', {
+      get: () => canvas,
+      configurable: true,
+    });
+    window.dispatchEvent(new Event('pagehide'));
+    delete document.pointerLockElement;
+    document.exitPointerLock = exit;
+    return { args: JSON.stringify(args), exited };
+  });
+  t.check(
+    'souris : demande classique, rendue à la fermeture de la page',
+    leave.args === '[[]]' && leave.exited === 1,
+    JSON.stringify(leave),
+  );
   await a.close();
 
   // ---------- téléphone : pas de souris à rendre, les panneaux s'ouvrent et se ferment sans erreur ----------
