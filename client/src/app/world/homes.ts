@@ -275,7 +275,11 @@ export class HomeSystem {
       return;
     }
     if (r.op === 'moveFurniture') {
+      // la pièce a souvent déjà été redessinée (nouvelle place) avant cette réponse, le meuble encore « en main »
+      // donc caché : on le montre à sa nouvelle place
+      if (this.holding) this.setPieceVisible(this.holding.uid, true);
       this.holding = null;
+      this.ghost.visible = false;
       this.ghostKey = '';
       this.ctx.sfx.pop();
       this.ctx.hud.toast('✋ Meuble déplacé.', 1600);

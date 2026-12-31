@@ -2740,6 +2740,18 @@ body.touch .hud .journal .jclose {
   display: inline-block;
 }
 
+/* journal sur PC : il reçoit la souris (molette pour défiler, croix), le jeu dessous ne la prend pas */
+.hud .journal {
+  pointer-events: auto;
+  overscroll-behavior: contain;
+
+  .jclose {
+    display: inline-block;
+    float: right;
+    cursor: pointer;
+  }
+}
+
 /* nom du lieu affiché : les objectifs descendent d'un cran ; décoration : ils laissent la place à la bande d'articles
    (classes posées sur <body> par `Hud.setPlace` et `HomeUi.setDecor`, plutôt que `:has()` qui coûte à chaque image) */
 body.touch.in-place .hud .side {

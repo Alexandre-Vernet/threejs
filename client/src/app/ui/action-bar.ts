@@ -1,5 +1,6 @@
 import { ACTIONS, Actions } from '../world/actions';
 import { isTyping } from '../core/input';
+import { Pointer } from '../core/pointer';
 
 /**
  * Barre des actions du clic (en bas de l'écran) : touches 1 à 7, molette, ou toucher d'une case. L'action choisie est
@@ -34,7 +35,7 @@ export class ActionBar {
     canvas.addEventListener(
       'wheel',
       (e) => {
-        if (!document.pointerLockElement || this.blocked()) return;
+        if (!(document.pointerLockElement || Pointer.soft) || this.blocked()) return;
         e.preventDefault();
         actions.cycle(e.deltaY > 0 ? 1 : -1);
       },

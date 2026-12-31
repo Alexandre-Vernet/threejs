@@ -252,6 +252,19 @@ export default async function (browser, t) {
     'toujours un seul meuble posé (rien de dupliqué)',
     (await homes(a, (h) => h.views.get(h.currentPlot).furniture.length)) === 1,
   );
+  t.check(
+    'la table déplacée est visible à sa nouvelle place (sans ressortir de la maison)',
+    await waitFor(
+      a,
+      (uid) => {
+        const h = window.__village.multiplayer.homes;
+        const parts = h.roots.get(h.currentPlot).children.filter((g) => g.userData.uid === uid);
+        return parts.length > 0 && parts.every((g) => g.visible);
+      },
+      table.uid,
+      8000,
+    ),
+  );
 
   t.check(
     'aucun panneau ne retient la souris pendant la décoration',

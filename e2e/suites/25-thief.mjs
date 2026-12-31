@@ -41,7 +41,7 @@ async function chase(page, t, label, grab) {
     if (!a) break;
     await sleep(150);
     const b = (await thief(page)) ?? a;
-    // derrière lui, à 2,5 m, dans le sens de sa course (assez près pour E, trop loin pour le contact)
+    // derrière lui, à 3 m, dans le sens de sa course (assez près pour E, trop loin pour le contact)
     const dx = b.x - a.x,
       dz = b.z - a.z,
       n = Math.hypot(dx, dz) || 1;
@@ -51,7 +51,7 @@ async function chase(page, t, label, grab) {
         v.teleport(x, z, 0);
         v.multiplayer.sendPosition?.(true);
       },
-      [b.x - (dx / n) * 2.5, b.z - (dz / n) * 2.5],
+      [b.x - (dx / n) * 3, b.z - (dz / n) * 3],
     );
     await sleep(60);
     await grab();
@@ -110,6 +110,31 @@ export default async function (browser, t) {
     '…la souris est libre et ne tourne plus la caméra',
     !look.locked && Math.abs(look.y1 - look.y0) < 0.01,
     JSON.stringify(look),
+  );
+  // la molette fait défiler le journal (il reçoit la souris, le jeu ne la prend pas)
+  const box = await a.evaluate(() => {
+    const el = document.querySelector('.hud .journal');
+    // assez de contenu pour défiler, même sur un grand écran
+    for (let i = 0; i < 30; i++)
+      el.append(Object.assign(document.createElement('p'), { textContent: '…' }));
+    el.scrollTop = 0;
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2,
+      y = r.top + r.height / 2;
+    return { x, y, hit: el.contains(document.elementFromPoint(x, y)) };
+  });
+  t.check('le journal reçoit la souris (pas le jeu dessous)', box.hit, JSON.stringify(box));
+  await a.mouse.move(box.x, box.y);
+  await a.mouse.wheel({ deltaY: 300 });
+  await sleep(600);
+  const down = await a.evaluate(() => document.querySelector('.hud .journal').scrollTop);
+  await a.mouse.wheel({ deltaY: -300 });
+  await sleep(600);
+  const up = await a.evaluate(() => document.querySelector('.hud .journal').scrollTop);
+  t.check(
+    'molette : le journal défile vers le bas puis vers le haut',
+    down > 0 && up < down,
+    `${down} → ${up}`,
   );
   await a.keyboard.press('Escape');
   t.check(
