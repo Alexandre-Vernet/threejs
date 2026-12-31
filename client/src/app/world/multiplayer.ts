@@ -213,6 +213,7 @@ export class Multiplayer {
       { name: this.profile.name, avatar: this.profile.avatar },
       {
         onJoin: (name, avatar, recovery) => this.tryJoin(name, avatar, recovery),
+        portrait: (i) => (this.previews ??= new Previews(this.ctx)).character(i),
         onOffline: () => {
           this.ui.hideJoin();
           this.resolveStart?.('offline');

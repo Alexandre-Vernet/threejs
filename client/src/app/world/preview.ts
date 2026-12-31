@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { furnitureDef } from '@rivecourt/shared';
+import { CHARACTER_MODELS } from '../core/assets';
 import type { Ctx } from './context';
 import { makeFurniture } from './furniture-models';
 import { makePet } from './pets';
@@ -48,13 +49,28 @@ export class Previews {
     });
   }
 
-  private get(key: string, make: () => { obj: T.Object3D; yaw: number; lift: number } | null): string {
+  /** Aperçu d'un personnage (avatar `i`), debout dans sa pose d'attente, vu de trois quarts. */
+  character(i: number): string {
+    return this.get(`c:${i}`, () => {
+      const path = CHARACTER_MODELS[((i % CHARACTER_MODELS.length) + CHARACTER_MODELS.length) % CHARACTER_MODELS.length]!;
+      const model = this.ctx.assets.clone(path);
+      const clip = this.ctx.assets.animations(path).find((c) => c.name === 'idle');
+      if (clip) {
+        const mixer = new T.AnimationMixer(model);
+        mixer.clipAction(clip).play();
+        mixer.update(0.4);
+      }
+      return { obj: model, yaw: 0.45, lift: 0.12, zoom: 0.78 };
+    });
+  }
+
+  private get(key: string, make: () => { obj: T.Object3D; yaw: number; lift: number; zoom?: number } | null): string {
     const hit = this.cache.get(key);
     if (hit !== undefined) return hit;
     let url = '';
     try {
       const m = make();
-      if (m) url = this.shoot(m.obj, m.yaw, m.lift);
+      if (m) url = this.shoot(m.obj, m.yaw, m.lift, m.zoom);
     } catch {
       url = '';
     }
@@ -63,14 +79,14 @@ export class Previews {
   }
 
   /** Cadre l'objet (vu de trois quarts, légèrement de haut) et le photographie. */
-  private shoot(obj: T.Object3D, yaw: number, lift: number): string {
+  private shoot(obj: T.Object3D, yaw: number, lift: number, zoom = 1): string {
     const r = this.ctx.renderer;
     this.scene.add(obj);
     obj.updateMatrixWorld(true);
     const bounds = new T.Box3().setFromObject(obj);
     const center = bounds.getCenter(new T.Vector3());
     const radius = Math.max(0.2, bounds.getSize(new T.Vector3()).length() / 2);
-    const dist = (radius / Math.sin(T.MathUtils.degToRad(this.camera.fov / 2))) * 0.95;
+    const dist = (radius / Math.sin(T.MathUtils.degToRad(this.camera.fov / 2))) * 0.95 * zoom;
     this.camera.position.set(center.x + Math.sin(yaw) * Math.cos(lift) * dist, center.y + Math.sin(lift) * dist, center.z + Math.cos(yaw) * Math.cos(lift) * dist);
     this.camera.lookAt(center);
     this.camera.updateMatrixWorld(true);

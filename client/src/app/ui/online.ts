@@ -90,6 +90,10 @@ export class OnlineUi {
   private joinBtn?: HTMLButtonElement;
   private nameInput?: HTMLInputElement;
   private avatarLabel?: HTMLElement;
+  /** grand aperçu du personnage choisi et vignettes de la galerie (écran d'accueil) */
+  private avatarHero?: HTMLImageElement;
+  private avatarThumbs: HTMLButtonElement[] = [];
+  private portrait?: (i: number) => string;
   private avatar = 0;
 
   private chat = h('div', 'rv-chat');
@@ -215,7 +219,12 @@ export class OnlineUi {
 
   // ---------- écran de connexion ----------
 
-  showJoin(initial: { name: string; avatar: number }, handlers: { onJoin: (name: string, avatar: number, recovery: string) => void; onOffline: () => void }) {
+  /**
+   * Écran d'accueil. `portrait(i)` donne l'image d'un personnage (rendue par le moteur du jeu) : un grand aperçu du
+   * personnage choisi et la galerie des villageois, pour choisir en voyant à quoi ils ressemblent.
+   */
+  showJoin(initial: { name: string; avatar: number }, handlers: { onJoin: (name: string, avatar: number, recovery: string) => void; onOffline: () => void; portrait?: (i: number) => string }) {
+    this.portrait = handlers.portrait;
     Pointer.hold('join');
     const root = h('div', 'rv-join');
     const card = h('div', 'rv-join-card');
@@ -240,8 +249,30 @@ export class OnlineUi {
     this.avatarLabel = label;
     prev.onclick = () => this.setAvatar(this.avatar - 1);
     next.onclick = () => this.setAvatar(this.avatar + 1);
-    picker.append(prev, label, next);
+    prev.title = 'Personnage précédent';
+    next.title = 'Personnage suivant';
+    const middle = h('div', 'rv-join-who');
+    const hero = h('img', 'rv-join-hero');
+    hero.alt = '';
+    this.avatarHero = hero;
+    middle.append(hero, label);
+    picker.append(prev, middle, next);
+    // galerie : les 12 villageois, toucher une vignette le choisit
+    const grid = h('div', 'rv-join-cast');
+    this.avatarThumbs = [];
+    for (let i = 0; i < AVATAR_COUNT; i++) {
+      const b = h('button', 'rv-join-face');
+      b.type = 'button';
+      b.title = AVATAR_LABELS[i]!;
+      b.setAttribute('aria-label', AVATAR_LABELS[i]!);
+      b.append(h('img'));
+      b.onclick = () => this.setAvatar(i);
+      grid.append(b);
+      this.avatarThumbs.push(b);
+    }
+    if (!this.portrait) grid.hidden = hero.hidden = true;
     this.setAvatar(this.avatar);
+    this.paintPortraits();
 
     const recovery = h('details', 'rv-join-recovery');
     recovery.append(h('summary', '', 'J’ai déjà un profil (code de récupération)'));
@@ -259,7 +290,7 @@ export class OnlineUi {
     const solo = h('button', 'rv-join-solo', 'Explorer seul (hors ligne)');
     solo.type = 'button';
     const form = h('form', 'rv-join-form');
-    form.append(nameInput, picker, go, msg, recovery, solo);
+    form.append(nameInput, picker, grid, go, msg, recovery, solo);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       handlers.onJoin(nameInput.value, this.avatar, recInput.value.trim());
@@ -279,6 +310,28 @@ export class OnlineUi {
   private setAvatar(i: number) {
     this.avatar = ((i % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT;
     if (this.avatarLabel) this.avatarLabel.textContent = `${AVATAR_LABELS[this.avatar]} (${this.avatar + 1}/${AVATAR_COUNT})`;
+    this.avatarThumbs.forEach((b, k) => b.classList.toggle('on', k === this.avatar));
+    if (this.avatarHero && this.portrait) {
+      const url = this.portrait(this.avatar);
+      if (url) this.avatarHero.src = url;
+    }
+  }
+
+  /** Vignettes de la galerie, une par tâche (le premier rendu d'un personnage n'immobilise pas l'écran). */
+  private paintPortraits() {
+    const portrait = this.portrait;
+    if (!portrait) return;
+    const thumbs = this.avatarThumbs;
+    let i = 0;
+    const next = () => {
+      if (this.avatarThumbs !== thumbs || i >= thumbs.length) return;
+      const img = thumbs[i]!.querySelector('img')!;
+      const url = portrait(i);
+      if (url) img.src = url;
+      i++;
+      setTimeout(next, 0);
+    };
+    setTimeout(next, 0);
   }
 
   setJoinMessage(text: string, kind: 'info' | 'error' = 'info') {
@@ -293,6 +346,7 @@ export class OnlineUi {
   }
 
   hideJoin() {
+    this.avatarThumbs = [];
     this.join?.remove();
     this.join = undefined;
     Pointer.release('join', false);
