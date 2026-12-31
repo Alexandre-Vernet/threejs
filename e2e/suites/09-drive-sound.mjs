@@ -72,6 +72,7 @@ export default async function (browser, t) {
   await a.evaluate(() => {
     const v = window.__village;
     const p = v.circuit.track.atStart(-14, 0);
+    v.player.canFly = () => true;
     v.player.flying = true;
     v.teleport(p.x, p.z, (p.h * 180) / Math.PI + 180, -8, 3);
   });

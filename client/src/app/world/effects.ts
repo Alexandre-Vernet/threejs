@@ -163,6 +163,7 @@ interface Ball {
   mesh: T.Mesh;
   vel: T.Vector3;
   life: number;
+  remote?: boolean;
 }
 
 /**
@@ -308,12 +309,13 @@ export class Effects {
   }
 
   // ---------- Boules de neige ----------
-  throwBall(from: T.Vector3, dir: T.Vector3) {
+  /** Lance une boule de neige ; `remote` : celle d'un autre joueur (visible, mais elle ne touche ni n'éteint rien chez nous). */
+  throwBall(from: T.Vector3, dir: T.Vector3, remote = false) {
     const mesh = new T.Mesh(this.ballGeo, this.ballMat);
     mesh.castShadow = true;
     mesh.position.copy(from);
     this.scene.add(mesh);
-    this.balls.push({ mesh, vel: dir.clone().multiplyScalar(20).add(new T.Vector3(0, 2.2, 0)), life: 6 });
+    this.balls.push({ mesh, vel: dir.clone().multiplyScalar(20).add(new T.Vector3(0, 2.2, 0)), life: 6, remote });
     this.sfx.whoosh();
   }
 
@@ -350,7 +352,7 @@ export class Effects {
       b.life -= dt;
       b.vel.y -= 12 * dt;
       b.mesh.position.addScaledVector(b.vel, dt);
-      const hitPerson = this.hitTesters.some((fn) => fn(b.mesh.position));
+      const hitPerson = !b.remote && this.hitTesters.some((fn) => fn(b.mesh.position));
       if (hitPerson || b.mesh.position.y < 0.12 || b.life <= 0) {
         this.puff(b.mesh.position, 0xffffff, hitPerson ? 14 : 6);
         if (hitPerson) this.sfx.pop();

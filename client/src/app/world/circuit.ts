@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Ctx } from './context';
+import { Ctx, addRoof } from './context';
 import { box, canvasTex, cyl, mat, signTexture, windowMaterial } from './kit';
 import { addSign, localBox } from './props';
 import { Track } from './track';
@@ -178,6 +178,7 @@ function buildGrandstand(ctx: Ctx, x: number, z: number, len: number, yaw: numbe
   g.position.set(x, 0, z);
   g.rotation.y = yaw;
   ctx.scene.add(g);
+  addRoof(ctx, g, -roofW / 2, roofW / 2, -rows * rowD + 0.5, 2, rowH * rows + 4.2); // sous la tribune : à l'abri
   localBox(ctx, g, -len / 2, len / 2, -rows * rowD, 0.6, 6);
 
   // les spectateurs s'agitent quand une course est en cours
@@ -255,6 +256,7 @@ function buildPaddock(ctx: Ctx, x0: number, z: number) {
     g.rotation.y = Math.PI; // façade côté piste (nord)
     ctx.scene.add(g);
     g.updateMatrixWorld(true);
+    addRoof(ctx, g, -bayW / 2, bayW / 2, -bayD / 2, bayD / 2, bayH - 0.3); // stand couvert
     localBox(ctx, g, -bayW / 2, bayW / 2, -bayD / 2, -bayD / 2 + 0.3, 8);
     localBox(ctx, g, -bayW / 2, -bayW / 2 + 0.3, -bayD / 2, bayD / 2, 8);
     if (i === TEAMS.length - 1) localBox(ctx, g, bayW / 2 - 0.3, bayW / 2, -bayD / 2, bayD / 2, 8);

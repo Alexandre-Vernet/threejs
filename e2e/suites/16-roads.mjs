@@ -1,5 +1,6 @@
-// La route reste libre : aucun obstacle (plot, borne, mobilier…) sur la chaussée des avenues ni sur l'anneau du
-// rond-point. Et l'hôtel s'ouvre sur la rue : on traverse la porte tambour sans toucher de collision.
+// La route reste libre : aucun obstacle (plot, borne, mobilier…) sur la chaussée des avenues, de l'anneau du
+// rond-point, du boulevard périphérique ni de l'allée des Tilleuls ; et toutes les routes se rejoignent (pas de
+// cul-de-sac au bout d'une avenue). Et l'hôtel s'ouvre sur la rue : on traverse la porte tambour sans toucher de collision.
 import { RUN, newPage, openOffline } from '../lib.mjs';
 
 export default async function (browser, t) {
@@ -13,7 +14,13 @@ export default async function (browser, t) {
     const RING_IN = 8; // L.ringInner
     const RING_OUT = 15; // L.ringOuter
     const END = 420;
+    const PERI = 414.5; // PERIMETER.c
+    const PHALF = 4.5; // PERIMETER.half
     const road = (x, z) => {
+      const ax = Math.abs(x),
+        az = Math.abs(z);
+      if (Math.max(ax, az) > PERI - PHALF && Math.max(ax, az) < PERI + PHALF) return 'périphérique';
+      if (z > 227 && z < 234 && x > -PERI && x < -8.5) return 'allée des Tilleuls';
       const r = Math.hypot(x, z);
       if (r >= RING_IN && r <= RING_OUT) return 'anneau';
       if (r < RING_OUT) return null;
@@ -49,7 +56,47 @@ export default async function (browser, t) {
     }
     return out;
   });
-  t.check('aucune collision sur la route (avenues et anneau)', bad.length === 0, bad.join(' | '));
+  t.check(
+    'aucune collision sur la route (avenues, anneau, périphérique, allée)',
+    bad.length === 0,
+    bad.join(' | '),
+  );
+
+  // ---------- les routes se rejoignent ----------
+  // chaque bout d'avenue débouche sur le périphérique, l'allée des Tilleuls aussi ; et on fait le tour en voiture
+  // sans rencontrer d'obstacle (échantillons tous les mètres sur l'axe du périphérique)
+  const links = await p.evaluate(() => {
+    const ctx = window.__village.ctx;
+    const paved = (x, z) =>
+      ctx.pavedAreas.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ);
+    const ends = [
+      [0, -412],
+      [0, 412],
+      [412, 0],
+      [-412, 0],
+      [-407, 230.5],
+    ].filter(([x, z]) => !paved(x, z) || !paved(x + Math.sign(x) * 6, z + Math.sign(z) * 6));
+    const blocked = [];
+    for (let s = -414; s <= 414; s += 1)
+      for (const [x, z] of [
+        [s, -414.5],
+        [s, 414.5],
+        [-414.5, s],
+        [414.5, s],
+      ])
+        if (ctx.colliders.isBlocked(x, z, 1) && blocked.length < 5) blocked.push(`${x},${z}`);
+    return { ends, blocked };
+  });
+  t.check(
+    'aucun cul-de-sac : avenues et allée débouchent sur le périphérique',
+    links.ends.length === 0,
+    JSON.stringify(links.ends),
+  );
+  t.check(
+    'on fait le tour du périphérique sans obstacle',
+    links.blocked.length === 0,
+    JSON.stringify(links.blocked),
+  );
 
   // cour d'honneur du château (centre (-150, 340), rayon 13) : un large anneau libre autour de la fontaine pour en faire
   // le tour en voiture ; les quatre bancs sont sur les côtés, au bord de la cour

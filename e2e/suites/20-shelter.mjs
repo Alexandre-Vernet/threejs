@@ -1,5 +1,5 @@
-// Bâtiments où l'on entre à pied (hôtel, cathédrale, cinéma, caserne, gare) : pas d'herbe qui traverse le sol, ni
-// pluie ni neige sous le toit. Et le voleur de sacs court sur les trottoirs, jamais à travers les murs.
+// Bâtiments où l'on entre à pied (hôtel, cathédrale, cinéma, caserne, gare, garage, stands du circuit, auvents…) : pas
+// d'herbe qui traverse un sol, ni pluie ni neige sous un toit ni dans les intérieurs. Et le voleur de sacs court sur les trottoirs, jamais à travers les murs.
 import { RUN, gotoGame, newPage, shot, sleep, teleport, waitFor } from '../lib.mjs';
 
 /** Ouvre le jeu hors ligne, sous la neige. */
@@ -78,6 +78,133 @@ export default async function (browser, t) {
     'aucune touffe d’herbe sous un toit (hôtel, cathédrale…)',
     grass.total > 1000 && grass.hits.length === 0,
     JSON.stringify(grass),
+  );
+
+  // ---------- herbe qui traverse un sol construit (dalle du garage, terrasses, quais…) ----------
+  // rayon vers le bas au-dessus de chaque touffe : rien de construit ne doit se trouver entre 0 et 40 cm
+  const scan = await p.evaluate(() => {
+    const T = window.__three,
+      ctx = window.__village.ctx;
+    ctx.scene.updateMatrixWorld(true);
+    const solids = [],
+      tufts = [];
+    ctx.scene.traverse((o) => {
+      if (o.isInstancedMesh) {
+        const g = o.geometry;
+        if (g.type === 'ConeGeometry' && g.parameters.radius === 0.09) {
+          const a = o.instanceMatrix.array;
+          for (let i = 0; i < o.count; i++) tufts.push([a[i * 16 + 12], a[i * 16 + 14]]);
+        }
+        return;
+      }
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (mats.every((m) => m.transparent && m.opacity < 0.9)) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      if (b.max.x > 1500 || b.min.x < -1500) return; // intérieurs (loin du village)
+      if ((b.max.x - b.min.x) * (b.max.z - b.min.z) > 60000) return; // terrain, ciel
+      solids.push(o);
+    });
+    const rc = new T.Raycaster();
+    const down = new T.Vector3(0, -1, 0),
+      up = new T.Vector3(0, 1, 0),
+      from = new T.Vector3();
+    const floors = [];
+    for (const [x, z] of tufts) {
+      rc.set(from.set(x, 0.5, z), down);
+      rc.far = 0.49;
+      const h = rc.intersectObjects(solids, false)[0];
+      if (h && h.point.y > 0.005 && h.point.y < 0.4 && floors.length < 8)
+        floors.push([+x.toFixed(1), +z.toFixed(1)]);
+    }
+    // toits sous lesquels on marche (rayon vers le haut, et aussi 1,5 m autour : pas un simple débord de toiture)
+    // sans abri déclaré : la pluie y tomberait. Feuillages (sphères, cônes) et manège exclus.
+    const hit = (x, z) => {
+      rc.set(from.set(x, 1.8, z), up);
+      rc.near = 0.4;
+      rc.far = 12;
+      const h = rc.intersectObjects(solids, false)[0];
+      return (
+        h &&
+        !['SphereGeometry', 'ConeGeometry', 'CylinderGeometry'].includes(h.object.geometry.type)
+      );
+    };
+    const inR = (x, z, r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ;
+    const open = new Map();
+    for (let x = -420; x <= 420; x += 2.5)
+      for (let z = -420; z <= 420; z += 2.5) {
+        if (ctx.colliders.isBlocked(x, z, 0.3) || ctx.roofs.some((r) => inR(x, z, r))) continue;
+        if (
+          !hit(x, z) ||
+          !hit(x + 1.5, z) ||
+          !hit(x - 1.5, z) ||
+          !hit(x, z + 1.5) ||
+          !hit(x, z - 1.5)
+        )
+          continue;
+        const k = `${Math.round(x / 10) * 10},${Math.round(z / 10) * 10}`;
+        open.set(k, (open.get(k) ?? 0) + 1);
+      }
+    return { tufts: tufts.length, floors, open: [...open].filter(([, n]) => n >= 3) };
+  });
+  t.check(
+    'aucune touffe d’herbe ne traverse un sol construit (garage, terrasses…)',
+    scan.tufts > 1000 && scan.floors.length === 0,
+    JSON.stringify(scan.floors),
+  );
+  t.check(
+    'tout toit sous lequel on marche est un abri déclaré (ni pluie ni neige dessous)',
+    scan.open.length === 0,
+    JSON.stringify(scan.open),
+  );
+
+  // ---------- intérieurs : ni neige ni pluie, ni herbe ----------
+  const rooms = await p.evaluate(() =>
+    [...new Set(window.__village.ctx.interiors.doors.map((d) => d.key))].filter(
+      (k) => k.startsWith('civic:') || k.startsWith('shop:'),
+    ),
+  );
+  const wet = [];
+  for (const key of rooms.slice(0, 12)) {
+    await p.evaluate((key) => {
+      const v = window.__village,
+        d = v.ctx.interiors.doors.find((x) => x.key === key);
+      v.teleport(d.pos.x + d.out.x * 1.5, d.pos.z + d.out.z * 1.5, 0);
+    }, key);
+    await sleep(500);
+    await p.evaluate(() => {
+      const it = window.__village.ctx.interactables.find((i) => {
+        try {
+          return (
+            i.label()?.startsWith('Entrer') &&
+            Math.hypot(
+              i.pos.x - window.__village.player.pos.x,
+              i.pos.z - window.__village.player.pos.z,
+            ) < 4
+          );
+        } catch {
+          return false;
+        }
+      });
+      it?.action();
+    });
+    const inside = await waitFor(
+      p,
+      (k) => window.__village.ctx.interiors.inside?.room.spec.key === k,
+      key,
+      15000,
+    );
+    if (!inside) continue;
+    const ok = await waitFor(p, () => !window.__village.ctx.env.snow.visible, null, 10000);
+    if (!ok) wet.push(key);
+    await p.evaluate(() => window.__village.ctx.interiors.exit());
+    await waitFor(p, () => !window.__village.ctx.interiors.inside, null, 8000);
+  }
+  t.check(
+    'dans les intérieurs : pas de neige',
+    wet.length === 0,
+    `${rooms.length} pièces, ${JSON.stringify(wet)}`,
   );
 
   // ---------- météo ----------

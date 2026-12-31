@@ -22,6 +22,7 @@ import {
   type PlaceError,
 } from '@rivecourt/shared';
 import type { Input } from '../core/input';
+import { Pointer } from '../core/pointer';
 import { HomeUi, type DecorState } from '../ui/home-ui';
 import type { MenuRow } from '../ui/online';
 import type { Ctx } from './context';
@@ -35,6 +36,7 @@ import { box, cyl, mat, signTexture } from './kit';
 export interface HomeHost {
   send(msg: ClientMessage): void;
   online(): boolean;
+  /** poches et garde-meuble réunis : tout ce qui peut être posé */
   inventory(): ItemStack[];
   menu(build: () => { title: string; hint?: string; rows: MenuRow[] }): void;
 }
@@ -151,7 +153,15 @@ export class HomeSystem {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || this.typing(e.target)) return;
       if (e.code === 'KeyF') this.toggleDecor();
-      else if (e.code === 'KeyR' && this.decorating) {
+      else if (e.key === 'Escape' && this.decorating) {
+        // Échap : lâche le meuble en main, sinon sort du mode ranger / déplacer, sinon quitte la décoration
+        e.preventDefault();
+        if (this.holding) this.cancelHold();
+        else if (this.pickup || this.moveMode) this.pickup = this.moveMode = false;
+        else return this.setDecorating(false);
+        this.ghostKey = '';
+        this.refreshDecorPanel();
+      } else if (e.code === 'KeyR' && this.decorating) {
         this.rot = (this.rot + 1) % 4;
         this.ghostKey = '';
       } else if (this.decorating && e.code.startsWith('Arrow')) {
@@ -167,7 +177,7 @@ export class HomeSystem {
     ctx.renderer.domElement.addEventListener(
       'wheel',
       (e) => {
-        if (!this.decorating || document.pointerLockElement !== ctx.renderer.domElement) return;
+        if (!this.decorating || (document.pointerLockElement !== ctx.renderer.domElement && !this.input.freeCursor)) return;
         e.preventDefault();
         if (e.timeStamp - wheelAt > 400) wheelAcc = 0; // un nouveau geste repart de zéro
         wheelAt = e.timeStamp;
@@ -260,7 +270,9 @@ export class HomeSystem {
       this.ctx.sfx.melody([523, 659, 784, 1047], 0.13);
     } else if (r.op === 'release') {
       this.myPlot = null;
-      hud.toast('🏠 Vous avez quitté votre maison. Vos meubles sont dans vos poches.', 3500);
+      hud.toast(r.stored
+        ? `🏠 Vous avez quitté votre maison. Vos poches étant pleines, ${r.stored} meuble${r.stored > 1 ? 's sont' : ' est'} au garde-meuble : ${r.stored > 1 ? 'ils restent posables' : 'il reste posable'} en décoration.`
+        : '🏠 Vous avez quitté votre maison. Vos meubles sont dans vos poches.', 5000);
     } else if (r.op === 'mail') hud.toast('✉️ Lettre glissée dans la boîte aux lettres.', 2500);
     this.refreshExteriors();
   }
@@ -483,7 +495,16 @@ export class HomeSystem {
       g.position.set(lx, FLOOR_Y + (def.layer === 'wall' ? (f.y ?? 0) / 10 : 0), lz);
       g.userData['uid'] = f.uid;
       root.add(g);
-      if (def.layer === 'object') {
+      if (def.model === 'partitiondoor') {
+        // cloison avec passage : deux pans pleins, le mètre du milieu reste libre
+        const along = fp.w >= fp.d, half = (along ? fp.w : fp.d) / 2;
+        for (const sgn of [-1, 1]) {
+          const a = sgn < 0 ? -half + 0.08 : 0.5, b = sgn < 0 ? -0.5 : half - 0.08;
+          newColliders.push(along
+            ? k.solid(lx + a, lx + b, lz - fp.d / 2 + 0.08, lz + fp.d / 2 - 0.08, 0.9)
+            : k.solid(lx - fp.w / 2 + 0.08, lx + fp.w / 2 - 0.08, lz + a, lz + b, 0.9));
+        }
+      } else if (def.layer === 'object') {
         newColliders.push(k.solid(lx - fp.w / 2 + 0.08, lx + fp.w / 2 - 0.08, lz - fp.d / 2 + 0.08, lz + fp.d / 2 - 0.08, 0.9));
       }
       if (['chair', 'sofa', 'bed', 'sofacorner', 'chesterfield', 'daybed', 'eggchair'].includes(def.model)) {
@@ -570,8 +591,14 @@ export class HomeSystem {
   }
 
   private setDecorating(on: boolean) {
+    if (on === this.decorating) return;
     this.decorating = on;
     this.input.arrowsFree = on;
+    // sur PC, la souris reste libre pendant la décoration : on vise avec le curseur, on clique dans le panneau
+    // directement, le clic droit maintenu fait tourner la vue ; à la fin, la souris est reprise pour jouer
+    this.input.setFreeCursor(on && !this.input.touchMode);
+    if (on) Pointer.hold('decor');
+    else Pointer.release('decor');
     this.pickup = false;
     this.moveMode = false;
     this.cancelHold();
@@ -583,7 +610,7 @@ export class HomeSystem {
       this.wallY = 0;
       this.ghostKey = '';
       this.refreshDecorPanel();
-      this.ctx.hud.toast('🛋️ Décoration : visez le sol et cliquez pour poser (R pour tourner).', 3500);
+      this.ctx.hud.toast(this.input.touchMode ? '🛋️ Décoration : visez le sol puis 🛋️ Poser.' : '🛋️ Décoration : pointez le sol avec la souris et cliquez pour poser · clic droit maintenu : tourner la vue · Échap : terminer.', 4500);
     } else this.ui.setDecor(null);
   }
 
@@ -648,10 +675,12 @@ export class HomeSystem {
     const view = this.myView();
     const kit = this.currentPlot === null ? undefined : this.kits.get(this.currentPlot);
     if (!view || !kit || !this.ctx.interiors?.inside) return this.setDecorating(false);
-    // au doigt (pas de verrouillage du pointeur) : on vise le centre de l'écran et le bouton « Poser » remplace le clic
-    const locked = document.pointerLockElement === this.ctx.renderer.domElement || this.input.touchMode;
+    // au doigt : on vise le centre de l'écran et le bouton « Poser » remplace le clic ; sur PC (curseur libre) on vise
+    // avec le curseur, tant qu'il est sur le jeu (pas sur le panneau)
+    const free = this.input.freeCursor && document.pointerLockElement !== this.ctx.renderer.domElement;
+    const locked = free ? this.input.cursor.inside : document.pointerLockElement === this.ctx.renderer.domElement || this.input.touchMode;
     // point visé sur le sol
-    this.raycaster.setFromCamera(new T.Vector2(0, 0), this.ctx.camera);
+    this.raycaster.setFromCamera(free ? new T.Vector2(this.input.cursor.x, this.input.cursor.y) : new T.Vector2(0, 0), this.ctx.camera);
     const ray = this.raycaster.ray;
     const hit = new T.Vector3();
     const hasFloor = ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), -FLOOR_Y), hit) !== null && ray.direction.y < 0;

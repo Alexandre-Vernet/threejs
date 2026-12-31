@@ -49,6 +49,8 @@ export interface NpcSpawn {
   mayor?: boolean;
   /** `false` : décor seulement (commerçant vu à travers la vitrine) : on ne peut pas lui parler. Par défaut, on peut. */
   interactive?: boolean;
+  /** monture (planche de skate…) : le PNJ la suit à chaque image, debout dessus, tourné dans son sens */
+  ride?: T.Object3D;
 }
 
 export interface PlayerLike {
@@ -189,6 +191,8 @@ export interface Ctx {
     visited: Set<string>;
     coins: number;
     coinsTotal: number;
+    /** pièces dorées trouvées (menu pause) */
+    coinsFound: number;
     /** emplacements où des pièces seront posées (remplis par les modules) */
     coinSpots: T.Vector3[];
     /** gain d'une pièce : numéro de la pièce dorée ramassée, ou source de la récompense ("npc:Rita", "well"…) */

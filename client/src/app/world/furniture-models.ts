@@ -2,6 +2,7 @@ import * as T from 'three';
 import type { FurnitureDef } from '@rivecourt/shared';
 import { box, cyl, mat, sphere } from './kit';
 import { EXTRA_BUILDERS } from './furniture-models-extra';
+import { WALL_BUILDERS } from './furniture-models-walls';
 import { DARK, METAL, WHITE, WOOD, bx, ball, cached, cy, glass, glow, leaves, legs, pot, sprite, wallPanel, drawPainting, type Builder } from './furniture-parts';
 
 /**
@@ -1185,7 +1186,50 @@ const BUILDERS: Record<string, Builder> = {
   },
 };
 
-Object.assign(BUILDERS, EXTRA_BUILDERS);
+Object.assign(BUILDERS, EXTRA_BUILDERS, WALL_BUILDERS);
+
+const sepSize = new T.Vector3(), sepCenter = new T.Vector3(), sepShift = new T.Vector3();
+
+/**
+ * Anti-scintillement : deux pièces d'un meuble dont des faces tombent dans le même plan (coussin au ras du cadre, plinthe
+ * au ras d'une cloison, pied au ras du sommier…) se disputent les mêmes pixels et clignotent. On écarte chaque pièce de
+ * celles qui la touchent : elle est gonflée de quelques dixièmes de millimètre à quelques millimètres, d'un écart
+ * qu'aucune de ses voisines n'a reçu (la plus grosse pièce ne bouge pas). Invisible, mais plus aucune face coplanaire.
+ * Une pièce plate (plan : tableau, motif de tapis) est avancée du même écart le long de sa normale.
+ */
+function separateFaces(root: T.Object3D, meshes: T.Mesh[]) {
+  root.updateMatrixWorld(true);
+  const parts = meshes.map((m) => {
+    const geo = m.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    geo.boundingBox!.getSize(sepSize).multiply(m.scale);
+    const size = sepSize.clone();
+    const world = new T.Box3().setFromObject(m).expandByScalar(0.01);
+    return { m, size, world, level: 0, volume: Math.max(size.x, 1e-3) * Math.max(size.y, 1e-3) * Math.max(size.z, 1e-3) };
+  });
+  parts.sort((a, b) => b.volume - a.volume);
+  parts.forEach((p, rank) => {
+    if (rank === 0) return;
+    // plus petit écart libre parmi les pièces déjà placées qui touchent celle-ci
+    const taken = new Set<number>();
+    for (let i = 0; i < rank; i++) if (parts[i]!.world.intersectsBox(p.world)) taken.add(parts[i]!.level);
+    let level = 1;
+    while (taken.has(level)) level++;
+    p.level = level;
+    const e = 0.0006 * level;
+    const { m, size } = p;
+    m.geometry.boundingBox!.getCenter(sepCenter);
+    const before = m.scale.clone();
+    for (const axis of ['x', 'y', 'z'] as const) if (size[axis] > 1e-4) m.scale[axis] *= 1 + (2 * e) / size[axis];
+    // le gonflement se fait autour du centre de la pièce, pas de son origine
+    sepShift.set(sepCenter.x * (m.scale.x - before.x), sepCenter.y * (m.scale.y - before.y), sepCenter.z * (m.scale.z - before.z));
+    // pièce plate : avancée le long de sa normale (z local d'un plan)
+    if (size.z <= 1e-4) sepShift.z -= e;
+    else if (size.y <= 1e-4) sepShift.y -= e;
+    else if (size.x <= 1e-4) sepShift.x -= e;
+    m.position.sub(sepShift.applyQuaternion(m.quaternion));
+  });
+}
 
 /**
  * Construit le modèle 3D d'un meuble ; `rot` : quarts de tour. Le groupe est centré sur l'emprise (déjà pivotée).
@@ -1194,13 +1238,16 @@ Object.assign(BUILDERS, EXTRA_BUILDERS);
 export function makeFurniture(def: FurnitureDef, rot: number, roomHeight = 3.4): T.Group {
   const g = new T.Group();
   (BUILDERS[def.model] ?? BUILDERS['chair']!)(g, def.fw, def.fd, def, roomHeight);
+  const meshes: T.Mesh[] = [];
   g.traverse((o) => {
     const m = o as T.Mesh;
     if (m.isMesh) {
       m.castShadow = def.layer === 'object';
       m.userData['furniture'] = true;
+      meshes.push(m);
     }
   });
+  separateFaces(g, meshes);
   const holder = new T.Group();
   g.rotation.y = rot * (Math.PI / 2);
   holder.add(g);

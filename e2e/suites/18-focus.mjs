@@ -158,18 +158,21 @@ export default async function (browser, t) {
     JSON.stringify(s),
   );
 
-  // souris perdue (Échap, autre fenêtre) : la pancarte apparaît, puis une touche du jeu suffit à reprendre
+  // souris perdue (Échap, autre fenêtre) : le menu pause s'ouvre (pas « Cliquez pour jouer »), « Reprendre » rend la
+  // souris au jeu
   await a.evaluate(() => document.exitPointerLock());
   t.check(
-    'souris perdue : « Cliquez pour jouer » s’affiche',
-    await waitFor(
-      a,
-      () => !document.getElementById('start').classList.contains('hidden'),
-      null,
-      5000,
-    ),
+    'souris perdue : le menu pause s’ouvre',
+    await waitFor(a, () => window.__village.pause.isOpen, null, 5000),
   );
-  await holdKey(a, 'KeyW', 400);
+  await sleep(1000);
+  s = await state(a);
+  t.check(
+    '…sans « Cliquez pour jouer » devant lui, la souris retenue par le menu',
+    !s.start && s.ptr.holds.includes('pause'),
+    JSON.stringify(s),
+  );
+  await a.click('.pause-resume');
   const relocked = await waitFor(
     a,
     () => document.pointerLockElement === document.getElementById('app'),
@@ -178,9 +181,16 @@ export default async function (browser, t) {
   );
   s = await state(a);
   t.check(
-    '…une touche du jeu (Z/W) reprend la souris et la fait disparaître',
-    relocked && !s.start,
+    '…« Reprendre » referme le menu et reprend la souris',
+    relocked && !s.start && s.ptr.holds.length === 0,
     JSON.stringify(s),
+  );
+  // le menu pause lui-même, comme les autres panneaux
+  await roundTrip(
+    'menu pause',
+    'pause',
+    () => a.evaluate(() => window.__village.pause.open()),
+    () => a.keyboard.press('Escape'),
   );
 
   // regard à la souris : un mouvement parasite énorme (défaut de Chrome à la prise de la souris) est ignoré,

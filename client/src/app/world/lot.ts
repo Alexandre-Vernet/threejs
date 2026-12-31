@@ -63,6 +63,13 @@ export class Lot {
     return m;
   }
 
+  /** zone couverte (auvent, atelier, marquise…) où l'on passe à pied : ni pluie ni neige dessous, ni herbe au sol */
+  roof(x0: number, x1: number, z0: number, z1: number, top: number) {
+    const r = this.rect(x0, x1, z0, z1);
+    this.ctx.roofs.push({ ...r, top });
+    this.ctx.pavedAreas.push(r);
+  }
+
   noTree(x0: number, x1: number, z0: number, z1: number) {
     this.ctx.noTree.push(this.rect(x0, x1, z0, z1));
   }

@@ -142,6 +142,7 @@ export function buildStation(ctx: Ctx) {
   for (let i = 0; i < 7; i++) canopy.add(box(0.25, 3.7, 0.25, mat(0x3d4552), -18 + i * 6, 2.75 + 0, -1.8, false));
   canopy.position.set(74, PLATFORM_H, RAIL_Z - 4.4);
   scene.add(canopy);
+  addRoof(ctx, canopy, -21, 21, -2.3, 2.3, 4.45); // ni pluie ni neige sous l'abri de quai
   for (let i = 0; i < 7; i++) ctx.colliders.addCircle(56 + i * 6, RAIL_Z - 6.2, 0.3, 6);
   addBench(ctx, 64, RAIL_Z - 5.6, Math.PI, { npc: [{ name: 'Mme Robin', role: 'Voyageuse', lines: ['J\'attends le train de 14 h 12. Il est toujours à l\'heure… ou presque.', 'Moi je prends toujours le dernier wagon, il est plus calme.'] }] });
   addBench(ctx, 86, RAIL_Z - 5.6, Math.PI);
@@ -183,8 +184,9 @@ export function buildStation(ctx: Ctx) {
     g.add(w);
   }
   // guichet et horaires
-  g.add(box(5, 1.2, 1.2, mat(0x6b4226), 8, 0.7, -2));
-  g.add(box(5.2, 0.1, 1.4, mat(0xc9a13b), 8, 1.35, -2));
+  // comptoir à hauteur de guichet (1,1 m) : le chef de gare se voit en entier derrière, et non plus une tête posée dessus
+  g.add(box(5, 0.85, 1.2, mat(0x6b4226), 8, 0.2 + 0.425, -2));
+  g.add(box(5.2, 0.08, 1.4, mat(0xc9a13b), 8, 1.09, -2));
   const board = canvasTex(256, 160, (c, w, h) => {
     c.fillStyle = '#0b1020';
     c.fillRect(0, 0, w, h);
@@ -203,7 +205,7 @@ export function buildStation(ctx: Ctx) {
   scene.add(g);
   sh.commit(ctx);
   ctx.npcSpawns.push(
-    { pos: g.localToWorld(new T.Vector3(8, 0.2, -3.3)), yaw: Math.PI, name: 'Raymond', role: 'Chef de gare', lines: ['Le train s\'arrête à quai pendant quelques secondes : montez sur le quai et appuyez sur E.', 'Attention à la bordure du quai !', 'Trois fois par jour, le train fait le tour du village. Enfin, de la ligne.'], anim: 'emote-yes', radius: 5 },
+    { pos: g.localToWorld(new T.Vector3(8, 0.2, -3.3)), yaw: 0, name: 'Raymond', role: 'Chef de gare', lines: ['Le train s\'arrête à quai pendant quelques secondes : montez sur le quai et appuyez sur E.', 'Attention à la bordure du quai !', 'Trois fois par jour, le train fait le tour du village. Enfin, de la ligne.'], anim: 'emote-yes', radius: 5 },
     { pos: new T.Vector3(92, PLATFORM_H, RAIL_Z - 4.4), yaw: 0, name: 'Inès', role: 'Voyageuse', lines: ['Je pars voir ma grand-mère de l\'autre côté de la montagne !'], anim: 'idle', radius: 4 },
   );
 

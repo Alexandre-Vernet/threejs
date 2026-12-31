@@ -86,7 +86,27 @@ export const ZONES = {
 };
 
 /** Rectangles à garder libres pour les arbres aléatoires. */
-export const roadRects = (margin = 0): Rect[] =>
+/**
+ * Boulevard périphérique : relie le bout des quatre avenues (plus aucune route ne s'arrête net au bord du monde), et
+ * l'allée des Tilleuls à l'ouest. Carré de côté 2 × `c`, chaussée de `half` m de part et d'autre de son axe.
+ */
+export const PERIMETER = { c: 414.5, half: 4.5 }; // de 410 à 419 : au-delà de la quincaillerie du bout de l’avenue est
+
+/** Les quatre côtés du périphérique (chaussée, élargie de `margin`). */
+export const perimeterRects = (margin = 0): Rect[] => {
+  const { c, half } = PERIMETER;
+  const o = c + half + margin, i = c - half - margin;
+  return [
+    { minX: -o, maxX: o, minZ: -o, maxZ: -i },
+    { minX: -o, maxX: o, minZ: i, maxZ: o },
+    { minX: -o, maxX: -i, minZ: -o, maxZ: o },
+    { minX: i, maxX: o, minZ: -o, maxZ: o },
+  ];
+};
+
+export const roadRects = (margin = 0): Rect[] => [...armRects(margin), ...perimeterRects(margin)];
+
+const armRects = (margin = 0): Rect[] =>
   ARMS.map((a) => {
     const p0 = armPoint(a, 0), p1 = armPoint(a, L.armEnd);
     const half = L.sidewalkOuter + margin;

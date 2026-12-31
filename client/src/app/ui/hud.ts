@@ -1,3 +1,5 @@
+import { controlSections, rowHtml, type ControlsContext } from './controls';
+
 /** Quête telle qu'affichée dans le suivi et le journal. */
 export interface QuestView {
   icon: string;
@@ -57,18 +59,26 @@ export class Hud {
     const p = this.lastPrompt;
     this.lastPrompt = '';
     this.setPrompt(p);
-    if (!on) return;
+    this.renderHelp({ online: false, admin: false, touch: on });
+  }
+
+  private helpKey = '';
+
+  /**
+   * Aide (touche I, ☰ → Aide) : une ligne par famille de commandes, tirée de `ui/controls.ts` (la même liste que le
+   * menu pause). Redessinée quand le contexte change (en ligne, administrateur, tactile).
+   */
+  renderHelp(c: ControlsContext) {
+    const key = `${c.online}|${c.admin}|${c.touch}`;
+    if (key === this.helpKey) return;
+    this.helpKey = key;
+    const items = controlSections(c)
+      .map((sec) => `<li><b>${sec.icon} ${sec.title}</b> : ${sec.rows.map(rowHtml).join(' · ')}</li>`)
+      .join('');
     this.$('help').innerHTML = `
-      <b>Commandes tactiles</b> <small>(touchez pour fermer)</small>
-      <ul>
-        <li><b>Pouce gauche</b> : joystick pour se déplacer (à fond = courir)</li>
-        <li><b>Glisser à droite</b> : regarder autour de soi</li>
-        <li><b>Toucher l'écran</b> : interagir (parler, s'asseoir, conduire…) ou faire l'action choisie dans la barre du bas (❄️ boule de neige, 🫧 bulles, 🎉 confettis, 🎆 fusée, 🏮 lanterne, 🎈 ballon, 🌸 fleurs)</li>
-        <li><b>⤒</b> sauter · <b>⤓</b> s'accroupir · <b>🏃</b> courir · <b>✋</b> action</li>
-        <li>En voiture : <b>🛑</b> frein · <b>🚀</b> turbo · <b>📯</b> klaxon · <b>📻</b> radio · <b>🚪</b> sortir · glisser à droite : tourner la caméra autour de la voiture</li>
-        <li>En ligne : <b>💬</b> discuter · <b>🎒</b> poches, marché, collection · <b>👥</b> joueurs, échanges, code de récupération</li>
-        <li><b>☰</b> : émotes, amis, décorer sa maison, appeler ma voiture, journal, photo, mode vol, carte, réglages du son, aide, plein écran</li>
-        <li>Toucher la <b>minimap</b> : carte en plein écran (pincer pour zoomer)</li>
+      <b>${c.touch ? 'Commandes tactiles' : 'Commandes'}</b> <small>(${c.touch ? 'touchez pour fermer' : 'I pour fermer'})</small>
+      <ul>${items}
+        <li>Parlez aux habitants qui ont un <b>❗</b> au-dessus de la tête : ils ont des quêtes pour vous.</li>
       </ul>
       <i>Ramasse les pièces dorées 🪙 et apporte-les au maire pour lancer le feu d'artifice !</i>`;
   }

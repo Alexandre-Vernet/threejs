@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { clamp, headingY, rand } from '../core/rng';
+import { Rng, clamp, headingY, rand } from '../core/rng';
 import { Ctx, DynamicObstacle, MinimapDot } from './context';
 import { ARMS, L, armPoint } from './layout';
 import { Npcs } from './npcs';
@@ -34,7 +34,15 @@ interface Helpers {
 }
 
 const PLAZA = new T.Vector3(62, 0, -52);
-const rnd = (a: number, b: number) => rand.range(a, b);
+/**
+ * Hasard des événements. En ligne, le serveur donne une graine commune : tous les joueurs voient le même événement au
+ * même endroit (voleur, arc-en-ciel, feu…), ancré sur la place plutôt que sur chacun (`SHARED`).
+ */
+let ER: Rng = rand;
+let SHARED = false;
+const rnd = (a: number, b: number) => ER.range(a, b);
+/** point de référence : le joueur en solo, la place du village en ligne (le même pour tous) */
+const anchor = (ctx: Ctx) => (SHARED ? PLAZA : ctx.player.pos);
 
 /** Point sur un trottoir d'avenue, à `s` mètres du rond-point (positif = côté droit). */
 const sidewalkPoint = (arm: number, s: number, side: number) => {
@@ -135,8 +143,8 @@ export const EVENTS: EventDef[] = [
         end: () => {
           group.removeFromParent();
           if (watched > 4) {
-            ctx.game.giveCoins(1, 'event:random');
-            ctx.hud.toast('🌠 Vous avez fait un vœu… et une pièce tombe du ciel ! +1 🪙', 3500);
+            ctx.game.giveCoins(2, 'event:random');
+            ctx.hud.toast('🌠 Vous avez fait un vœu… et deux pièces tombent du ciel ! +2 🪙', 3500);
             ctx.game.emit('stars');
           } else ctx.hud.toast('🌠 La pluie d\'étoiles est terminée. Il fallait lever les yeux !', 3000);
         },
@@ -176,8 +184,8 @@ export const EVENTS: EventDef[] = [
           ctx.game.emit('balloon');
           if (popped >= 6 && !rewarded) {
             rewarded = true;
-            ctx.game.giveCoins(1, 'event:random');
-            ctx.hud.toast('🎈 Six ballons éclatés ! +1 🪙', 3000);
+            ctx.game.giveCoins(2, 'event:random');
+            ctx.hud.toast('🎈 Six ballons éclatés ! +2 🪙', 3000);
           } else if (!rewarded) ctx.hud.toast(`🎈 ${popped}/6`, 1200);
           return true;
         }
@@ -228,8 +236,8 @@ export const EVENTS: EventDef[] = [
       root.add(mark);
       ctx.scene.add(root);
       const loop = thiefLoop();
-      // départ : le point du circuit le plus proche du joueur… mais à au moins 25 m de lui
-      const pl = ctx.player.pos;
+      // départ : le point du circuit le plus proche du joueur… mais à au moins 25 m de lui (en ligne : de la place)
+      const pl = anchor(ctx);
       let start = 0, best = Infinity;
       loop.forEach((p, i) => {
         const d = Math.hypot(p.x - pl.x, p.z - pl.z);
@@ -276,8 +284,8 @@ export const EVENTS: EventDef[] = [
             const c = clips.find((x) => x.name === 'emote-no');
             if (c) mixer.clipAction(c).reset().play();
             mark.visible = false;
-            ctx.game.giveCoins(2, 'event:random');
-            ctx.hud.toast('🦹 Voleur attrapé ! Il rend le sac : +2 🪙', 3800);
+            ctx.game.giveCoins(4, 'event:random');
+            ctx.hud.toast('🦹 Voleur attrapé ! Il rend le sac : +4 🪙', 3800);
             ctx.sfx.melody([523, 659, 784, 1047], 0.1);
             ctx.effects.sparkleBurst(root.position.clone().setY(1.4), 0xffd23f, 40);
             ctx.game.emit('thief:caught');
@@ -312,8 +320,12 @@ export const EVENTS: EventDef[] = [
         group.add(new T.Mesh(new T.TorusGeometry(R - i * 3.4, 1.8, 6, 72, Math.PI), m));
       });
       // l'arc se dresse devant le joueur (dans la direction de son regard, à ±25°)
-      const pl = ctx.player.pos;
-      const toCenter = ctx.player.forward().applyAxisAngle(new T.Vector3(0, 1, 0), rnd(-0.45, 0.45));
+      const pl = anchor(ctx);
+      const look = SHARED ? (() => {
+        const a = rnd(0, Math.PI * 2);
+        return new T.Vector3(Math.cos(a), 0, Math.sin(a));
+      })() : ctx.player.forward();
+      const toCenter = look.applyAxisAngle(new T.Vector3(0, 1, 0), rnd(-0.45, 0.45));
       toCenter.y = 0;
       toCenter.normalize();
       const center = new T.Vector3(pl.x + toCenter.x * 150, 0, pl.z + toCenter.z * 150);
@@ -322,7 +334,7 @@ export const EVENTS: EventDef[] = [
       group.rotation.y = headingY(toCenter.x, toCenter.z); // le plan de l'arc est perpendiculaire à la direction du regard
       ctx.scene.add(group);
       // trésor au pied de l'arc (côté pris au hasard), ramené dans les limites de la carte
-      const side = Math.random() < 0.5 ? 1 : -1;
+      const side = ER.next() < 0.5 ? 1 : -1;
       const foot = new T.Vector3(center.x + perp.x * R * side, 0, center.z + perp.z * R * side);
       foot.x = clamp(foot.x, -390, 390);
       foot.z = clamp(foot.z, -390, 390);
@@ -346,8 +358,8 @@ export const EVENTS: EventDef[] = [
             if (Math.hypot(ctx.player.pos.x - foot.x, ctx.player.pos.z - foot.z) < 3) {
               taken = true;
               chest.visible = false;
-              ctx.game.giveCoins(3, 'event:random');
-              ctx.hud.toast('🌈 Le trésor de l\'arc-en-ciel ! +3 🪙', 4000);
+              ctx.game.giveCoins(6, 'event:random');
+              ctx.hud.toast('🌈 Le trésor de l\'arc-en-ciel ! +6 🪙', 4000);
               ctx.sfx.melody([523, 659, 784, 1047, 1319], 0.12);
               ctx.effects.sparkleBurst(chest.position, 0xffd23f, 80);
               ctx.game.emit('rainbow');
@@ -370,8 +382,8 @@ export const EVENTS: EventDef[] = [
     id: 'fire', icon: '🔥', title: 'Départ de feu !', sub: 'Éteignez les flammes à coups de boules de neige (clic) — point rouge sur la minimap.', weight: 2,
     can: (ctx) => ctx.env.weather !== 'rain',
     start: (ctx, env) => {
-      const pl = ctx.player.pos;
-      // un trottoir à bonne distance du joueur
+      const pl = SHARED ? new T.Vector3(PLAZA.x + rnd(-60, 60), 0, PLAZA.z + rnd(-60, 60)) : ctx.player.pos;
+      // un trottoir à bonne distance du joueur (en ligne : d'un point tiré au sort, le même pour tous)
       let spot = sidewalkPoint(0, 70, 1);
       let best = Infinity;
       for (let a = 0; a < 4; a++) for (const side of [1, -1]) for (const s of [50, 80, 110]) {
@@ -394,8 +406,8 @@ export const EVENTS: EventDef[] = [
         ctx.sfx.splash(p);
         if (hp <= 0) {
           out = true;
-          ctx.hud.toast('🔥 Le feu est éteint ! Bravo ! +2 🪙', 3500);
-          ctx.game.giveCoins(2, 'event:random');
+          ctx.hud.toast('🔥 Le feu est éteint ! Bravo ! +4 🪙', 3500);
+          ctx.game.giveCoins(4, 'event:random');
           ctx.sfx.melody([523, 659, 784], 0.12);
           ctx.game.emit('fire:out');
         } else ctx.hud.toast(`🔥 Touché ! Encore ${hp} boule${hp > 1 ? 's' : ''}…`, 1200);
@@ -501,7 +513,7 @@ export const EVENTS: EventDef[] = [
       beam.position.y = -30;
       g.add(beam);
       ctx.scene.add(g);
-      const pl = ctx.player.pos;
+      const pl = anchor(ctx);
       const ang = rnd(0, Math.PI * 2);
       const a0 = new T.Vector3(pl.x + Math.cos(ang) * 420, 85, pl.z + Math.sin(ang) * 420);
       const a1 = new T.Vector3(pl.x + rnd(-40, 40), 70, pl.z + rnd(-40, 40));
@@ -530,8 +542,8 @@ export const EVENTS: EventDef[] = [
         end: () => {
           g.removeFromParent();
           if (seen > 2) {
-            ctx.game.giveCoins(1, 'event:random');
-            ctx.hud.toast('👽 Vous avez vu la soucoupe ! Personne ne vous croira… +1 🪙', 4000);
+            ctx.game.giveCoins(2, 'event:random');
+            ctx.hud.toast('👽 Vous avez vu la soucoupe ! Personne ne vous croira… +2 🪙', 4000);
             ctx.game.emit('ufo');
           } else ctx.hud.toast('🛸 La lumière s\'est évanouie dans la nuit.', 2500);
         },
@@ -566,13 +578,48 @@ export class RandomEvents {
     return this.current?.def.id === id;
   }
 
-  /** Déclenche un événement tout de suite (quêtes, débogage) ; remplace celui en cours. */
+  /** vrai en ligne : le serveur lance les événements pour tout le village (branché par le village) */
+  shared: () => boolean = () => false;
+  /** demande au serveur de lancer un événement pour tous (branché par le village) */
+  request: (id: string) => void = () => undefined;
+  private requested = 0;
+
+  /**
+   * Déclenche un événement (quêtes, débogage) ; remplace celui en cours. En ligne, il est demandé au serveur pour que
+   * tout le village le voie ; sans réponse rapide (événement trop récent), il est lancé pour soi seul.
+   */
   trigger(id: string) {
     const def = EVENTS.find((e) => e.id === id);
     if (!def) return false;
+    if (this.shared()) {
+      this.request(id);
+      const asked = ++this.requested;
+      setTimeout(() => {
+        if (asked === this.requested && this.current?.def.id !== id) this.startLocal(def);
+      }, 2500);
+      return true;
+    }
+    this.startLocal(def);
+    return true;
+  }
+
+  private startLocal(def: EventDef) {
+    ER = rand;
+    SHARED = false;
     this.stop();
     this.begin(def);
-    return true;
+  }
+
+  /** Événement lancé par le serveur pour tous : même graine, même événement, au même endroit. */
+  onShared(id: string | null, seed: number) {
+    ER = new Rng(seed);
+    SHARED = true;
+    this.requested++;
+    const options = EVENTS.filter((e) => (id ? e.id === id : e.can(this.ctx)));
+    if (!options.length) return;
+    this.stop();
+    if (id) this.begin(options[0]!);
+    else this.pick(options);
   }
 
   private begin(def: EventDef) {
@@ -599,6 +646,13 @@ export class RandomEvents {
       return;
     }
     if (this.time < this.nextAt) return;
+    // en ligne, c'est le serveur qui décide (pour tout le monde)
+    if (this.shared()) {
+      this.nextAt = this.time + 30;
+      return;
+    }
+    ER = rand;
+    SHARED = false;
     const ctx = this.ctx;
     // pas d'événement quand le joueur est dans un intérieur, en voiture ou au télescope : on reporte
     if (ctx.interiors?.inside || ctx.player.inCar || ctx.player.inScope || ctx.hud.journalOpen) {
@@ -610,7 +664,12 @@ export class RandomEvents {
       this.nextAt = this.time + 20;
       return;
     }
-    let r = Math.random() * options.reduce((s, e) => s + e.weight, 0);
+    this.pick(options);
+  }
+
+  /** Tire un événement parmi ceux possibles (pondérés), avec le hasard courant (`ER`). */
+  private pick(options: EventDef[]) {
+    let r = ER.next() * options.reduce((s, e) => s + e.weight, 0);
     for (const e of options) {
       r -= e.weight;
       if (r <= 0) {

@@ -7,7 +7,7 @@ import { Lot, NEON } from './lot';
 import { addBench, addBush, addTrashBin, lit } from './props';
 import { makeCar } from './vehicle';
 
-/** Paie `price` pièces puis lance `fn` ; sinon prévient le joueur. */
+/** Paie `price` pièces puis lance `fn` ; sinon prévient le joueur. Visiter un lieu est gratuit (`price` = 0). */
 export const pay = (ctx: Ctx, price: number, fn: () => void) => {
   if (price > 0 && !ctx.game.spendCoins(price)) {
     ctx.hud.toast(`🪙 Il vous faut ${price} pièce${price > 1 ? 's' : ''} dorée${price > 1 ? 's' : ''} (trouvez-en dans le village !)`, 2800);
@@ -189,6 +189,7 @@ export function buildHospital(lot: Lot, rng: Rng) {
   door(lot, 0, z0 + 0.2, 4, 3.2, 0xe9ecef);
   // auvent des urgences
   lot.add(box(14, 0.4, 7, mat(0xe03131), 0, 4.4, z0 + 3.6));
+  lot.roof(-7, 7, z0 + 0.1, z0 + 7.1, 4.2);
   for (const sx of [-6.5, 6.5]) lot.add(cyl(0.22, 0.22, 4.2, mat(0xdee2e6), sx, 2.1, z0 + 6.8, 10));
   lot.solid(-6.8, -6.2, z0 + 6.5, z0 + 7.1, 4.2);
   lot.solid(6.2, 6.8, z0 + 6.5, z0 + 7.1, 4.2);
@@ -321,6 +322,7 @@ export function buildMuseum(lot: Lot) {
     lot.solid(x - 0.7, x + 0.7, z0 + 1.5, z0 + 2.9, H);
   }
   lot.add(box(W + 1, 1.2, 4.2, stone, 0, H + 1.2, z0 + 1.1));
+  lot.roof(-W / 2, W / 2, z0, z0 + 3.2, H + 0.6); // sous la colonnade
   // fronton
   const pedShape = new T.Shape();
   pedShape.moveTo(-W / 2 - 0.5, 0);
@@ -389,7 +391,7 @@ export function buildMuseum(lot: Lot) {
     'Salle 5 : la toute première pièce dorée du village, frappée en 1789.',
   ];
   let fi = 0;
-  lot.act(0, z0 + 4.6, 4.5, () => 'Visiter l\'exposition (1 🪙)', () => pay(ctx, 1, () => {
+  lot.act(0, z0 + 4.6, 4.5, () => 'Visiter l\'exposition', () => pay(ctx, 0, () => {
     ctx.hud.say('Guide du musée', facts[fi++ % facts.length], 6000);
     ctx.sfx.melody([523, 659, 784], 0.2);
     ctx.effects.sparkleBurst(lot.world(0, 2, z0 + 3), 0xffd23f, 20);
@@ -408,6 +410,7 @@ export function buildConcertHall(lot: Lot) {
   block(lot, W, Dp, H, z0, 0x3d2c4e, 0xffd23f);
   // marquise
   lot.add(box(20, 2.4, 3, mat(0x1b1b1f), 0, 5.4, z0 + 1.5));
+  lot.roof(-10, 10, z0, z0 + 3, 4.2);
   lot.sign('SALLE DES ÉTOILES', '#1b1b1f', '#ffd23f', 18, 1.6, 0, 5.6, z0 + 3.05, 0, 1.6);
   const bulbs = new T.InstancedMesh(new T.SphereGeometry(0.12, 6, 5), new T.MeshBasicMaterial({ color: 0xffffff }), 44);
   const m = new T.Matrix4();
@@ -477,6 +480,7 @@ export function buildSupermarket(lot: Lot, rng: Rng) {
   lot.add(box(W - 8, 3.2, 0.08, new T.MeshStandardMaterial({ color: 0x9fd3f5, roughness: 0.1, metalness: 0.3, emissive: 0xffe8b0, emissiveIntensity: 0.3 }), 0, 2.0, z0 + 0.06, false));
   lot.sign('SUPER MARCHÉ FRAIS', '#2b8a3e', '#ffffff', 22, 1.6, 0, H - 0.8, z0 + 0.25, 0, 1.2);
   lot.add(box(10, 0.3, 3, mat(0x2b8a3e), 0, 3.8, z0 + 1.5));
+  lot.roof(-5, 5, z0, z0 + 3, 3.65); // auvent de l'entrée
   // porte d'entrée coulissante (deux vantaux) : sans elle la façade n'était qu'une vitre sans ouverture
   slidingDoor(lot, 0, z0, 4.6, 3.3, 0x2b8a3e);
   // parking
@@ -497,6 +501,7 @@ export function buildSupermarket(lot: Lot, rng: Rng) {
     const sx = 15, sz = z0 + 3.5;
     const pole = mat(0xadb5bd, { metalness: 0.6, roughness: 0.4 });
     lot.add(box(4.4, 0.1, 2.4, mat(0x2b8a3e), sx, 2.35, sz), box(4.46, 0.04, 2.46, mat(0xf1f3f5), sx, 2.43, sz, false));
+    lot.roof(sx - 2.2, sx + 2.2, sz - 1.2, sz + 1.2, 2.3);
     for (const dx of [-2, 2])
       for (const dz of [-1, 1]) {
         lot.add(cyl(0.06, 0.06, 2.35, pole, sx + dx, 1.175, sz + dz, 8));
@@ -506,7 +511,7 @@ export function buildSupermarket(lot: Lot, rng: Rng) {
   addTrashBin(ctx, lot.world(-12, 0, z0 + 1.5).x, lot.world(-12, 0, z0 + 1.5).z);
   lot.npc(-3, z0 + 1.8, 0, 'Josiane', 'Caissière', ['Promotion du jour : trois paquets de pâtes pour le prix de deux !', 'Vous avez la carte de fidélité ?', 'Le rayon chocolat est vide depuis Noël, désolée.'], 'idle', 4.5);
   const lists = ['🛒 Pâtes, tomates, parmesan… et un paquet de bonbons pour la route !', '🛒 Lait, œufs, farine : c\'est parti pour des crêpes ce soir.', '🛒 Clémentines, chocolat, guirlandes en promo. Joyeuses fêtes !'];
-  lot.act(3, z0 + 2, 4.5, () => 'Faire les courses (1 🪙)', () => pay(ctx, 1, () => {
+  lot.act(3, z0 + 2, 4.5, () => 'Faire les courses', () => pay(ctx, 0, () => {
     ctx.hud.toast(rand.pick(lists), 3800);
     ctx.sfx.beep(1200, 0.08);
     setTimeout(() => ctx.sfx.beep(1200, 0.08), 250);
@@ -526,6 +531,7 @@ export function buildGasStation(lot: Lot, rng: Rng) {
   const under = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.2 });
   NEON.push({ m: under, day: 0.2, night: 1.2 });
   lot.add(box(22, 0.8, 11, mat(0xf03e3e), 0, 5.4, -10), box(21.5, 0.05, 10.5, under, 0, 4.97, -10, false));
+  lot.roof(-11, 11, -15.5, -4.5, 4.95);
   for (const [px, pz] of [[-9, -6], [9, -6], [-9, -14], [9, -14]]) {
     lot.add(box(0.5, 5, 0.5, mat(0xe9ecef), px, 2.5, pz));
     lot.solid(px - 0.3, px + 0.3, pz - 0.3, pz + 0.3, 5);
@@ -549,7 +555,7 @@ export function buildGasStation(lot: Lot, rng: Rng) {
   lot.solid(13.7, 14.3, -2.3, -1.7, 6);
   parked(lot, rng, -4, -15.5, 0);
   lot.npc(1.5, -16.5, 0, 'Kévin', 'Pompiste', ['Le plein, monsieur-dame ? Je vérifie aussi l\'huile.', 'Un café de la machine ? Il est… liquide.', 'Les pilotes du circuit viennent faire le plein ici avant les courses.'], 'idle', 4.5);
-  lot.act(4, -6, 4, () => 'Faire le plein (1 🪙)', () => pay(ctx, 1, () => {
+  lot.act(4, -6, 4, () => 'Faire le plein', () => pay(ctx, 0, () => {
     ctx.hud.toast('⛽ Glouglouglou… Réservoir plein ! La route vous appartient.', 3200);
     ctx.sfx.whoosh();
     ctx.effects.puff(lot.world(4, 1.2, -6), 0xe9ecef, 8);
@@ -568,6 +574,8 @@ export function buildGarage(lot: Lot, rng: Rng) {
   lot.add(box(W, H, 0.4, wall, 0, H / 2, z0 - Dp + 0.2), box(0.4, H, Dp, wall, -W / 2 + 0.2, H / 2, z0 - Dp / 2), box(0.4, H, Dp, wall, W / 2 - 0.2, H / 2, z0 - Dp / 2));
   lot.add(box(W, 0.4, Dp, mat(0x868e96), 0, H, z0 - Dp / 2), box(W, H - 4.5, 0.4, wall, 0, 4.5 + (H - 4.5) / 2, z0 - 0.2));
   lot.add(box(W - 0.8, 0.1, Dp - 0.8, lit(0x495057, 0.4), 0, 0.05, z0 - Dp / 2, false));
+  // l'atelier est couvert : ni pluie, ni neige, ni herbe dedans
+  lot.roof(-W / 2, W / 2, z0 - Dp, z0, H - 0.2);
   lot.solid(-W / 2, -W / 2 + 0.4, z0 - Dp, z0, H);
   lot.solid(W / 2 - 0.4, W / 2, z0 - Dp, z0, H);
   lot.solid(-W / 2, W / 2, z0 - Dp, z0 - Dp + 0.4, H);
@@ -645,7 +653,7 @@ export function buildBowling(lot: Lot) {
   const ball = sphere(1.3, mat(0x5f3dc4, { metalness: 0.3, roughness: 0.2 }), 6, H + 1.9, z0 - Dp / 2, 16);
   lot.add(ball);
   lot.npc(3, z0 + 2, 0, 'Dédé', 'Gérant du bowling', ['Chaussures obligatoires ! Taille 42, c\'est ça ?', 'Le record de la piste 3 tient depuis 1987.', 'Visez la quille du milieu, et priez.'], 'idle', 4.5);
-  lot.act(-3, z0 + 1.6, 4.2, () => 'Faire une partie (1 🪙)', () => pay(ctx, 1, () => {
+  lot.act(-3, z0 + 1.6, 4.2, () => 'Faire une partie', () => pay(ctx, 0, () => {
     const pins = rand.int(3, 10);
     ctx.sfx.whoosh();
     setTimeout(() => ctx.sfx.thud(), 700);
@@ -810,6 +818,14 @@ export function buildSkatepark(lot: Lot) {
     lot.add(b);
     boards.push(b);
   }
+  // un skateur debout sur chaque planche
+  const riders: [string, string, string[]][] = [
+    ['Lucas', 'Skateur', ['Le half-pipe, c’est comme la vie : on monte, on redescend, on remonte.', 'Attention, je passe !']],
+    ['Clara', 'Skateuse', ['Je m’entraîne pour le concours de la vallée !', 'Mon record : trois allers-retours sans tomber.']],
+  ];
+  boards.forEach((b, i) => {
+    ctx.npcSpawns.push({ pos: lot.world(0, 0.2, -18 + i * 3), yaw: 0, name: riders[i]![0], role: riders[i]![1], lines: riders[i]![2], anim: 'idle', radius: 3, ride: b });
+  });
   ctx.crowds.push({ zone: lot.rect(-16, 16, -30, -4), count: 5, kids: true });
   lot.npc(-15, -4, 0.5, 'Tony', 'Skateur', ['Un kickflip ? Regarde bien… raté. Encore !', 'Ce skatepark, c\'est le meilleur de la vallée.'], 'wave', 4);
   lot.act(0, -8, 4, () => 'Tenter une figure', () => {

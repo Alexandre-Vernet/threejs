@@ -229,8 +229,8 @@ function addStall(ctx: Ctx, def: StallDef, x: number, z: number, yaw: number, in
   const wood = mat(0x8a5a33);
   const w = 4.2, d = 2.2;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.12, 2.8, 0.12, wood, sx * (w / 2 - 0.1), 1.4, sz * (d / 2 - 0.1)));
-  g.add(box(w, 1.0, 0.9, wood, 0, 0.5, d / 2 - 0.5)); // comptoir avant
-  g.add(box(w, 0.1, 1.2, mat(0xc9a06a), 0, 1.02, d / 2 - 0.5));
+  g.add(box(w, 0.85, 0.9, wood, 0, 0.425, d / 2 - 0.5)); // comptoir avant (assez bas : on voit le marchand)
+  g.add(box(w, 0.1, 1.2, mat(0xc9a06a), 0, 0.87, d / 2 - 0.5));
   g.add(box(w, 2.6, 0.1, wood, 0, 1.3, -d / 2 + 0.05)); // fond
   // toit rayé en pente
   const stripes = stripeTexture(def.awning[0], def.awning[1], 8);
@@ -242,7 +242,7 @@ function addStall(ctx: Ctx, def: StallDef, x: number, z: number, yaw: number, in
   // marchandises
   def.goods.forEach((c, i) => {
     const gm = mat(c);
-    for (let k = 0; k < 4; k++) g.add(sphere(0.2, gm, -w / 2 + 0.7 + i * (w / def.goods.length) + (k % 2) * 0.35, 1.25, d / 2 - 0.35 - Math.floor(k / 2) * 0.4, 8));
+    for (let k = 0; k < 4; k++) g.add(sphere(0.2, gm, -w / 2 + 0.7 + i * (w / def.goods.length) + (k % 2) * 0.35, 1.12, d / 2 - 0.35 - Math.floor(k / 2) * 0.4, 8));
   });
   // guirlande lumineuse
   const bulbs = new T.InstancedMesh(new T.SphereGeometry(0.07, 6, 5), new T.MeshBasicMaterial({ color: 0xffffff }), 12);
@@ -428,8 +428,9 @@ export function buildPlaza(ctx: Ctx) {
   // marché : deux rangées d'étals
   const rowA = [38, 49, 60, 71];
   rowA.forEach((x, i) => addStall(ctx, STALLS[i], x, -22.5, 0, i));
-  addStall(ctx, STALLS[4], 40, -72, Math.PI, 4);
-  addStall(ctx, STALLS[5], 51, -72, Math.PI, 5);
+  // les deux étals côté église regardent la grande place (vers le sapin), pas l'église
+  addStall(ctx, STALLS[4], 40, -72, 0, 4);
+  addStall(ctx, STALLS[5], 51, -72, 0, 5);
 
   // bancs autour du sapin + poubelles
   for (let i = 0; i < 4; i++) {

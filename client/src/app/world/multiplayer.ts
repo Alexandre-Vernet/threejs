@@ -18,6 +18,7 @@ import {
   shopGood,
   shopOffers,
   validateNickname,
+  type FxMessage,
   type ItemStack,
   type PlayerInfo,
   type PlayerState,
@@ -66,6 +67,8 @@ export class Multiplayer {
   private muted = loadMuted();
   private roster: PlayerInfo[] = [];
   private selfId = 0;
+  /** administrateur (annoncé par le serveur à l'arrivée) : seul à pouvoir voler */
+  admin = false;
   private max = 16;
   private joined = false;
   private acc = 0;
@@ -77,13 +80,15 @@ export class Multiplayer {
   private pending = new Map<number, { done: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
   private rid = 0;
   /** objets jetés en attente de la réponse du serveur */
-  private discards = new Map<number, { item: string; qty: number }>();
+  private sales = new Map<number, { item: string; qty: number }>();
   private spawned = false;
   private activities?: Activities;
   /** demandes de don au musée en cours (rid) : leur réponse s'annonce autrement qu'une vente */
   private donations = new Map<number, string>();
   /** poches du joueur (copie de celles du serveur) */
   private inventory: ItemStack[] = [];
+  /** garde-meuble (meubles qui ne tenaient pas dans les poches) */
+  private storage: ItemStack[] = [];
 
   /** maisons des joueurs (écriteaux, intérieurs, décoration, courrier) */
   readonly homes: HomeSystem;
@@ -124,7 +129,7 @@ export class Multiplayer {
       {
         send: (m) => this.net.send(m),
         online: () => this.net.online,
-        inventory: () => this.inventory,
+        inventory: () => [...this.inventory, ...this.storage],
         menu: (build) => this.ui.openMenu(build),
       },
       input,
@@ -159,10 +164,18 @@ export class Multiplayer {
       if (!text.startsWith('/')) this.ctx.game.emit('chat');
     };
     this.ui.onPockets = () => this.ctx.game.emit('pockets');
-    this.ui.onDiscard = (item, qty) => {
+    // effets du clic (fusées, confettis…) et feu d'artifice : relayés aux autres joueurs
+    ctx.game.on('fx:local', (fx) => {
+      if (this.net.online) this.net.send({ t: 'fx', ...(fx as Omit<FxMessage, 't'>) });
+    });
+    // circuit : chaque tour bouclé est proposé au classement commun
+    ctx.game.on('lap', (time) => {
+      if (this.net.online && typeof time === 'number') this.net.send({ t: 'lap', time });
+    });
+    this.ui.onSellItem = (item, qty) => {
       const rid = ++this.rid;
-      this.discards.set(rid, { item, qty });
-      this.net.send({ t: 'discard', item, qty, rid });
+      this.sales.set(rid, { item, qty });
+      this.net.send({ t: 'sellItem', item, qty, rid });
     };
     this.ui.onReport = (id, name) => {
       this.net.send({ t: 'report', id, reason: 'signalé depuis la liste des joueurs' });
@@ -193,6 +206,20 @@ export class Multiplayer {
     if (season === this.season) return;
     this.season = season;
     applySeason(this.ctx, season);
+  }
+
+  /** Chiffres pour le menu pause : joueurs présents, objets de la collection. */
+  pauseInfo() {
+    return { players: this.roster.length, collection: this.collection.size };
+  }
+
+  /** Raccourcis du menu pause. */
+  openPockets() {
+    this.ui.togglePockets(true);
+  }
+
+  openPlayers() {
+    this.ui.togglePanel(true);
   }
 
   /** vrai quand on est connecté : le temps et la météo sont alors gérés par le serveur */
@@ -309,6 +336,7 @@ export class Multiplayer {
     switch (msg.t) {
       case 'welcome': {
         this.selfId = msg.id;
+        this.admin = msg.admin;
         this.max = msg.max;
         this.roster = msg.players;
         this.remote.setRoster(msg.players, msg.id);
@@ -320,7 +348,9 @@ export class Multiplayer {
         this.ctx.game.setCoins(msg.money);
         this.ctx.game.restoreCollected(msg.collected);
         this.inventory = msg.inventory;
-        this.ui.setWallet(msg.money, msg.inventory);
+        this.storage = msg.storage ?? [];
+        this.ctx.game.emit('laps:shared', msg.laps ?? []);
+        this.ui.setWallet(msg.money, msg.inventory, this.storage);
         this.collection = new Set(msg.collection);
         this.ui.setCollection(msg.collection);
         this.ctx.quests?.syncDone(msg.questsDone);
@@ -419,6 +449,15 @@ export class Multiplayer {
         break;
       case 'homeResult':
         this.homes.onResult(msg);
+        break;
+      case 'laps':
+        this.ctx.game.emit('laps:shared', msg.records);
+        break;
+      case 'fx':
+        this.ctx.game.emit('fx:remote', msg);
+        break;
+      case 'event':
+        this.ctx.game.emit('event:shared', msg);
         break;
       case 'mailbox':
         this.homes.setMailbox(msg.mails);
@@ -568,7 +607,8 @@ export class Multiplayer {
     const hud = this.ctx.hud;
     this.ctx.game.setCoins(m.money);
     this.inventory = m.inventory;
-    this.ui.setWallet(m.money, m.inventory);
+    this.storage = m.storage ?? [];
+    this.ui.setWallet(m.money, m.inventory, this.storage);
     this.social.setWallet(m.money, m.inventory);
     this.ui.refreshMenu();
     this.homes.onInventory();
@@ -586,12 +626,14 @@ export class Multiplayer {
       } else hud.toast('🏛️ Le musée ne peut pas recevoir cet objet.', 2600);
       return;
     }
-    const dropped = m.rid !== undefined ? this.discards.get(m.rid) : undefined;
-    if (dropped && m.rid !== undefined) {
-      this.discards.delete(m.rid);
-      const def = itemDef(dropped.item);
-      if (m.ok) hud.toast(`🗑️ Jeté : ${def?.name ?? dropped.item}${dropped.qty > 1 ? ` ×${dropped.qty}` : ''}`, 2200);
-      else hud.toast('🗑️ Impossible de jeter cet objet.', 2200);
+    const sold = m.rid !== undefined ? this.sales.get(m.rid) : undefined;
+    if (sold && m.rid !== undefined) {
+      this.sales.delete(m.rid);
+      const def = itemDef(sold.item);
+      if (m.ok) {
+        this.ctx.sfx.ding();
+        hud.toast(`🪙 Vendu : ${def?.name ?? sold.item}${sold.qty > 1 ? ` ×${sold.qty}` : ''} (+${m.gained ?? 0} 🪙)`, 2400);
+      } else hud.toast('🪙 Impossible de vendre cet objet pour le moment.', 2200);
       return;
     }
     if (m.rid !== undefined) {

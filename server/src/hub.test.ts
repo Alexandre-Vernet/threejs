@@ -4,7 +4,11 @@ import {
   decodeSnap,
   CAR_SLOTS,
   POND,
+  ITEMS,
   PROTOCOL_VERSION,
+  QUEST_REWARDS,
+  QUEST_REWARDS_V1,
+  STARTING_MONEY,
   SPOTS,
   countItem,
   encode,
@@ -75,7 +79,7 @@ const move = (x: number, z: number): ClientMessage => ({
 beforeEach(() => {
   now = 1_000_000;
   hub = new Hub(
-    { maxPlayers: 3, maxQueue: 2, now: () => now, starterKit: [], rng: () => 0 },
+    { startingMoney: 0, maxPlayers: 3, maxQueue: 2, now: () => now, starterKit: [], rng: () => 0 },
     new WorldClock({ now: () => now, startHour: 12 }),
   );
 });
@@ -296,7 +300,7 @@ describe('chat', () => {
 
 describe('signalements', () => {
   it('réduit au silence après trois signalements de joueurs différents', () => {
-    const big = new Hub({ maxPlayers: 8, now: () => now });
+    const big = new Hub({ startingMoney: 0, maxPlayers: 8, now: () => now });
     const mk = (name: string) => {
       const conn = new FakeConn();
       const handle = big.connect(conn);
@@ -337,6 +341,53 @@ describe('horloge', () => {
   });
 });
 
+describe('vu par tous', () => {
+  it('circuit : un meilleur tour entre au classement commun, diffusé à tous et donné aux nouveaux venus', () => {
+    const a = join('Alice');
+    const b = join('Bobby');
+    a.send({ t: 'lap', time: 42.5 });
+    assert.deepEqual(b.conn.last('laps')?.records, [{ name: 'Alice', t: 42.5 }]);
+    a.send({ t: 'lap', time: 3 }); // impossible
+    assert.deepEqual(b.conn.last('laps')?.records, [{ name: 'Alice', t: 42.5 }]);
+    const c = join('Carla');
+    assert.deepEqual(c.conn.last('welcome')?.laps, [{ name: 'Alice', t: 42.5 }]);
+  });
+
+  it('effets : une fusée tirée près de soi est relayée aux autres (pas à soi, pas de loin)', () => {
+    const a = join('Alice');
+    const b = join('Bobby');
+    a.send(move(10, 10));
+    a.send({ t: 'fx', kind: 'rocket', o: [12, 1, 10], d: [1, 0, 0] });
+    const fx = b.conn.last('fx');
+    assert.deepEqual(fx, { t: 'fx', id: 1, kind: 'rocket', o: [12, 1, 10], d: [1, 0, 0] });
+    assert.equal(a.conn.last('fx'), undefined);
+    a.send({ t: 'fx', kind: 'confetti', o: [300, 1, 300], d: [1, 0, 0] });
+    assert.equal(b.conn.last('fx')?.kind, 'rocket', 'trop loin du joueur : ignoré');
+  });
+
+  it('événements : lancés par le serveur pour tous, avec une graine commune', () => {
+    const a = join('Alice');
+    const b = join('Bobby');
+    a.send({ t: 'event', id: 'thief' });
+    const ea = a.conn.last('event')!,
+      eb = b.conn.last('event')!;
+    assert.equal(ea.id, 'thief');
+    assert.deepEqual(ea, eb);
+    // pas deux demandes de suite pour le même joueur… mais un autre joueur peut lancer le sien
+    now += 5_000;
+    a.send({ t: 'event', id: 'fire' });
+    assert.equal(b.conn.last('event')?.id, 'thief');
+    b.send({ t: 'event', id: 'fire' });
+    assert.equal(a.conn.last('event')?.id, 'fire');
+    // le serveur en lance de lui-même, de temps en temps
+    now += 400_000;
+    hub.tick();
+    const auto = a.conn.last('event')!;
+    assert.equal(auto.id, null);
+    assert.deepEqual(b.conn.last('event'), auto);
+  });
+});
+
 describe('profils persistants', () => {
   const connectTo = (h: Hub, name: string, token: string, ip = '1.1.1.1') => {
     const conn = new FakeConn();
@@ -348,7 +399,7 @@ describe('profils persistants', () => {
 
   it('retrouve l’argent, les poches, les pièces et la position après une déconnexion', () => {
     const store = new MemoryStore();
-    const h1 = new Hub({ now: () => now, store, starterKit: [] });
+    const h1 = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     const a = connectTo(h1, 'Alice', 'token-alice-0001');
     assert.equal(a.conn.last('welcome')?.money, 0);
     a.send({ t: 'collect', coin: 3 });
@@ -357,7 +408,7 @@ describe('profils persistants', () => {
     a.send(move(12.5, -8));
     a.handle.close();
 
-    const h2 = new Hub({ now: () => now, store, starterKit: [] }); // « redémarrage » du serveur
+    const h2 = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] }); // « redémarrage » du serveur
     const b = connectTo(h2, 'Alice', 'token-alice-0001');
     const w = b.conn.last('welcome')!;
     assert.equal(w.money, 1);
@@ -366,15 +417,54 @@ describe('profils persistants', () => {
     assert.deepEqual(w.spawn, { x: 12.5, y: 0, z: -8, yaw: 0 });
   });
 
-  it('ne reprend pas la partie à l’intérieur d’un bâtiment', () => {
+  it('cadeau d’accueil : un nouveau profil part avec quelques pièces, une seule fois', () => {
     const store = new MemoryStore();
     const h1 = new Hub({ now: () => now, store, starterKit: [] });
+    const a = connectTo(h1, 'Alice', 'token-alice-0001');
+    assert.equal(a.conn.last('welcome')?.money, STARTING_MONEY);
+    assert.equal(a.conn.last('notice'), undefined);
+    a.handle.close();
+    const b = connectTo(
+      new Hub({ now: () => now, store, starterKit: [] }),
+      'Alice',
+      'token-alice-0001',
+    );
+    assert.equal(b.conn.last('welcome')?.money, STARTING_MONEY);
+  });
+
+  it('rééquilibrage : un ancien profil reçoit le cadeau et la différence de ses quêtes, avec un message', () => {
+    const store = new MemoryStore();
+    const old = newProfile(hashToken('token-alice-0001'), 'Alice', 'alice', 0, now);
+    old.money = 3;
+    old.questsDone = ['pompier'];
+    store.create(old);
+    const a = connectTo(
+      new Hub({ now: () => now, store, starterKit: [] }),
+      'Alice',
+      'token-alice-0001',
+    );
+    const bonus = STARTING_MONEY + QUEST_REWARDS['pompier']! - QUEST_REWARDS_V1['pompier']!;
+    assert.equal(a.conn.last('welcome')?.money, 3 + bonus);
+    assert.match(a.conn.last('notice')!.text, new RegExp(`${bonus} pièces`));
+    a.handle.close();
+    const b = connectTo(
+      new Hub({ now: () => now, store, starterKit: [] }),
+      'Alice',
+      'token-alice-0001',
+    );
+    assert.equal(b.conn.last('welcome')?.money, 3 + bonus);
+    assert.equal(b.conn.last('notice'), undefined);
+  });
+
+  it('ne reprend pas la partie à l’intérieur d’un bâtiment', () => {
+    const store = new MemoryStore();
+    const h1 = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     const a = connectTo(h1, 'Alice', 'token-alice-0001');
     a.send(move(5, 5));
     a.send(move(3000, 70)); // intérieur
     a.handle.close();
     const b = connectTo(
-      new Hub({ now: () => now, store, starterKit: [] }),
+      new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] }),
       'Alice',
       'token-alice-0001',
     );
@@ -383,7 +473,7 @@ describe('profils persistants', () => {
 
   it('réserve le pseudo d’un profil absent', () => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store, starterKit: [] });
+    const h = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     connectTo(h, 'Alice', 'token-alice-0001').handle.close();
     const thief = connectTo(h, 'alice', 'token-autre-9999');
     assert.equal(thief.conn.last('rejected')?.reason, 'nickname-taken');
@@ -391,7 +481,7 @@ describe('profils persistants', () => {
 
   it('permet de changer de pseudo si le nouveau est libre', () => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store, starterKit: [] });
+    const h = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     connectTo(h, 'Alice', 'token-alice-0001').handle.close();
     connectTo(h, 'Bobby', 'token-bobby-0002').handle.close();
     const taken = connectTo(h, 'Bobby', 'token-alice-0001');
@@ -401,7 +491,7 @@ describe('profils persistants', () => {
   });
 
   it('limite la création de profils par adresse IP', () => {
-    const h = new Hub({ now: () => now, maxNewProfilesPerHour: 2 });
+    const h = new Hub({ startingMoney: 0, now: () => now, maxNewProfilesPerHour: 2 });
     connectTo(h, 'Aaa', 'token-aaaa-00001');
     connectTo(h, 'Bbb', 'token-bbbb-00002');
     const c = connectTo(h, 'Ccc', 'token-cccc-00003');
@@ -417,7 +507,7 @@ describe('profils persistants', () => {
 
   it('sauvegarde de temps en temps pendant la partie', () => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store, starterKit: [] });
+    const h = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     const a = connectTo(h, 'Alice', 'token-alice-0001');
     a.send(move(40, 41));
     h.autosave();
@@ -435,12 +525,19 @@ describe('économie', () => {
   it('répond à chaque opération avec le portefeuille à jour', () => {
     const a = join('Alice');
     a.send({ t: 'collect', coin: 0 });
-    assert.deepEqual(a.conn.last('wallet'), { t: 'wallet', money: 1, inventory: [], ok: true });
+    assert.deepEqual(a.conn.last('wallet'), {
+      t: 'wallet',
+      money: 1,
+      inventory: [],
+      storage: [],
+      ok: true,
+    });
     a.send({ t: 'collect', coin: 0 });
     assert.deepEqual(a.conn.last('wallet'), {
       t: 'wallet',
       money: 1,
       inventory: [],
+      storage: [],
       ok: false,
       error: 'duplicate',
     });
@@ -449,12 +546,12 @@ describe('économie', () => {
   it('relie la réponse d’un achat à sa demande et donne l’objet', () => {
     const a = join('Alice');
     a.send({ t: 'collect', coin: 0 });
-    a.send({ t: 'earn', source: 'quest:croissants', amount: 2 });
+    a.send({ t: 'earn', source: 'quest:croissants', amount: 8 });
     a.send({ t: 'buy', shop: 'pizza', rid: 42 });
     const w = a.conn.last('wallet')!;
     assert.equal(w.rid, 42);
     assert.equal(w.item, 'pizza');
-    assert.equal(w.money, 2);
+    assert.equal(w.money, 8);
     assert.deepEqual(w.inventory, [{ id: 'pizza', qty: 1 }]);
   });
 
@@ -482,7 +579,7 @@ describe('activités', () => {
   const pond = { x: POND.cx + POND.r + 2, z: POND.cz };
 
   it('offre une canne à un nouveau joueur, une seule fois', () => {
-    const h = new Hub({ now: () => now });
+    const h = new Hub({ startingMoney: 0, now: () => now });
     const conn = new FakeConn();
     const handle = h.connect(conn);
     handle.receive(encode(hello('Alice', 'token-alice-0001')));
@@ -495,6 +592,7 @@ describe('activités', () => {
 
   it('mène une partie de pêche complète : lancer, touche, ferrage, prise et collection', () => {
     const h = new Hub({
+      startingMoney: 0,
       now: () => now,
       rng: () => 0,
       starterKit: [{ id: 'rod', qty: 1, dur: 20 }],
@@ -522,7 +620,7 @@ describe('activités', () => {
   });
 
   it('refuse de pêcher loin de l’étang', () => {
-    const h = new Hub({ now: () => now });
+    const h = new Hub({ startingMoney: 0, now: () => now });
     const conn = new FakeConn();
     const handle = h.connect(conn);
     handle.receive(encode(hello('Alice', 'token-alice-0001')));
@@ -573,26 +671,26 @@ describe('activités', () => {
 describe('quêtes', () => {
   it('versent la récompense une seule fois, et la mémorisent pour le profil', () => {
     const store = new MemoryStore();
-    const h1 = new Hub({ now: () => now, store, starterKit: [] });
+    const h1 = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     const conn = new FakeConn();
     const handle = h1.connect(conn);
     const send = (m: ClientMessage) => handle.receive(encode(m));
     send(hello('Alice', 'token-alice-0001'));
     assert.deepEqual(conn.last('welcome')?.questsDone, []);
-    send({ t: 'earn', source: 'quest:minou', amount: 3 });
-    assert.equal(conn.last('wallet')?.money, 3);
-    send({ t: 'earn', source: 'quest:minou', amount: 3 });
+    send({ t: 'earn', source: 'quest:minou', amount: 12 });
+    assert.equal(conn.last('wallet')?.money, 12);
+    send({ t: 'earn', source: 'quest:minou', amount: 12 });
     assert.equal(conn.last('wallet')?.error, 'duplicate');
-    assert.equal(conn.last('wallet')?.money, 3);
+    assert.equal(conn.last('wallet')?.money, 12);
     handle.close();
 
     // autre appareil / autre session : la quête est déjà faite, pas de nouvelle récompense
     const again = new FakeConn();
-    const h2 = new Hub({ now: () => now, store, starterKit: [] }).connect(again);
+    const h2 = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] }).connect(again);
     h2.receive(encode(hello('Alice', 'token-alice-0001')));
     assert.deepEqual(again.last('welcome')?.questsDone, ['minou']);
-    h2.receive(encode({ t: 'earn', source: 'quest:minou', amount: 3 }));
-    assert.equal(again.last('wallet')?.money, 3);
+    h2.receive(encode({ t: 'earn', source: 'quest:minou', amount: 12 }));
+    assert.equal(again.last('wallet')?.money, 12);
   });
 
   it('refusent un montant truqué', () => {
@@ -615,7 +713,9 @@ describe('progression synchronisée', () => {
   });
   const open = (store: MemoryStore, token = 'token-alice-0001') => {
     const conn = new FakeConn();
-    const handle = new Hub({ now: () => now, store, starterKit: [] }).connect(conn);
+    const handle = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] }).connect(
+      conn,
+    );
     const send = (m: ClientMessage) => handle.receive(encode(m));
     send(hello('Alice', token));
     return { conn, handle, send };
@@ -658,7 +758,7 @@ describe('progression synchronisée', () => {
   it('ne garde pas une quête déjà terminée côté serveur', () => {
     const store = new MemoryStore();
     const a = open(store);
-    a.send({ t: 'earn', source: 'quest:cahiers', amount: 2 });
+    a.send({ t: 'earn', source: 'quest:cahiers', amount: 8 });
     a.send({ t: 'progress', progress: progress() });
     a.handle.close();
     assert.deepEqual(open(store).conn.last('welcome')?.progress?.quests, []);
@@ -701,7 +801,7 @@ describe('progression synchronisée', () => {
 describe('musée', () => {
   const withItems = (items: { id: string; qty: number }[]) => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store, starterKit: items });
+    const h = new Hub({ startingMoney: 0, now: () => now, store, starterKit: items });
     const open = (name: string, token: string) => {
       const conn = new FakeConn();
       const handle = h.connect(conn);
@@ -741,7 +841,7 @@ describe('musée', () => {
   it('garde les vitrines après un redémarrage du serveur', () => {
     const { open, store } = withItems([{ id: 'cepe', qty: 1 }]);
     open('Alice', 'token-alice-0001').send({ t: 'donate', item: 'cepe', rid: 1 });
-    const again = new Hub({ now: () => now, store });
+    const again = new Hub({ startingMoney: 0, now: () => now, store });
     const conn = new FakeConn();
     again.connect(conn).receive(encode(hello('Bobby', 'token-bobby-0002')));
     assert.deepEqual(conn.last('welcome')?.museum, [{ item: 'cepe', donor: 'Alice' }]);
@@ -761,7 +861,7 @@ describe('musée', () => {
 describe('maisons', () => {
   const village = () => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store, starterKit: [] });
+    const h = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     const open = (name: string, token: string) => {
       const conn = new FakeConn();
       const handle = h.connect(conn);
@@ -777,6 +877,25 @@ describe('maisons', () => {
       });
     return { h, open, store, seed };
   };
+
+  it('absent depuis 60 jours, poches pleines : la maison est libérée, les meubles l’attendent au garde-meuble', () => {
+    const { h, open, store } = village();
+    const a = open('Alice', 'token-alice-0001');
+    a.send({ t: 'claim', plot: 3 });
+    a.send({ t: 'place', item: 'table', x: 3, z: 3, rot: 0 });
+    a.send({ t: 'place', item: 'bed', x: 6, z: 1, rot: 0 });
+    a.handle.close();
+    const p = store.findByToken(hashToken('token-alice-0001'))!;
+    p.inventory = Array.from({ length: 20 }, (_, i) => ({ id: `objet${i}`, qty: 1 }));
+    store.save(p);
+    now += 61 * 86_400_000;
+    assert.equal(h.releaseInactiveHomes(60), 1);
+    const back = open('Alice', 'token-alice-0001');
+    const w = back.conn.last('welcome')!;
+    assert.equal(w.myHome, null);
+    assert.deepEqual(w.storage.map((s) => s.id).sort(), ['bed', 'table']);
+    assert.equal(w.inventory.length, 20, 'les poches n’ont rien perdu');
+  });
 
   it('emménager : le village entier voit l’écriteau, le joueur reçoit meubles et courrier', () => {
     const { open } = village();
@@ -933,16 +1052,17 @@ describe('maisons', () => {
     assert.deepEqual(b.conn.last('homes')?.homes, [{ plot: 3, owner: 'Alicia' }]);
   });
 
-  it('jeter un objet des poches : accepté s’il y en a assez, refusé sinon', () => {
+  it('vendre un objet des poches : 100 % du prix, accepté s’il y en a assez, refusé sinon', () => {
     const { open } = village();
     const a = open('Alice', 'token-alice-0001');
     a.send({ t: 'claim', plot: 3 }); // le kit d'emménagement : 2 chaises
-    a.send({ t: 'discard', item: 'chair', qty: 1, rid: 5 });
+    a.send({ t: 'sellItem', item: 'chair', qty: 1, rid: 5 });
     const ok = a.conn.last('wallet')!;
     assert.equal(ok.ok, true);
     assert.equal(ok.rid, 5);
+    assert.equal(ok.money, ITEMS['chair']!.price);
     assert.equal(countItem(ok.inventory, 'chair'), 1);
-    a.send({ t: 'discard', item: 'chair', qty: 4, rid: 6 });
+    a.send({ t: 'sellItem', item: 'chair', qty: 4, rid: 6 });
     assert.deepEqual(
       [a.conn.last('wallet')!.ok, a.conn.last('wallet')!.error, a.conn.last('wallet')!.rid],
       [false, 'nothing', 6],
@@ -1035,7 +1155,7 @@ describe('maisons', () => {
 describe('voitures', () => {
   const village = () => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store, starterKit: [] });
+    const h = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     const open = (name: string, token: string) => {
       const conn = new FakeConn();
       const handle = h.connect(conn);
@@ -1102,7 +1222,7 @@ describe('voitures', () => {
 describe('vie sociale', () => {
   const village = (kit: { id: string; qty: number }[] = []) => {
     const store = new MemoryStore();
-    const h = new Hub({ now: () => now, store, starterKit: kit });
+    const h = new Hub({ startingMoney: 0, now: () => now, store, starterKit: kit });
     const open = (name: string, token: string) => {
       const conn = new FakeConn();
       const handle = h.connect(conn);
@@ -1335,7 +1455,7 @@ describe('vie sociale', () => {
     const b = open('Bobby', 'token-bobby-0002');
     befriend(a, b, 'Bobby', 'Alice');
     a.send({ t: 'fund', amount: 40 });
-    const h2 = new Hub({ now: () => now, store, starterKit: [] });
+    const h2 = new Hub({ startingMoney: 0, now: () => now, store, starterKit: [] });
     const conn = new FakeConn();
     const hd = h2.connect(conn);
     hd.receive(encode(hello('Alice', 'token-alice-0001')));

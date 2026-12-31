@@ -4,7 +4,8 @@ import { Ctx, groundHeightAt } from './context';
 /**
  * Actions du clic (ou du bouton « Lancer » sur téléphone) : boules de neige, bulles, confettis, fusées, lanternes
  * célestes, ballons, fleurs. Une action est choisie dans la barre du bas (touches 1 à 7, molette, ou toucher).
- * Les effets sont locaux : chacun voit les siens.
+ * En ligne, chaque effet est aussi relayé aux autres joueurs (message `fx`) : tout le monde voit les fusées, les
+ * confettis, les bulles… des autres (`play`, sans conséquence de jeu chez eux).
  */
 export interface ActionDef {
   id: string;
@@ -119,9 +120,18 @@ export class Actions {
     const dir = new T.Vector3();
     ctx.camera.getWorldDirection(dir);
     const origin = ctx.camera.position.clone().addScaledVector(dir, 0.6);
-    switch (def.id) {
+    // fusée et fleurs partent du joueur (pas de la caméra, qui peut être derrière lui)
+    const from = def.id === 'rocket' || def.id === 'flowers' ? ctx.player.pos.clone() : origin;
+    this.play(def.id, from, dir, false);
+    ctx.game.emit('fx:local', { kind: def.id, o: [from.x, from.y, from.z], d: [dir.x, dir.y, dir.z] });
+  }
+
+  /** Joue un effet : le sien (`remote` faux) ou celui d'un autre joueur, relayé par le serveur. */
+  play(kind: string, origin: T.Vector3, dir: T.Vector3, remote: boolean) {
+    const ctx = this.ctx;
+    switch (kind) {
       case 'snow':
-        ctx.effects.throwBall(origin, dir);
+        ctx.effects.throwBall(origin, dir, remote);
         break;
       case 'bubbles':
         this.blowBubbles(origin, dir);
@@ -130,7 +140,7 @@ export class Actions {
         this.confetti(origin, dir);
         break;
       case 'rocket': {
-        const p = ctx.player.pos;
+        const p = origin;
         ctx.effects.firework(new T.Vector3(p.x + dir.x * 5, groundHeightAt(ctx, p.x + dir.x * 5, p.z + dir.z * 5) + 0.3, p.z + dir.z * 5));
         break;
       }
@@ -141,7 +151,7 @@ export class Actions {
         this.release('balloon', origin, dir);
         break;
       case 'flowers':
-        this.sow(dir);
+        this.sow(origin, dir);
         break;
     }
   }
@@ -216,8 +226,7 @@ export class Actions {
   }
 
   /** Quelques fleurs qui poussent à 3 m devant soi. */
-  private sow(dir: T.Vector3) {
-    const p = this.ctx.player.pos;
+  private sow(p: T.Vector3, dir: T.Vector3) {
     const cx = p.x + dir.x * 3.2, cz = p.z + dir.z * 3.2;
     for (let i = 0; i < 6; i++) {
       while (this.flowers.length >= FLOWER_MAX) this.removeFlower(0);

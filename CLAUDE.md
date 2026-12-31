@@ -89,8 +89,34 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   **Pas** de `unadjustedMovement` : sous Windows, Chrome confine alors le curseur à la fenêtre, parfois encore après la
   fermeture du jeu. La souris est rendue à `pagehide` / onglet masqué. La suite `18-focus` le vérifie ; y ajouter tout
   nouveau panneau.
-- **Bâtiments où l'on entre à pied** (hôtel, cathédrale, cinéma, caserne, gare) : déclarer la zone couverte par
-  `addRoof` (`world/context.ts`) — pas d'herbe sur le sol, ni pluie ni neige dessous. Suite `20-shelter`.
+- **Menu pause** (`ui/pause-menu.ts`, suite `22-pause`) : Échap, ou la souris perdue sans qu'un panneau ne la retienne,
+  l'ouvre (☰ → « Pause et réglages » au doigt). Un panneau ouvert garde Échap pour lui (il ne doit pas ouvrir la pause :
+  il tient `Pointer`). En solo le jeu est figé pendant la pause, en ligne le village continue. Réglages du joueur dans
+  `core/settings.ts` (`Settings.get/set/watch`). **Une seule liste des commandes** : `ui/controls.ts`, qui alimente
+  l'aide (I) et l'onglet « Commandes » ; une touche qui ne fait rien dans le contexte (temps et météo en ligne, vol pour
+  un non-administrateur) n'y figure pas et ne doit rien faire ni rien afficher.
+- **Décoration à la souris** : curseur libre (`input.setFreeCursor`, `Pointer.hold('decor')`) : on vise avec le curseur,
+  clic = poser, clic droit bref = saisir / annuler, clic droit maintenu = tourner la vue (`input.dragLook`), Échap =
+  lâcher puis quitter (jamais la pause). Au doigt : centre de l'écran et bouton « Poser ».
+- **Bâtiments où l'on entre à pied** (hôtel, cathédrale, cinéma, caserne, gare) et **tout toit sous lequel on marche**
+  (atelier du garage, auvents, marquises, stands et tribune du circuit, abri de quai) : déclarer la zone couverte par
+  `addRoof` (`world/context.ts`) ou `lot.roof` — ni pluie ni neige dessous. L'herbe évite d'elle-même tout sol construit
+  posé sur le terrain (`builtFloors` dans `scatter.ts`). La suite `20-shelter` lance des rayons sur tout le village
+  (touffe sous un sol, toit sans abri déclaré) et visite les intérieurs : la relancer après tout ajout de bâtiment.
+- **Tout est commun** (« ce que je vois, les autres le voient ») : les effets du clic et le feu d'artifice du maire
+  sont relayés (message `fx`, `FX_KINDS`, rejoués sans conséquence de jeu chez les autres via `Actions.play`) ; en
+  ligne, les événements du village (voleur, arc-en-ciel, feu…) sont lancés par le serveur pour tous avec une graine
+  commune (`event`, `VILLAGE_EVENTS`, `RandomEvents.onShared`, hasard `ER` dans `events.ts`, ancrés sur la place et non
+  sur le joueur) ; le classement du circuit est celui de tout le village (`server/src/laps.ts`, messages `lap` /
+  `laps`, `welcome.laps`). Une nouvelle chose visible passe par l'un de ces canaux. Suite `24-shared`.
+- **Habitants** : l'apparence suit le sexe du nom (`nameIsFemale` dans `world/npcs.ts` : titre, prénom connu, sinon
+  rôle au féminin) — ajouter tout nouveau prénom à `FIRST_F` / `FIRST_M`. Un PNJ regarde ce qu'il sert (comptoir,
+  visiteurs, place) ; `NpcSpawn.ride` le fait suivre une monture (skateurs). Suite `23-village-life`.
+- **Visiter un lieu est gratuit** (musée, courses, plein, bowling…) : `pay(ctx, 0, …)` ; seuls les achats coûtent.
+- **Anti-scintillement** : `makeFurniture` écarte de quelques dixièmes de millimètre les pièces d'un meuble qui se
+  touchent (`separateFaces`) ; la suite `07-decor` cherche les faces coplanaires de couleurs différentes
+  (`e2e/flicker.mjs`). Ailleurs, ne jamais superposer deux faces dans le même plan (décaler d'au moins 1 cm ou
+  `polygonOffset`).
 - **Confirmer un achat dans le menu** : un menu de boutique recouvre l'écran (tout l'écran au téléphone) ; un résultat
   s'annonce dans le menu avec `ui.flashMenu(texte)`, pas seulement par un toast.
 - **Animaux et boutiques** : espèces et prix dans `shared/src/pets.ts` (`PETS`), liste (espèce + prénom) dans `Profile.pets`,
@@ -99,12 +125,24 @@ URL utiles du client : `?offline` (sans serveur), `?debug` (expose `window.__vil
   (`openShop`, `MenuDetail`) montre une fiche avec **aperçu 3D** (`world/preview.ts`) avant l'achat. Il n'y a plus
   d'établi : tout meuble a un prix et un commerce (test dans `shared/src/housing.test.ts`).
 - **La route est toujours libre** : aucune collision sur la chaussée (avenues : |x| ou |z| < `L.roadHalf`, anneau du
-  rond-point entre `ringInner` et `ringOuter`) — pas de plot, borne, mobilier ni décor, même par erreur. Poser les
+  rond-point entre `ringInner` et `ringOuter`, boulevard périphérique `PERIMETER`, allée des Tilleuls) — pas de plot,
+  borne, mobilier ni décor, même par erreur. Aucune route ne s'arrête net : le périphérique (`world/perimeter.ts`)
+  relie le bout des avenues ; une nouvelle route se raccorde à une autre. Poser les
   objets sur les trottoirs ou en retrait. Un obstacle **en l'air** (garde-corps de toit, balcon) reçoit une base
   (`bottom` dans `addBox` / `localBox`) pour ne pas retomber jusqu'au sol. La suite `16-roads` le vérifie : la relancer
   après tout ajout de décor près d'une avenue.
+- **Économie** : récompenses des quêtes dans `QUEST_REWARDS` (`shared/src/quests.ts`), cadeau d'accueil
+  `STARTING_MONEY`, gains répétables dans `EARN_RULES` (plafond `EARN_CAP_PER_HOUR`). Un changement de barème passe par
+  une marque dans `claims` (`ECONOMY_MARK`, `upgradeEconomy` dans `server/src/economy.ts`) pour rattraper les anciens
+  profils une seule fois. Les poches proposent **Vendre** (`sellItem`, `resalePrice` : 100 % du prix d'achat, outil usé
+  au prorata) ; il n’y a plus de « Jeter ». **Garde-meuble** (`Profile.storage`) : ce qui ne tient pas dans les poches
+  au déménagement, à la libération d'une maison (même pour inactivité) ou au rangement d'un meuble y va, jamais perdu ;
+  la pose puise dans les poches puis dans le garde-meuble.
+- **Cloisons** (rayon `cloisons`, `world/furniture-models-walls.ts`) : murs pleins jusqu'au plafond, passage, verre
+  dépoli, paravents… La collision de `partitiondoor` laisse le mètre du milieu libre (`homes.ts`).
 - Clés `localStorage` du client (simple cache : le serveur fait foi pour la progression) : `rivecourt.profile`,
-  `rivecourt.muted`, `rivecourt.sound`, `rivecourt.guide.v1`, `village-quests-v1`, `village.circuit.v1`.
+  `rivecourt.muted`, `rivecourt.sound`, `rivecourt.settings`, `rivecourt.guide.v1`, `village-quests-v1`,
+  `village.circuit.v1`.
 
 ## Tests dans le navigateur
 

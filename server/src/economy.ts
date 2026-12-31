@@ -1,6 +1,8 @@
 import {
   COIN_IDS,
   QUEST_REWARDS,
+  QUEST_REWARDS_V1,
+  STARTING_MONEY,
   EARN_CAP_PER_HOUR,
   INVENTORY_SLOTS,
   ITEMS,
@@ -12,6 +14,7 @@ import {
   addToInventory,
   earnRule,
   removeFromInventory,
+  resalePrice,
   sellPrice,
   shopGood,
   type PetInfo,
@@ -66,9 +69,33 @@ export function earn(p: Profile, source: string, amount: number, now: number): E
   p.earned = recent;
   p.claims[source] = now;
   // on oublie les vieilles sources pour ne pas gonfler le profil
-  for (const [s, at] of Object.entries(p.claims)) if (now - at > 25 * HOUR_MS) delete p.claims[s];
+  for (const [s, at] of Object.entries(p.claims))
+    if (!s.startsWith('v:') && now - at > 25 * HOUR_MS) delete p.claims[s];
   p.money += amount;
   return { ok: true };
+}
+
+/** Marque (dans `claims`, jamais oubliée) d'un profil passé à l'économie rééquilibrée. */
+export const ECONOMY_MARK = 'v:eco2';
+
+/**
+ * Rééquilibrage de l'économie, une fois par profil : un nouveau profil part avec `STARTING_MONEY` pièces ; un ancien
+ * reçoit le même cadeau plus la différence des récompenses des quêtes qu'il avait déjà terminées. Renvoie le bonus.
+ */
+export function upgradeEconomy(
+  p: Profile,
+  now: number,
+  fresh = false,
+  start = STARTING_MONEY,
+): number {
+  if (ECONOMY_MARK in p.claims) return 0;
+  p.claims[ECONOMY_MARK] = now;
+  let bonus = start;
+  if (!fresh)
+    for (const id of p.questsDone)
+      bonus += Math.max(0, (QUEST_REWARDS[id] ?? 0) - (QUEST_REWARDS_V1[id] ?? 0));
+  p.money += bonus;
+  return bonus;
 }
 
 /** Récompense d'une quête terminée : montant de la table du serveur, une seule fois par profil. */
@@ -110,13 +137,26 @@ export function buy(p: Profile, shop: string, itemId?: string): EcoResult {
   return { ok: true, item: good.item.id };
 }
 
-/** Jette `qty` objets des poches (définitif) ; refusé s'il n'y en a pas assez. */
-export function discard(p: Profile, itemId: string, qty: number): EcoResult {
+/**
+ * Vend `qty` objets des poches à leur prix d'achat (`resalePrice` : 100 %, un outil usé au prorata) ; refusé s'il
+ * n'y en a pas assez. Les piles les plus petites partent d'abord (comme `removeFromInventory`).
+ */
+export function sellItem(p: Profile, itemId: string, qty: number, day: number): EcoResult {
   if (!ITEMS[itemId]) return { ok: false, error: 'unknown' };
-  const next = removeFromInventory(p.inventory, itemId, qty);
-  if (!next) return { ok: false, error: 'nothing' };
-  p.inventory = next;
-  return { ok: true };
+  if (countItem(p.inventory, itemId) < qty) return { ok: false, error: 'nothing' };
+  let left = qty;
+  let gained = 0;
+  const next = p.inventory.map((s) => ({ ...s }));
+  for (const s of next.filter((x) => x.id === itemId).sort((a, b) => a.qty - b.qty)) {
+    const take = Math.min(left, s.qty);
+    gained += resalePrice(itemId, day, s.dur) * take;
+    s.qty -= take;
+    left -= take;
+    if (left === 0) break;
+  }
+  p.inventory = next.filter((s) => s.qty > 0);
+  p.money += gained;
+  return { ok: true, gained };
 }
 
 /** Vend tout ce que le commerce rachète, au cours du jour `day`. */

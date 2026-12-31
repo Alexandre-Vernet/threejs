@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { Settings } from '../core/settings';
 import { Input } from '../core/input';
 import { angleDiff, clamp, lerp } from '../core/rng';
 import { Ctx, DynamicObstacle, Interactable, PlayerLike, groundHeightAt } from './context';
@@ -28,6 +29,8 @@ export class Player implements PlayerLike {
   private vy = 0;
   private onGround = true;
   flying = false;
+  /** droit de voler (touche V) : réservé aux administrateurs en ligne (branché par le village) */
+  canFly: () => boolean = () => false;
   private eye = EYE;
   private bob = 0;
   private sitting: { pos: T.Vector3; yaw: number } | null = null;
@@ -138,13 +141,20 @@ export class Player implements PlayerLike {
   update(dt: number) {
     const { input, ctx } = this;
     // Regard
-    if (input.locked) {
-      const sens = 0.0022 * (ctx.camera.fov / 70); // viseur plus lent quand on zoome
+    if (input.locked || input.dragLook) {
+      // viseur plus lent quand on zoome ; sensibilité et inversion du menu pause (Réglages)
+      const set = Settings.get();
+      const sens = 0.0022 * (ctx.camera.fov / 70) * set.sensitivity;
       this.yaw -= input.mouseDX * sens;
-      this.pitch = clamp(this.pitch - input.mouseDY * sens, -1.45, 1.45);
+      this.pitch = clamp(this.pitch - input.mouseDY * sens * (set.invertY ? -1 : 1), -1.45, 1.45);
     }
 
-    if (input.pressed('fly') && !this.inCar && !ctx.interiors?.inside) {
+    // V : seuls les administrateurs volent ; pour les autres, la touche ne fait rien du tout
+    if (this.flying && !this.canFly()) {
+      this.flying = false;
+      this.vy = 0;
+    }
+    if (input.pressed('fly') && this.canFly() && !this.inCar && !ctx.interiors?.inside) {
       this.flying = !this.flying;
       this.vy = 0;
       ctx.hud.toast(this.flying ? '🕊️ Mode vol activé' : 'Mode vol désactivé');
@@ -333,7 +343,7 @@ export class Player implements PlayerLike {
   private updateCarCamera(dt: number) {
     const car = this.car!, input = this.input, look = this.carLook;
     if (input.locked && (input.mouseDX || input.mouseDY)) {
-      const sens = 0.0022 * (this.ctx.camera.fov / 70);
+      const sens = 0.0022 * (this.ctx.camera.fov / 70) * Settings.get().sensitivity;
       look.yaw = -angleDiff(0, look.yaw - input.mouseDX * sens); // souris à droite = regard à droite, ramené dans [-π, π]
       look.pitch = clamp(look.pitch - input.mouseDY * sens, CAR_LOOK_MIN_PITCH, CAR_LOOK_MAX_PITCH);
       look.idle = 0;

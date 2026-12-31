@@ -319,7 +319,10 @@ describe('mini-jeux et voiture partagée sur le serveur', () => {
   beforeEach(() => {
     now = Date.UTC(2026, 11, 27, 10, 15);
     const clock = new WorldClock({ now: () => now });
-    hub = new Hub({ now: () => now, store: new MemoryStore(), maxNewProfilesPerHour: 100 }, clock);
+    hub = new Hub(
+      { startingMoney: 0, now: () => now, store: new MemoryStore(), maxNewProfilesPerHour: 100 },
+      clock,
+    );
   });
 
   it('envoie la saison, la fête et le ballon à l’arrivée', () => {

@@ -1,7 +1,26 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { QUEST_REWARDS, countItem } from '@rivecourt/shared';
-import { buy, claimQuest, collect, discard, donate, earn, spend } from './economy';
+import {
+  ITEMS,
+  QUEST_REWARDS,
+  QUEST_REWARDS_V1,
+  ROD_DURABILITY,
+  STARTING_MONEY,
+  countItem,
+  resalePrice,
+  sellPrice,
+} from '@rivecourt/shared';
+import {
+  ECONOMY_MARK,
+  buy,
+  claimQuest,
+  collect,
+  donate,
+  earn,
+  sellItem,
+  spend,
+  upgradeEconomy,
+} from './economy';
 import { newProfile, type Profile } from './store';
 
 let p: Profile;
@@ -27,9 +46,9 @@ describe('dépenses', () => {
 
 describe('récompenses', () => {
   it('accepte une source connue dans la limite de son plafond', () => {
-    assert.deepEqual(earn(p, 'event:pluie', 5, 1000), { ok: true });
-    assert.equal(p.money, 5);
-    assert.equal(earn(p, 'event:autre', 6, 1000).ok, false);
+    assert.deepEqual(earn(p, 'event:pluie', 6, 1000), { ok: true });
+    assert.equal(p.money, 6);
+    assert.equal(earn(p, 'event:autre', 7, 1000).ok, false);
   });
 
   it('refuse une source inconnue', () => {
@@ -60,11 +79,11 @@ describe('récompenses', () => {
 
 describe('quêtes', () => {
   it('verse la récompense de la table, une seule fois par profil', () => {
-    assert.deepEqual(earn(p, 'quest:pompier', 4, 0), { ok: true });
-    assert.equal(p.money, 4);
+    assert.deepEqual(earn(p, 'quest:pompier', 18, 0), { ok: true });
+    assert.equal(p.money, 18);
     assert.deepEqual(p.questsDone, ['pompier']);
-    assert.deepEqual(earn(p, 'quest:pompier', 4, 10_000_000), { ok: false, error: 'duplicate' });
-    assert.equal(p.money, 4);
+    assert.deepEqual(earn(p, 'quest:pompier', 18, 10_000_000), { ok: false, error: 'duplicate' });
+    assert.equal(p.money, 18);
   });
 
   it('refuse un montant différent de la table et une quête inconnue', () => {
@@ -90,7 +109,8 @@ describe('quêtes', () => {
     assert.equal(p.money, total);
     // une fois toutes terminées, plus rien à gagner de ce côté
     for (const id of Object.keys(QUEST_REWARDS)) assert.equal(claimQuest(p, id).ok, false);
-    assert.ok(total <= 60);
+    // de quoi meubler une maison sans être riche (les meubles coûtent de 2 à 40 pièces)
+    assert.ok(total >= 150 && total <= 250, String(total));
   });
 });
 
@@ -165,28 +185,64 @@ describe('musée', () => {
   });
 });
 
-describe('jeter un objet', () => {
-  it('retire des poches la quantité demandée, en entamant les plus petites piles', () => {
+describe('vendre un objet des poches', () => {
+  it('rend 100 % du prix d’achat et entame les plus petites piles', () => {
     p.inventory = [
-      { id: 'carpe', qty: 5 },
-      { id: 'carpe', qty: 2 },
-      { id: 'rose', qty: 1 },
+      { id: 'sofa', qty: 1 },
+      { id: 'chair', qty: 3 },
+      { id: 'chair', qty: 1 },
     ];
-    assert.deepEqual(discard(p, 'carpe', 3), { ok: true });
-    assert.equal(countItem(p.inventory, 'carpe'), 4);
-    assert.equal(countItem(p.inventory, 'rose'), 1);
+    const sofa = ITEMS['sofa']!.price!;
+    assert.deepEqual(sellItem(p, 'sofa', 1, 0), { ok: true, gained: sofa });
+    assert.equal(p.money, sofa);
+    assert.deepEqual(sellItem(p, 'chair', 2, 0), { ok: true, gained: 2 * ITEMS['chair']!.price! });
+    assert.equal(countItem(p.inventory, 'chair'), 2);
+    assert.deepEqual(p.inventory, [{ id: 'chair', qty: 2 }]);
+  });
+
+  it('un objet qui ne s’achète pas vaut son cours du jour ; un outil usé, au prorata', () => {
+    p.inventory = [{ id: 'carpe', qty: 2 }];
+    assert.deepEqual(sellItem(p, 'carpe', 2, 7), { ok: true, gained: 2 * sellPrice('carpe', 7) });
+    p.money = 0;
+    p.inventory = [{ id: 'rod', qty: 1, dur: ROD_DURABILITY / 2 }];
+    assert.deepEqual(sellItem(p, 'rod', 1, 0), {
+      ok: true,
+      gained: Math.round(ITEMS['rod']!.price! / 2),
+    });
+    assert.equal(resalePrice('rod', 0, ROD_DURABILITY), ITEMS['rod']!.price);
   });
 
   it('refuse un objet inconnu ou une quantité qu’on n’a pas, sans rien modifier', () => {
     p.inventory = [{ id: 'carpe', qty: 2 }];
-    assert.deepEqual(discard(p, 'licorne', 1), { ok: false, error: 'unknown' });
-    assert.deepEqual(discard(p, 'carpe', 3), { ok: false, error: 'nothing' });
+    assert.deepEqual(sellItem(p, 'licorne', 1, 0), { ok: false, error: 'unknown' });
+    assert.deepEqual(sellItem(p, 'carpe', 3, 0), { ok: false, error: 'nothing' });
     assert.deepEqual(p.inventory, [{ id: 'carpe', qty: 2 }]);
+    assert.equal(p.money, 0);
+  });
+});
+
+describe('rééquilibrage de l’économie', () => {
+  it('un nouveau profil reçoit le cadeau d’accueil, une seule fois', () => {
+    assert.equal(upgradeEconomy(p, 0, true), STARTING_MONEY);
+    assert.equal(p.money, STARTING_MONEY);
+    assert.equal(upgradeEconomy(p, 10), 0);
+    assert.equal(p.money, STARTING_MONEY);
   });
 
-  it('jette aussi un meuble', () => {
-    p.inventory = [{ id: 'sofa', qty: 1 }];
-    assert.equal(discard(p, 'sofa', 1).ok, true);
-    assert.deepEqual(p.inventory, []);
+  it('un ancien joueur reçoit aussi la différence des quêtes déjà terminées', () => {
+    p.questsDone = ['pompier', 'croissants'];
+    const diff =
+      QUEST_REWARDS['pompier']! -
+      QUEST_REWARDS_V1['pompier']! +
+      QUEST_REWARDS['croissants']! -
+      QUEST_REWARDS_V1['croissants']!;
+    assert.equal(upgradeEconomy(p, 0), STARTING_MONEY + diff);
+    assert.equal(upgradeEconomy(p, 0), 0);
+  });
+
+  it('la marque n’est jamais oubliée avec les vieilles réclamations', () => {
+    upgradeEconomy(p, 0, true);
+    assert.equal(earn(p, 'event:x', 2, 30 * 3600 * 1000).ok, true);
+    assert.ok(ECONOMY_MARK in p.claims);
   });
 });

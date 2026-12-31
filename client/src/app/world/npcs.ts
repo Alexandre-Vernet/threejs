@@ -9,6 +9,36 @@ import { Traffic } from './traffic';
 const NAMES_M = ['Louis', 'Hugo', 'Arthur', 'Jules', 'Léon', 'Gaspard', 'Théo', 'Marcel', 'Émile', 'Basile', 'Paul', 'Victor', 'Nicolas', 'Antoine'];
 const NAMES_F = ['Emma', 'Jade', 'Louise', 'Alice', 'Chloé', 'Léa', 'Manon', 'Camille', 'Margaux', 'Inès', 'Zoé', 'Juliette', 'Rose', 'Anaïs'];
 
+/** Titres qui disent le sexe d'un habitant (« Mme Robin » est une femme, « Père Antoine » un homme). */
+const TITLES_F = ['Mme', 'Madame', 'Mlle', 'Mamie', 'Sœur', 'Tante', 'Mère', 'Dame'];
+const TITLES_M = ['M.', 'Monsieur', 'Papi', 'Père', 'Frère', 'Oncle', 'Brigadier', 'Capitaine', 'Coach'];
+/** Prénoms féminins des habitants nommés (les autres prénoms sont masculins ; les noms neutres sont tirés au hasard). */
+const FIRST_F = new Set([...NAMES_F, 'Agnès', 'Bernadette', 'Colette', 'Fanny', 'Gina', 'Heidi', 'Hélène', 'Josiane', 'Marguerite',
+  'Maïwenn', 'Mireille', 'Nadine', 'Odile', 'Odette', 'Rita', 'Simone', 'Violette', 'Élise', 'Gertrude', 'Marie', 'Sophie', 'Clara',
+  'Sofia', 'Amélie', 'Praline', 'Raven', 'Josiane', 'Mireille', 'Louise']);
+const FIRST_M = new Set([...NAMES_M, 'Bob', 'Dédé', 'Fernand', 'Firmin', 'Gaston', 'Gilles', 'Gérard', 'Hakim', 'Jean-Pierre', 'Julien',
+  'Kenji', 'Lucien', 'Luigi', 'Mamadou', 'Max', 'Miles', 'Noé', 'Raymond', 'Robert', 'Roger', 'Roland', 'Yann', 'Ziggy', 'Tony', 'Roch', 'Lucas',
+  'Bruno', 'Gianni', 'Karim', 'Yannick', 'Kévin', 'Fabien', 'Aimé', 'Pépin', 'Jean', 'Pierre']);
+
+/**
+ * Sexe d'un habitant d'après son nom : titre (Mme, M., Père…), sinon prénom connu. `undefined` pour un nom neutre
+ * (Dr Fabre, Sam…) : l'apparence est alors tirée du nom.
+ */
+export function nameIsFemale(name: string, role = ''): boolean | undefined {
+  const words = name.split(/\s+/);
+  if (TITLES_F.includes(words[0]!)) return true;
+  if (TITLES_M.includes(words[0]!)) return false;
+  for (const w of words) {
+    if (FIRST_F.has(w)) return true;
+    if (FIRST_M.has(w)) return false;
+  }
+  // nom neutre (Dr Fabre, Sam) : le rôle au féminin le dit (Tatoueuse, Caissière, Infirmière, Habitante…)
+  const r = role.split(/[\s—-]+/)[0] ?? '';
+  if (/(euse|ière|trice|ienne|esse|ante|ine|ère)$/.test(r)) return true;
+  if (/(eur|ier|ien|ant|ain|on)$/.test(r)) return false;
+  return undefined;
+}
+
 const GENERIC_LINES = [
   'Bonjour ! Belle journée pour se promener dans le village.',
   'Vous avez vu le sapin sur la place ? Il est magnifique !',
@@ -108,6 +138,8 @@ class Npc implements DynamicObstacle, NpcRef {
   readonly root = new T.Group();
   readonly pos = this.root.position;
   yaw = 0;
+  /** planche (skate) que le PNJ suit, debout dessus */
+  ride?: T.Object3D;
   private mixer?: T.AnimationMixer;
   /** temps d'animation accumulé (PNJ animés une frame sur trois quand ils sont loin) */
   animAcc = 0;
@@ -238,14 +270,15 @@ export class Npcs {
    * Choisit le modèle de personnage. Avec `seed` (le nom d'un habitant précis), le choix ne dépend que de ce nom :
    * le commerçant vu à travers la vitrine et celui de l'intérieur de la boutique ont ainsi le même visage.
    */
-  private makeModel(rng: Rng, female?: boolean, seed?: string) {
+  private makeModel(rng: Rng, female?: boolean, seed?: string, role = '') {
     let isFemale = female ?? rng.chance(0.5);
     let pick = rng.int(0, 5);
     if (seed) {
       let h = 2166136261;
       for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
       h = (h ^ (h >>> 15)) >>> 0;
-      isFemale = h % 2 === 0;
+      // l'apparence suit le sexe du nom (« Mme Robin » a un modèle de femme) ; un nom neutre tire au sort
+      isFemale = nameIsFemale(seed, role) ?? h % 2 === 0;
       pick = (h >>> 1) % 6;
     }
     const letter = 'abcdef'[pick];
@@ -281,7 +314,7 @@ export class Npcs {
   /** Ajoute un habitant immobile (utilisé aussi pour les intérieurs, construits à la demande). */
   addStatic(sp: NpcSpawn) {
     const rng = this.ctx.rng;
-    const { model, clips, female, path } = this.makeModel(rng, undefined, sp.name || undefined);
+    const { model, clips, female, path } = this.makeModel(rng, undefined, sp.name || undefined, sp.role);
     const name = sp.name || this.pickName(female);
     const npc = new Npc(name, sp.role, sp.lines, { kind: 'static' }, model, clips, sp.radius ?? 3, !!sp.mayor, !!sp.givesCoin);
     npc.decor = sp.interactive === false;
@@ -290,6 +323,7 @@ export class Npcs {
     if (sp.lift) npc.pos.y += sp.lift;
     npc.yaw = sp.yaw;
     npc.root.rotation.y = sp.yaw;
+    npc.ride = sp.ride;
     npc.baseAnim = sp.anim === 'sit' ? 'sit' : sp.anim === 'wave' ? 'emote-yes' : (sp.anim as Anim);
     npc.play(npc.baseAnim, 0);
     npc.tickAnimation(rng.range(0, 3));
@@ -405,7 +439,10 @@ export class Npcs {
     this.donated += FIREWORKS_PRICE;
     this.shows++;
     this.showUntil = now + 30_000;
-    g.startFireworks(Math.min(60, 16 + this.shows * 6));
+    const rockets = Math.min(60, 16 + this.shows * 6);
+    g.startFireworks(rockets);
+    // « pour tout le village » : les autres joueurs voient le même feu d'artifice
+    g.emit('fx:local', { kind: 'show', o: [62, rockets, -52], d: [0, 0, 0] });
     if (before < 20 && this.donated >= 20) {
       this.ctx.hud.toast("🏅 Citoyen d'honneur du village !", 5000);
       this.ctx.sfx.melody([523, 659, 784, 1047, 784, 1047, 1319], 0.16);
@@ -466,6 +503,10 @@ export class Npcs {
   }
 
   private frame = 0;
+
+  private tmpRide = new T.Vector3();
+  private tmpQuat = new T.Quaternion();
+  private tmpEuler = new T.Euler();
 
   private update(dt: number) {
     dt = Math.min(dt, 0.05);
@@ -563,6 +604,14 @@ export class Npcs {
         if (npc.noclip > 0) npc.noclip -= dt;
         else ctx.colliders.resolve(npc.pos, npc.radius, 0);
         npc.pos.y = npc.behaviour.kind === 'walker' && this.onPavement(npc) ? L.curb : 0;
+      }
+      // sur sa planche : il la suit (sauf pendant qu'on lui parle, la planche l'attend alors)
+      if (npc.ride && npc.state !== 'talk') {
+        npc.ride.getWorldPosition(this.tmpRide);
+        npc.pos.set(this.tmpRide.x, this.tmpRide.y + 0.15, this.tmpRide.z);
+        npc.ride.getWorldQuaternion(this.tmpQuat);
+        // debout de profil sur la planche, comme un vrai skateur
+        npc.yaw = this.tmpEuler.setFromQuaternion(this.tmpQuat, 'YXZ').y - Math.PI / 2;
       }
       npc.lastPos.set(prevX, 0, prevZ);
       this.watchBlocked(npc, dt);

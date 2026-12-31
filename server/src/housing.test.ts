@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import {
+  FURNITURE,
   MAILBOX_CAPACITY,
   MAX_FURNITURE,
   PLOT_COUNT,
@@ -240,11 +241,15 @@ describe('décoration', () => {
     assert.deepEqual(housing.pickup(alice, 1), { ok: false, error: 'unknown' });
   });
 
-  it('refuse de ranger quand les poches sont pleines', () => {
+  it('poches pleines : le meuble rangé part au garde-meuble, d’où il se repose', () => {
     housing.place(alice, 'table', 3, 3, 0);
     alice.inventory = Array.from({ length: 20 }, (_, i) => ({ id: `objet${i}`, qty: 1 }));
-    assert.deepEqual(housing.pickup(alice, 1), { ok: false, error: 'full' });
-    assert.equal(housing.get(0)?.furniture.length, 1);
+    assert.equal(housing.pickup(alice, 1).ok, true);
+    assert.deepEqual(housing.get(0)?.furniture, []);
+    assert.deepEqual(alice.storage, [{ id: 'table', qty: 1 }]);
+    assert.equal(housing.place(alice, 'table', 3, 3, 0).ok, true, 'posé depuis le garde-meuble');
+    assert.deepEqual(alice.storage, []);
+    assert.equal(alice.inventory.length, 20, 'les poches n’ont pas bougé');
   });
 
   it('limite le nombre de meubles', () => {
@@ -279,11 +284,35 @@ describe('décoration', () => {
     assert.equal(housing.claim(bob, 0).ok, true, 'la parcelle est de nouveau libre');
   });
 
-  it('refuse de partir sans la place pour les meubles', () => {
+  it('poches pleines : partir reste possible, les meubles vont au garde-meuble', () => {
     housing.place(alice, 'table', 3, 3, 0);
+    housing.place(alice, 'chair', 6, 3, 0);
     alice.inventory = Array.from({ length: 20 }, (_, i) => ({ id: `objet${i}`, qty: 1 }));
-    assert.deepEqual(housing.release(alice), { ok: false, error: 'full' });
-    assert.ok(housing.get(0));
+    const r = housing.release(alice);
+    assert.equal(r.ok, true);
+    assert.equal(r.ok && r.stored, 2);
+    assert.equal(housing.get(0), undefined);
+    assert.equal(countItem(alice.storage, 'table') + countItem(alice.storage, 'chair'), 2);
+  });
+
+  it('une maison pleine (des dizaines de meubles différents) se quitte et se déménage sans rien perdre', () => {
+    const kinds = FURNITURE.filter((d) => d.fw === 1 && d.fd === 1 && d.layer === 'object').slice(
+      0,
+      40,
+    );
+    alice.inventory = [];
+    let placed = 0;
+    kinds.forEach((d, i) => {
+      alice.storage = [{ id: d.id, qty: 1 }];
+      if (housing.place(alice, d.id, i % 12, Math.floor(i / 12) * 2, 0).ok) placed++;
+    });
+    assert.ok(placed > 30, String(placed));
+    const total = housing.get(0)!.furniture.length;
+    const moved = housing.move(alice, 5);
+    assert.equal(moved.ok, true);
+    const count = (st: { qty: number }[]) => st.reduce((n, s) => n + s.qty, 0);
+    assert.equal(count(alice.inventory) + count(alice.storage), total);
+    assert.ok(alice.inventory.length <= 20);
   });
 });
 

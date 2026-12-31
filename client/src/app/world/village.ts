@@ -8,6 +8,9 @@ import { Rng } from '../core/rng';
 import { Hud } from '../ui/hud';
 import { BigMap } from '../ui/bigmap';
 import { SoundPanel } from '../ui/sound-panel';
+import { PauseMenu } from '../ui/pause-menu';
+import type { ControlsContext } from '../ui/controls';
+import { Settings } from '../core/settings';
 import { ActionBar } from '../ui/action-bar';
 import { ACTIONS, Actions } from './actions';
 import { PerfMeter } from '../ui/perf';
@@ -21,6 +24,7 @@ import { buildFarm } from './farm';
 import { buildGame } from './game';
 import { buildPark } from './park';
 import { buildPlaza } from './plaza';
+import { buildPerimeter } from './perimeter';
 import { scatterGrassDetail, scatterTrees } from './scatter';
 import { buildCircuit } from './circuit';
 import { Race } from './race';
@@ -42,7 +46,7 @@ import { Npcs } from './npcs';
 import { Interiors } from './interiors';
 import { Multiplayer } from './multiplayer';
 import { Guide } from '../ui/guide';
-import { Quests } from './quests';
+import { QUESTS, Quests } from './quests';
 import { ProgressSync } from './progress';
 import { RandomEvents } from './events';
 import { Effects } from './effects';
@@ -67,6 +71,7 @@ export class Village {
   private minimap!: Minimap;
   private bigmap!: BigMap;
   private soundPanel!: SoundPanel;
+  pause!: PauseMenu;
   actions!: Actions;
   private actionBar!: ActionBar;
   /** compteur de performance (?debug) */
@@ -166,7 +171,7 @@ export class Village {
       lamps: new LampField(), noTree: [], pavedAreas: [], roofs: [], obstacles: [], npcSpawns: [], crowds: [], treeZones: [],
       water: [], interactables: [] as Interactable[], updaters: [], groundHeights: [], minimapSources: [], minimapStatics: [], landmarks: new Map(),
       game: {
-        coins: 0, coinsTotal: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, setCoins: () => undefined, restoreCollected: () => undefined, visit: () => undefined, exportVisited: () => [], restoreVisited: () => undefined,
+        coins: 0, coinsTotal: 0, coinsFound: 0, coinSpots: [], addCoin: () => undefined, spendCoins: () => false, startFireworks: () => undefined, giveCoins: () => undefined, setCoins: () => undefined, restoreCollected: () => undefined, visit: () => undefined, exportVisited: () => [], restoreVisited: () => undefined,
         visited: new Set<string>(),
         museum: { exhibits: new Map<string, string>(), owned: () => 0 },
         emit: (event, arg) => {
@@ -214,6 +219,7 @@ export class Village {
     await new Promise((r) => setTimeout(r));
     buildDistricts(ctx);
     buildResidential(ctx);
+    buildPerimeter(ctx);
     buildGame(ctx);
     scatterTrees(ctx);
     scatterGrassDetail(ctx);
@@ -240,6 +246,7 @@ export class Village {
     if (new URLSearchParams(location.search).has('debug')) {
       (window as unknown as Record<string, unknown>)['__village'] = this;
       (window as unknown as Record<string, unknown>)['__pointer'] = Pointer; // tests : réservation de la souris
+      (window as unknown as Record<string, unknown>)['__three'] = T; // tests : lancer de rayons (abris, herbe)
     // catalogue de décoration et fabrique de modèles : les tests dans le navigateur vérifient chaque article
     (window as unknown as Record<string, unknown>)['__furniture'] = { all: FURNITURE, make: makeFurniture };
       this.perf = new PerfMeter(this.renderer);
@@ -249,7 +256,59 @@ export class Village {
     this.bigmap = new BigMap(ctx, (g) => this.minimap.paintBackground(g), this.canvas);
     hud.minimapCanvas.addEventListener('click', () => this.bigmap.open());
     this.soundPanel = new SoundPanel(sfx, this.canvas);
+    this.pause = new PauseMenu(sfx, {
+      context: () => this.controlsContext(),
+      subtitle: () => {
+        const online = !!this.multiplayer?.active;
+        const who = online ? `👥 ${this.multiplayer!.pauseInfo().players} en ligne` : '🧍 Solo';
+        return `🕒 ${ctx.env.clockText} · ${WEATHER_ICON[ctx.env.weather]} · ${who}`;
+      },
+      stats: () => {
+        const g = ctx.game;
+        const done = ctx.quests?.debug().done.length ?? 0;
+        const out = [
+          { icon: '🪙', label: 'pièces en poche', value: String(g.coins) },
+          { icon: '⭐', label: 'pièces dorées trouvées', value: `${g.coinsFound} / ${g.coinsTotal}` },
+          { icon: '📜', label: 'quêtes terminées', value: `${done} / ${QUESTS.length}` },
+          { icon: '📍', label: 'lieux visités', value: String([...g.visited].filter((v) => !v.startsWith('home:')).length) },
+        ];
+        if (this.multiplayer?.active) out.push({ icon: '🔎', label: 'objets de la collection', value: String(this.multiplayer.pauseInfo().collection) });
+        return out;
+      },
+      shortcuts: () => {
+        const list = [
+          { icon: '📜', label: 'Journal de quêtes', run: () => ctx.quests?.toggleJournal() },
+          { icon: '🗺️', label: 'Carte', run: () => this.bigmap.open() },
+        ];
+        if (this.multiplayer?.active) {
+          list.push({ icon: '🎒', label: 'Poches', run: () => this.multiplayer?.openPockets() });
+          list.push({ icon: '👥', label: 'Joueurs', run: () => this.multiplayer?.openPlayers() });
+        }
+        list.push({ icon: '❔', label: 'Aide', run: () => hud.toggleHelp() });
+        return list;
+      },
+    });
+    // réglages du menu pause : minimap, économie d'énergie (la sensibilité est lue par le joueur à chaque image)
+    Settings.watch((s) => {
+      hud.minimapCanvas.classList.toggle('hidden', !s.minimap);
+      const max = Math.min(window.devicePixelRatio, this.lowEnd ? 1.25 : 2);
+      this.prMax = s.eco ? Math.min(max, 1) : max;
+      if (this.pr > this.prMax) {
+        this.pr = this.prMax;
+        this.resizePending = true;
+      }
+    });
     this.actions = new Actions(ctx);
+    // effets des autres joueurs (relayés par le serveur) : rejoués ici, sans conséquence de jeu ; trop loin, on ne les
+    // verrait pas (sauf les fusées, visibles de loin)
+    ctx.game.on('fx:remote', (raw) => {
+      const fx = raw as { kind: string; o: [number, number, number]; d: [number, number, number] };
+      if (fx.kind === 'show') return ctx.effects.fireworkShow(new T.Vector3(fx.o[0], 0, fx.o[2]), Math.max(8, Math.min(60, fx.o[1])));
+      const o = new T.Vector3(...fx.o);
+      const far = o.distanceTo(this.player.pos);
+      if (far > (fx.kind === 'rocket' || fx.kind === 'lantern' ? 300 : 80)) return;
+      this.actions.play(fx.kind, o, new T.Vector3(...fx.d).normalize(), true);
+    });
     this.actionBar = new ActionBar(this.actions, this.canvas, (t) => hud.toast(t, 1600), () => !!this.multiplayer?.homes?.decorating || this.player.inCar);
 
     // Fusion de la géométrie statique : on simule quelques secondes pour repérer ce qui bouge,
@@ -294,8 +353,19 @@ export class Village {
     this.multiplayer = new Multiplayer(ctx, this.player, this.canvas, this.input);
     if (this.circuit && this.race) this.multiplayer.attachCircuit(this.circuit, this.race);
     const mp = this.multiplayer;
+    this.player.canFly = () => mp.net.online && mp.admin;
+    // événements du village : en ligne, lancés par le serveur pour tous (même graine : même voleur, même arc-en-ciel)
+    const events = ctx.randomEvents!;
+    events.shared = () => mp.net.online;
+    events.request = (id) => mp.net.send({ t: 'event', id });
+    ctx.game.on('event:shared', (raw) => {
+      const m = raw as { id: string | null; seed: number };
+      events.onShared(m.id, m.seed);
+    });
+    this.touch.onPause = () => this.pause.open();
     this.touch.context = () => ({
       online: mp.net.online,
+      admin: mp.net.online && mp.admin,
       atOwnHome: mp.homes.atOwnHome,
       decorating: mp.homes.decorating,
       hasPassengers: mp.rides.driving,
@@ -369,7 +439,9 @@ export class Village {
 
   private frame(dt: number) {
     if (this.resizePending) this.resize();
-    this.update(dt);
+    // menu pause en solo : le temps s'arrête (en ligne, le village continue de vivre)
+    if (this.pause?.isOpen && !this.multiplayer?.active) this.input.endFrame();
+    else this.update(dt);
     if (Math.abs(this.camera.fov - this.lastFov) > 0.05) {
       this.lastFov = this.camera.fov;
       this.ctx.effects.resize(this.canvas.height, this.camera.fov);
@@ -403,6 +475,12 @@ export class Village {
       this.pr = pr;
       this.resizePending = true; // appliqué juste avant le prochain rendu (voir resizeHandler)
     }
+  }
+
+  /** Contexte de la liste des commandes (aide, menu pause) : seules les touches utilisables y figurent. */
+  private controlsContext(): ControlsContext {
+    const online = !!this.multiplayer?.active;
+    return { online, admin: online && !!this.multiplayer?.admin, touch: this.input.touchMode };
   }
 
   /** Mode photo : masque l'interface, capture l'image du canvas et la télécharge en PNG. */
@@ -439,30 +517,28 @@ export class Village {
     this.time += dt;
 
     // touches globales
+    hud.renderHelp(this.controlsContext());
     if (input.pressed('help')) hud.toggleHelp();
     // N : grande carte · Maj+N : afficher ou masquer la minimap
     if (input.pressed('map')) {
       if (input.down('sprint') && !input.touchMode) hud.toggleMap();
       else this.bigmap.toggle();
     }
+    // T, Y, R : le temps et la météo ne se règlent qu'en solo (en ligne, ils sont communs à tous : touches inactives)
     const online = !!this.multiplayer?.active;
-    const commonTime = () => hud.toast('🌍 Le temps et la météo sont communs à tous les joueurs');
-    if (input.pressed('time') && online) commonTime();
-    else if (input.pressed('time')) {
+    if (input.pressed('time') && !online) {
       this.timeSpeedIndex = (this.timeSpeedIndex + 1) % this.timeSpeeds.length;
       const f = this.timeSpeeds[this.timeSpeedIndex];
       ctx.env.hoursPerSecond = f / 25;
       hud.toast(f === 0 ? '⏸️ Temps arrêté' : f === 1 ? '⏱️ Temps normal' : `⏩ Temps x${f}`);
     }
-    if (input.pressed('skipTime') && online) commonTime();
-    else if (input.pressed('skipTime')) {
+    if (input.pressed('skipTime') && !online) {
       ctx.env.hour = (ctx.env.hour + 3) % 24;
       hud.toast(`🕒 ${ctx.env.clockText}`);
     }
     if (input.pressed('weather') && this.multiplayer?.homes?.decorating) {
       /* R fait tourner le meuble en mode décoration */
-    } else if (input.pressed('weather') && online) commonTime();
-    else if (input.pressed('weather')) {
+    } else if (input.pressed('weather') && !online) {
       const w = ctx.env.cycleWeather();
       hud.toast(`Météo : ${w === 'clear' ? 'dégagé' : w === 'rain' ? 'pluie' : 'neige'} ${WEATHER_ICON[w]}`);
     }

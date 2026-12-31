@@ -23,7 +23,8 @@ export type FurnitureGroup =
   | 'tapis'
   | 'mur'
   | 'enfants'
-  | 'deco';
+  | 'deco'
+  | 'cloisons';
 
 /** Rayons des boutiques (onglets du menu d'achat et de la liste de décoration). */
 export const FURNITURE_GROUPS: readonly { id: FurnitureGroup; label: string; icon: string }[] = [
@@ -37,6 +38,7 @@ export const FURNITURE_GROUPS: readonly { id: FurnitureGroup; label: string; ico
   { id: 'mur', label: 'Murs', icon: '🖼️' },
   { id: 'enfants', label: 'Enfants', icon: '🧸' },
   { id: 'deco', label: 'Déco', icon: '🏺' },
+  { id: 'cloisons', label: 'Cloisons', icon: '🧱' },
 ];
 
 /** Un meuble du catalogue. */
@@ -571,6 +573,68 @@ export const FURNITURE: readonly FurnitureDef[] = [
   f('lampe_lucioles', 'Lampe à lucioles', '🏮', 1, 1, 'firefly', 14, 'lumiere', H),
   f('vase', 'Vase fleuri', '🏺', 1, 1, 'vase', 6, 'plantes', FL),
   f('vitrine_fossile', 'Vitrine à fossiles', '🦴', 2, 1, 'fossilcase', 18, 'deco', A),
+  // ---------- cloisons : séparer les pièces (chambre, salle de bain…), à la quincaillerie et chez l'antiquaire ----------
+  f('wall_white', 'Cloison blanche', '🧱', 3, 1, 'partition', 10, 'cloisons', H, {
+    tint: 0xf4f1ea,
+  }),
+  f('wall_white_s', 'Petite cloison blanche', '🧱', 2, 1, 'partition', 7, 'cloisons', H, {
+    tint: 0xf4f1ea,
+  }),
+  f('wall_sage', 'Cloison vert sauge', '🧱', 3, 1, 'partition', 10, 'cloisons', H, {
+    tint: 0x9bb59a,
+  }),
+  f('wall_terracotta', 'Cloison terracotta', '🧱', 3, 1, 'partition', 10, 'cloisons', H, {
+    tint: 0xc9714f,
+  }),
+  f('wall_blue', 'Cloison bleu nuit', '🧱', 3, 1, 'partition', 10, 'cloisons', H, {
+    tint: 0x2f4a6b,
+  }),
+  f('wall_panel', 'Cloison lambrissée', '🪵', 3, 1, 'panelwall', 12, 'cloisons', H, {
+    tint: 0xb08050,
+  }),
+  f('wall_brick', 'Cloison en briques', '🧱', 3, 1, 'brickwall', 12, 'cloisons', H),
+  f('wall_door', 'Cloison avec passage', '🚪', 3, 1, 'partitiondoor', 12, 'cloisons', H, {
+    tint: 0xf4f1ea,
+  }),
+  f(
+    'wall_door_sage',
+    'Cloison sauge avec passage',
+    '🚪',
+    3,
+    1,
+    'partitiondoor',
+    12,
+    'cloisons',
+    H,
+    {
+      tint: 0x9bb59a,
+    },
+  ),
+  f('wall_frosted', 'Cloison en verre dépoli', '🚿', 3, 1, 'frostedwall', 14, 'cloisons', H),
+  f(
+    'wall_frosted_s',
+    'Petite cloison en verre dépoli',
+    '🚿',
+    2,
+    1,
+    'frostedwall',
+    10,
+    'cloisons',
+    H,
+  ),
+  f('screen_wood', 'Paravent en bois', '🪟', 2, 1, 'screen', 8, 'cloisons', A, { tint: 0x8a5a35 }),
+  f('screen_shoji', 'Paravent japonais', '🏯', 3, 1, 'screen', 12, 'cloisons', A, {
+    tint: 0x3a2a1e,
+    tint2: 0xf3ead6,
+  }),
+  f('curtain_divider', 'Rideau de séparation', '🎭', 3, 1, 'curtaindivider', 8, 'cloisons', A, {
+    tint: 0xe8dcc0,
+  }),
+  f('curtain_divider_red', 'Rideau de velours', '🎭', 3, 1, 'curtaindivider', 10, 'cloisons', A, {
+    tint: 0x8e2a3a,
+  }),
+  f('claustra', 'Claustra en bois', '🎋', 3, 1, 'claustra', 11, 'cloisons', H),
+  f('shelf_divider', 'Demi-mur étagère', '📚', 2, 1, 'shelfdivider', 10, 'cloisons', B),
 ];
 
 /** Marge (m) gardée entre un objet mural et le sol ou le plafond. */

@@ -198,8 +198,22 @@ describe('protocole : hauteur murale et suppression d’objet', () => {
     assert.equal(parseClientMessage(JSON.stringify({ ...base, y: '3' })), null);
   });
 
-  it('discard : objet, quantité positive et identifiant de demande', () => {
-    const m = { t: 'discard', item: 'carpe', qty: 3, rid: 12 };
+  it('lap, fx, event : valeurs bornées, sortes connues', () => {
+    const P = (m: unknown) => parseClientMessage(JSON.stringify(m));
+    assert.deepEqual(P({ t: 'lap', time: 41.2 }), { t: 'lap', time: 41.2 });
+    assert.equal(P({ t: 'lap', time: -1 }), null);
+    assert.equal(P({ t: 'lap', time: '40' }), null);
+    const fx = { t: 'fx', kind: 'rocket', o: [1, 2, 3], d: [0, 0, 1] };
+    assert.deepEqual(P(fx), fx);
+    assert.equal(P({ ...fx, kind: 'bombe' }), null);
+    assert.equal(P({ ...fx, d: [0, 0, 9] }), null);
+    assert.equal(P({ ...fx, o: [1, 2] }), null);
+    assert.deepEqual(P({ t: 'event', id: 'thief' }), { t: 'event', id: 'thief' });
+    assert.equal(P({ t: 'event', id: 'apocalypse' }), null);
+  });
+
+  it('sellItem : objet, quantité positive et identifiant de demande', () => {
+    const m = { t: 'sellItem', item: 'carpe', qty: 3, rid: 12 };
     assert.deepEqual(parseClientMessage(JSON.stringify(m)), m);
     assert.equal(parseClientMessage(JSON.stringify({ ...m, qty: 0 })), null);
     assert.equal(parseClientMessage(JSON.stringify({ ...m, qty: -2 })), null);

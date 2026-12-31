@@ -316,6 +316,7 @@ export function buildCinema(ctx: Ctx) {
   g.position.set(cx, 0, cz);
   g.rotation.y = Math.PI;
   addRoof(ctx, g, -W / 2, W / 2, -D / 2, D / 2, H);
+  addRoof(ctx, g, -7, 7, D / 2, D / 2 + 3.4, 5.25); // sous la marquise
   ctx.scene.add(g);
   sh.commit(ctx);
   ctx.colliders.addBox(cx + 5, cx + 6.6, cz + 0.8, cz + 2.8, 2); // confiserie (monde, symétrie yaw π)

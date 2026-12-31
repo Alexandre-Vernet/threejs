@@ -152,6 +152,7 @@ export default async function (browser, t) {
   // vue d'ensemble et garde-fou de performance
   await a.evaluate(() => {
     const v = window.__village;
+    v.player.canFly = () => true;
     v.player.flying = true;
     v.teleport(-60, 195, 125, -30, 70);
   });

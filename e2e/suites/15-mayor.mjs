@@ -24,7 +24,18 @@ export default async function (browser, t) {
   });
   await teleport(p, pos.x, pos.z + 1.8);
 
-  // trop peu de pièces : rien n'est pris, le maire dit combien il en manque
+  // trop peu de pièces : rien n'est pris, le maire dit combien il en manque. Le cadeau d'accueil est d'abord dépensé
+  // en baguettes (1 pièce chacune), pour repartir de zéro.
+  const start = await coins(p);
+  for (let i = 0; i < start; i++) {
+    await send(p, { t: 'buy', shop: 'bakery', item: 'baguette', rid: 9000 + i });
+    await sleep(200); // sans rafale (limite de messages du serveur)
+  }
+  t.check(
+    'cadeau d’accueil dépensé',
+    await waitFor(p, () => window.__village.ctx.game.coins === 0, null, 20000),
+    `${start} → ${await coins(p)}`,
+  );
   for (let i = 100; i < 103; i++) await send(p, { t: 'collect', coin: i });
   await waitFor(p, () => window.__village.ctx.game.coins >= 3, null, 20000);
   const poor = await coins(p);

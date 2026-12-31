@@ -12,6 +12,7 @@ import {
   teleport,
   waitFor,
 } from '../lib.mjs';
+import { scanFlicker } from '../flicker.mjs';
 
 const spotOf = (page, plot) =>
   page.evaluate((plot) => {
@@ -79,7 +80,9 @@ export default async function (browser, t) {
         // tolérance : un meuble ne déborde pas de plus de 0,6 m de son emprise
         if (w > def.fw + 0.6 || d > def.fd + 0.6)
           why.push(`déborde (${w.toFixed(1)}×${d.toFixed(1)})`);
-        if (def.layer === 'object' && h > 3.0) why.push(`trop haut (${h.toFixed(1)})`);
+        // les cloisons montent jusqu'au plafond (3,4 m pour la pièce d'essai), jamais au-delà
+        const maxH = def.group === 'cloisons' ? 3.4 : 3.0;
+        if (def.layer === 'object' && h > maxH + 0.001) why.push(`trop haut (${h.toFixed(1)})`);
         if (def.layer === 'floor' && max[1] > 0.12) why.push('tapis trop épais');
         if (def.layer === 'wall' && (min[2] < -def.fd / 2 - 0.05 || min[1] < 0.3))
           why.push('mal collé au mur');
@@ -104,6 +107,16 @@ export default async function (browser, t) {
     `les ${audit.total} articles se dessinent aux bonnes dimensions`,
     audit.bad.length === 0,
     audit.bad.slice(0, 6).join(' | '),
+  );
+  // aucun meuble ne scintille : pas deux faces de couleurs différentes dans le même plan (canapé d'angle, lits…)
+  const flicker = await off.evaluate(scanFlicker);
+  t.check(
+    'aucun meuble ne scintille (faces coplanaires superposées)',
+    flicker.length === 0,
+    flicker
+      .slice(0, 6)
+      .map((f) => `${f.id} ${f.cm2} cm² (${f.sample})`)
+      .join(' | '),
   );
   t.check(
     'le catalogue compte plus de deux cents articles',
@@ -416,7 +429,7 @@ export default async function (browser, t) {
   );
   await shot(a, 'decor-home.png');
 
-  // ---------- jeter un objet des poches ----------
+  // ---------- vendre un objet des poches (100 % du prix d'achat) ----------
   const chairs = () =>
     a.evaluate(() =>
       window.__village.multiplayer.inventory
@@ -444,21 +457,24 @@ export default async function (browser, t) {
   t.check('deux chaises dans les poches', before === 2, String(before));
   t.check('on sélectionne la chaise', await clickPocket('Chaise'));
   t.check(
-    '« Jeter 1 » et « Tout jeter » sont proposés',
-    (await clickAction('Tout jeter')) === true,
+    '« Vendre 1 » et « Tout vendre » sont proposés, avec leur prix',
+    (await a.evaluate(() =>
+      /Vendre 1 \(3 🪙\)/.test(document.querySelector('.rv-pocket-actions')?.textContent ?? ''),
+    )) && (await clickAction('Tout vendre')) === true,
   );
   t.check(
     'une confirmation est demandée',
     await a.evaluate(() =>
-      /pour de bon/.test(document.querySelector('.rv-pocket-actions')?.textContent ?? ''),
+      /Vendre ×2 pour 6 🪙/.test(document.querySelector('.rv-pocket-actions')?.textContent ?? ''),
     ),
   );
   await clickAction('Non');
-  t.check('« Non » ne jette rien', (await chairs()) === 2);
-  await clickAction('Jeter 1');
-  await clickAction('Oui, jeter');
+  t.check('« Non » ne vend rien', (await chairs()) === 2);
+  const money0 = await a.evaluate(() => window.__village.ctx.game.coins);
+  await clickAction('Vendre 1');
+  await clickAction('Oui, vendre');
   t.check(
-    'une chaise jetée',
+    'une chaise vendue',
     await waitFor(a, () => {
       const n = window.__village.multiplayer.inventory
         .filter((s) => s.id === 'chair')
@@ -468,11 +484,17 @@ export default async function (browser, t) {
   );
   t.check(
     'le message confirme',
-    await waitFor(a, () => /Jeté/.test(document.getElementById('toast').textContent), null, 5000),
+    await waitFor(a, () => /Vendu/.test(document.getElementById('toast').textContent), null, 5000),
+  );
+  const money1 = await a.evaluate(() => window.__village.ctx.game.coins);
+  t.check(
+    'la chaise rapporte son prix d’achat (3 pièces)',
+    money1 === money0 + 3,
+    `${money0} → ${money1}`,
   );
   await clickPocket('Lampadaire');
-  await clickAction('Jeter');
-  await clickAction('Oui, jeter');
+  await clickAction('Vendre');
+  await clickAction('Oui, vendre');
   t.check(
     'le dernier exemplaire disparaît des poches',
     await waitFor(a, () => !window.__village.multiplayer.inventory.some((s) => s.id === 'lamp')),
@@ -663,7 +685,7 @@ export default async function (browser, t) {
   );
   await shot(m, 'decor-mobile.png');
 
-  // jeter un objet au doigt
+  // vendre un objet au doigt
   await m.evaluate(() => window.__village.multiplayer.ui.togglePockets(true));
   const mchairs = () =>
     m.evaluate(() =>
@@ -688,14 +710,14 @@ export default async function (browser, t) {
       const r = el?.getBoundingClientRect();
       return r ? { ok: r.width >= 40 && r.height >= 32 && r.bottom <= innerHeight } : { ok: false };
     }, label);
-  const big = await btnBox('Tout jeter');
-  t.check('mobile : le bouton « Tout jeter » est assez grand et tient à l’écran', big.ok);
+  const big = await btnBox('Tout vendre');
+  t.check('mobile : le bouton « Tout vendre » est assez grand et tient à l’écran', big.ok);
   await m.tap('#tap-act');
   await sleep(400);
   await btnBox('Oui');
   await m.tap('#tap-act');
   t.check(
-    'mobile : les chaises sont jetées au doigt',
+    'mobile : les chaises sont vendues au doigt',
     await waitFor(
       m,
       () => !window.__village.multiplayer.inventory.some((s) => s.id === 'chair'),

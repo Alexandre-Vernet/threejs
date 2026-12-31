@@ -7,6 +7,7 @@ import {
   dayIndex,
   itemDef,
   marketFactor,
+  resalePrice,
   sellPrice,
   type ItemCategory,
   type ItemStack,
@@ -113,9 +114,10 @@ export class OnlineUi {
   private pockets = h('div', 'rv-pockets');
   private pocketsOpen = false;
   private tab: 'pockets' | 'collection' | 'market' = 'pockets';
-  /** objet sélectionné dans les poches (pour le jeter) et quantité en attente de confirmation */
+  /** objet sélectionné dans les poches (pour le vendre) et quantité en attente de confirmation */
   private pocketSel: string | null = null;
   private discardAsk = 0;
+  private storage: ItemStack[] = [];
   private collection = new Set<string>();
   private menu = h('div', 'rv-pockets rv-menu');
   private menuBuild?: () => MenuSpec;
@@ -130,8 +132,8 @@ export class OnlineUi {
   onSend: (text: string) => void = () => undefined;
   /** les poches viennent d'être ouvertes (guide des premiers pas) */
   onPockets: () => void = () => undefined;
-  /** jeter `qty` exemplaires d'un objet des poches */
-  onDiscard: (item: string, qty: number) => void = () => undefined;
+  /** vendre `qty` exemplaires d'un objet des poches (au prix d'achat) */
+  onSellItem: (item: string, qty: number) => void = () => undefined;
   onReport: (id: number, name: string) => void = () => undefined;
   onToggleMute: (name: string) => void = () => undefined;
   onFriendRequest: (name: string) => void = () => undefined;
@@ -427,9 +429,10 @@ export class OnlineUi {
   // ---------- poches ----------
 
   /** Met à jour l'affichage du portefeuille et des poches. */
-  setWallet(money: number, stacks: ItemStack[]) {
+  setWallet(money: number, stacks: ItemStack[], storage: ItemStack[] = this.storage) {
     this.money = money;
     this.stacks = stacks;
+    this.storage = storage;
     if (this.pocketsOpen) this.renderPockets();
   }
 
@@ -514,16 +517,34 @@ export class OnlineUi {
       grid.append(cell);
     }
     this.pockets.append(grid);
+    // garde-meuble : ce qui ne tenait pas dans les poches (déménagement…), posable directement en décoration
+    const stored = this.storage.reduce((n, s) => n + s.qty, 0);
+    if (stored)
+      this.pockets.append(h('div', 'rv-pockets-storage', `🏬 Garde-meuble : ${stored} meuble${stored > 1 ? 's' : ''} (${this.storage
+        .slice(0, 4).map((s) => itemDef(s.id)?.name ?? s.id).join(', ')}${this.storage.length > 4 ? '…' : ''}) — à poser depuis le mode décoration.`));
     this.renderPocketActions();
   }
 
-  /** Barre d'actions de l'objet choisi : jeter un exemplaire ou tout le tas (après confirmation). */
+  /** Ce que rapporte la vente de `qty` exemplaires (les plus petites piles d'abord, comme le serveur). */
+  private resaleOf(id: string, qty: number) {
+    const day = dayIndex(Date.now());
+    let left = qty, total = 0;
+    for (const st of this.stacks.filter((x) => x.id === id).sort((a, b) => a.qty - b.qty)) {
+      const take = Math.min(left, st.qty);
+      total += resalePrice(id, day, st.dur) * take;
+      left -= take;
+      if (!left) break;
+    }
+    return total;
+  }
+
+  /** Barre d'actions de l'objet choisi : vendre un exemplaire ou tout le tas (après confirmation), au prix d'achat. */
   private renderPocketActions() {
     const id = this.pocketSel;
     const total = id ? this.stacks.filter((s) => s.id === id).reduce((n, s) => n + s.qty, 0) : 0;
     if (!id || total === 0) {
       this.pocketSel = null;
-      if (this.stacks.length) this.pockets.append(h('div', 'rv-pockets-empty', 'Touchez un objet pour le jeter.'));
+      if (this.stacks.length) this.pockets.append(h('div', 'rv-pockets-empty', 'Touchez un objet pour le vendre (au prix où vous l’avez acheté).'));
       return;
     }
     const def = itemDef(id);
@@ -535,13 +556,16 @@ export class OnlineUi {
       return b;
     };
     bar.append(h('b', '', `${def?.icon ?? '📦'} ${def?.name ?? id}${total > 1 ? ` ×${total}` : ''}`));
-    if (this.discardAsk) {
+    const one = this.resaleOf(id, 1), all = this.resaleOf(id, total);
+    if (one + all === 0) {
+      bar.append(h('span', 'rv-pocket-ask', 'Cet objet ne se vend pas.'));
+    } else if (this.discardAsk) {
       const q = Math.min(this.discardAsk, total);
       bar.append(
-        h('span', 'rv-pocket-ask', `Jeter ${q > 1 ? `×${q} ` : ''}pour de bon ?`),
-        btn('Oui, jeter', () => {
+        h('span', 'rv-pocket-ask', `Vendre ${q > 1 ? `×${q} ` : ''}pour ${this.resaleOf(id, q)} 🪙 ?`),
+        btn('Oui, vendre', () => {
           this.discardAsk = 0;
-          this.onDiscard(id, q);
+          this.onSellItem(id, q);
         }, 'danger'),
         btn('Non', () => {
           this.discardAsk = 0;
@@ -549,12 +573,12 @@ export class OnlineUi {
         }),
       );
     } else {
-      bar.append(btn(total > 1 ? '🗑️ Jeter 1' : '🗑️ Jeter', () => {
+      bar.append(btn(total > 1 ? `🪙 Vendre 1 (${one} 🪙)` : `🪙 Vendre (${one} 🪙)`, () => {
         this.discardAsk = 1;
         this.renderPockets();
       }));
       if (total > 1)
-        bar.append(btn(`🗑️ Tout jeter (×${total})`, () => {
+        bar.append(btn(`🪙 Tout vendre (×${total} : ${all} 🪙)`, () => {
           this.discardAsk = total;
           this.renderPockets();
         }));

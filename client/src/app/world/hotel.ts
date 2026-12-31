@@ -142,6 +142,7 @@ export function buildHotel(ctx: Ctx) {
   g.position.set(cx, 0, cz);
   g.rotation.y = Math.PI;
   addRoof(ctx, g, -W / 2, W / 2, -D / 2, D / 2, H);
+  addRoof(ctx, g, -6, 6, D / 2, D / 2 + 5, LOBBY_H - 0.65); // auvent d'entrée
   ctx.scene.add(g);
   sh.commit(ctx);
   // pas de boîte pleine sur l'empreinte (elle bloquerait le hall) : seuls les murs du hall ont une collision

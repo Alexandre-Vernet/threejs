@@ -1,4 +1,12 @@
-import { AVATAR_COUNT, CHAT_MAX_LENGTH, COIN_IDS, MAX_COORD } from './constants';
+import {
+  AVATAR_COUNT,
+  CHAT_MAX_LENGTH,
+  COIN_IDS,
+  FX_KINDS,
+  MAX_COORD,
+  VILLAGE_EVENTS,
+  type FxKind,
+} from './constants';
 import type { CarInfo, CarPose } from './cars';
 import { FRIEND_OPS, FUND_MAX, TRADE_MAX_STACKS, emoteDef } from './social';
 import type {
@@ -223,9 +231,9 @@ export interface PickupMessage {
   uid: number;
 }
 
-/** Jette des objets des poches (ils disparaissent définitivement). */
-export interface DiscardMessage {
-  t: 'discard';
+/** Vend des objets des poches, à 100 % de leur prix d'achat (`resalePrice`). */
+export interface SellItemMessage {
+  t: 'sellItem';
   item: string;
   qty: number;
   rid: number;
@@ -337,7 +345,30 @@ export interface ProgressMessage {
   progress: Progress;
 }
 
+/** Tour de circuit bouclé (contre-la-montre ou course contre l'IA). */
+export interface LapMessage {
+  t: 'lap';
+  time: number;
+}
+
+/** Effet visible de tous (relayé aux autres joueurs). */
+export interface FxMessage {
+  t: 'fx';
+  kind: FxKind;
+  o: [number, number, number];
+  d: [number, number, number];
+}
+
+/** Demande de lancer un événement pour tout le village (quête du voleur, du feu…). */
+export interface EventRequestMessage {
+  t: 'event';
+  id: string;
+}
+
 export type ClientMessage =
+  | LapMessage
+  | FxMessage
+  | EventRequestMessage
   | HelloMessage
   | MoveMessage
   | ChatMessage
@@ -359,7 +390,7 @@ export type ClientMessage =
   | PlaceMessage
   | PickupMessage
   | MoveFurnitureMessage
-  | DiscardMessage
+  | SellItemMessage
   | HomeSettingsMessage
   | AdoptMessage
   | MailSendMessage
@@ -385,6 +416,8 @@ export interface WelcomeMessage {
   id: number;
   /** pseudo retenu */
   name: string;
+  /** administrateur (code listé dans ADMIN_TOKENS) : seul à pouvoir voler (touche V) */
+  admin: boolean;
   /** tous les joueurs présents (soi-même compris) */
   players: PlayerInfo[];
   max: number;
@@ -395,6 +428,8 @@ export interface WelcomeMessage {
   season: Season;
   money: number;
   inventory: ItemStack[];
+  /** garde-meuble : meubles qui ne tenaient pas dans les poches (posables en décoration) */
+  storage: ItemStack[];
   /** pièces dorées déjà ramassées */
   collected: number[];
   /** dernière position connue en extérieur (à la reprise de la partie) */
@@ -417,6 +452,8 @@ export interface WelcomeMessage {
   cars: CarInfo[];
   friends: FriendsState;
   project: ProjectState;
+  /** classement commun du circuit */
+  laps: LapRecord[];
   /** quêtes déjà terminées (leur récompense est versée une seule fois par profil) */
   questsDone: string[];
   /** progression conservée (null : jamais envoyée par aucun appareil, le client envoie la sienne) */
@@ -519,6 +556,8 @@ export interface WalletMessage {
   t: 'wallet';
   money: number;
   inventory: ItemStack[];
+  /** garde-meuble : meubles qui ne tenaient pas dans les poches (posables en décoration) */
+  storage: ItemStack[];
   rid?: number;
   ok: boolean;
   error?: WalletError;
@@ -575,6 +614,8 @@ export interface HomeResultMessage {
   error?: HomeError;
   plot?: number;
   rid?: number;
+  /** départ / déménagement : nombre de meubles partis au garde-meuble (poches pleines) */
+  stored?: number;
 }
 
 /** Boîte aux lettres du joueur (liste complète). */
@@ -671,6 +712,35 @@ export interface FestivalMessage {
   soon?: boolean;
 }
 
+/** Un temps au tour du circuit. */
+export interface LapRecord {
+  name: string;
+  /** secondes */
+  t: number;
+}
+
+/** Classement commun du circuit (à chaque changement, et à l'arrivée). */
+export interface LapsMessage {
+  t: 'laps';
+  records: LapRecord[];
+}
+
+/** Effet vu par tous : action du clic (fusée, confettis…) ou grand feu d'artifice d'un joueur. */
+export interface FxBroadcastMessage {
+  t: 'fx';
+  id: number;
+  kind: FxKind;
+  o: [number, number, number];
+  d: [number, number, number];
+}
+
+/** Événement du village lancé pour tous : `id` imposé (quête), sinon choisi par chacun avec la même graine. */
+export interface EventBroadcastMessage {
+  t: 'event';
+  id: string | null;
+  seed: number;
+}
+
 export interface NoticeMessage {
   t: 'notice';
   text: string;
@@ -682,6 +752,9 @@ export interface PongMessage {
 }
 
 export type ServerMessage =
+  | LapsMessage
+  | FxBroadcastMessage
+  | EventBroadcastMessage
   | WelcomeMessage
   | QueuedMessage
   | RejectedMessage
@@ -853,7 +926,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       if (!isInt(y, -60, 60)) return null;
       return { t: 'moveFurniture', uid, x, z, rot, y };
     }
-    case 'discard': {
+    case 'sellItem': {
       const { item, qty, rid } = data;
       if (
         !isString(item, 40) ||
@@ -862,7 +935,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         !isInt(rid, 0, 2 ** 31)
       )
         return null;
-      return { t: 'discard', item, qty, rid };
+      return { t: 'sellItem', item, qty, rid };
     }
     case 'pickup': {
       const { uid } = data;
@@ -926,6 +999,28 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       const { id } = data;
       if (!isInt(id, 1, 1_000_000_000)) return null;
       return { t: 'tpfriend', id };
+    }
+    case 'lap': {
+      const { time } = data;
+      if (typeof time !== 'number' || !Number.isFinite(time) || time <= 0 || time > 3600)
+        return null;
+      return { t: 'lap', time };
+    }
+    case 'fx': {
+      const { kind, o, d } = data;
+      const vec = (v: unknown, max: number): v is [number, number, number] =>
+        Array.isArray(v) &&
+        v.length === 3 &&
+        v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= max);
+      if (typeof kind !== 'string' || !(FX_KINDS as readonly string[]).includes(kind)) return null;
+      if (!vec(o, 5000) || !vec(d, 1.5)) return null;
+      return { t: 'fx', kind: kind as FxKind, o: [o[0], o[1], o[2]], d: [d[0], d[1], d[2]] };
+    }
+    case 'event': {
+      const { id } = data;
+      if (typeof id !== 'string' || !(VILLAGE_EVENTS as readonly string[]).includes(id))
+        return null;
+      return { t: 'event', id };
     }
     case 'emote': {
       const { name } = data;

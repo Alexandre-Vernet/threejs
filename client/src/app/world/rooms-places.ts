@@ -293,17 +293,24 @@ function buildSupermarket(k: RoomKit, ctx: Ctx) {
     k.box(0.5, 0.2, 0.4, 0x2b2f38, 0.6, 1.1, 0, g, false);
     k.solidAt(x, 4.4, 2.2, 0.8, 0, 1.2);
   }
-  // chariots
-  for (let i = 0; i < 4; i++) {
-    const g = k.grp(-w / 2 + 1.2 + i * 0.5, d / 2 - 1.2, 0.1);
-    k.box(0.5, 0.05, 0.8, 0xc5ccd3, 0, 0.45, 0, g, false);
-    k.box(0.5, 0.45, 0.04, 0xb4bbc3, 0, 0.7, -0.4, g, false);
-    k.box(0.5, 0.05, 0.05, 0x2b8a3e, 0, 1.0, 0.4, g, false);
+  // présentoir des promotions (coin à gauche de l'entrée) : palette, cartons et pyramide de boîtes. Volumes décalés les
+  // uns des autres : aucune face ne se superpose à une autre (sinon elles scintillent)
+  {
+    const g = k.grp(-w / 2 + 1.75, d / 2 - 1.2);
+    k.box(1.9, 0.14, 1.3, 0xb08455, 0, 0.07, 0, g);
+    k.box(1.7, 0.5, 1.1, 0xc9a26b, 0, 0.39, 0, g);
+    k.box(1.72, 0.06, 1.12, 0xe03131, 0, 0.5, 0, g, false); // bandeau rouge autour des cartons
+    const cans = [0xe03131, 0xfab005, 0x1c7ed6];
+    for (let layer = 0; layer < 3; layer++)
+      for (let i = 0; i < 4 - layer; i++)
+        for (let j = 0; j < 3 - layer; j++)
+          k.cyl(0.15, 0.15, 0.3, cans[(i + j + layer) % 3], -0.56 + layer * 0.19 + i * 0.37, 0.8 + layer * 0.31, -0.37 + layer * 0.19 + j * 0.37, g, 10);
+    k.box(0.06, 1.6, 0.06, 0x495057, 0.9, 0.8, -0.5, g);
+    k.label('PROMO −30 %', '#e03131', '#ffffff', 0.9, 0.42, 0.94, 1.75, -0.5, Math.PI / 2, g); // tournée vers les rayons
   }
-  k.solid(-w / 2 + 0.5, -w / 2 + 3, d / 2 - 1.8, d / 2 - 0.5, 1);
+  k.solid(-w / 2 + 0.7, -w / 2 + 2.8, d / 2 - 1.9, d / 2 - 0.5, 1.6);
   k.npc({ x: 4.1, z: 5.4, yaw: Math.PI, name: 'Josiane', role: 'Caissière', anim: 'idle', radius: 5, lines: ['Promotion du jour : trois paquets de pâtes pour le prix de deux !', 'Vous avez la carte de fidélité ?', 'Le rayon chocolat est vide depuis Noël, désolée.'] });
-  k.act(0, 1.2, 3.8, () => 'Faire les courses (1 🪙)', () => {
-    if (!ctx.game.spendCoins(1)) { ctx.hud.toast('🪙 Il vous faut 1 pièce dorée.', 2200); return; }
+  k.act(0, 1.2, 3.8, () => 'Faire les courses', () => {
     ctx.hud.toast('🛒 Un panier plein de bonnes choses !', 2400);
     ctx.sfx.bell();
     ctx.game.emit('buy', 'supermarket');
@@ -355,8 +362,7 @@ function buildBowling(k: RoomKit, ctx: Ctx) {
   void bar;
   k.label('BOWLING — CHAUSSURES OBLIGATOIRES', '#1864ab', '#ffffff', 6, 0.6, 0, 2.7, d / 2 - 0.07, Math.PI);
   k.npc({ x: w / 2 - 3.2, z: d / 2 - 2.6, yaw: Math.PI, name: 'Dédé', role: 'Gérant du bowling', anim: 'idle', radius: 5, lines: ['Chaussures obligatoires ! Taille 42, c\'est ça ?', 'Le record de la piste 3 tient depuis 1987.', 'Visez la quille du milieu, et priez.'] });
-  k.act(0, d / 2 - 3.6, 3.6, () => 'Faire une partie (1 🪙)', () => {
-    if (!ctx.game.spendCoins(1)) { ctx.hud.toast('🪙 Il vous faut 1 pièce dorée.', 2200); return; }
+  k.act(0, d / 2 - 3.6, 3.6, () => 'Faire une partie', () => {
     const pins = Math.floor(Math.random() * 11);
     ctx.sfx.boom();
     ctx.hud.toast(pins === 10 ? '🎳 STRIKE !!! Dédé en perd ses chaussures.' : `🎳 ${pins} quille${pins > 1 ? 's' : ''} au sol${pins === 0 ? '… la gouttière a gagné.' : ' !'}`, 3000);

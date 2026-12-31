@@ -17,6 +17,8 @@ export interface TouchState {
 /** Contexte du jeu qui fait apparaître des entrées du menu ☰ (en ligne, chez soi, en décoration, avec passagers). */
 export interface TouchContext {
   online: boolean;
+  /** administrateur en ligne : seul à pouvoir voler */
+  admin: boolean;
   atOwnHome: boolean;
   decorating: boolean;
   hasPassengers: boolean;
@@ -65,8 +67,10 @@ export class TouchControls {
   private action = { icon: '❄️', name: 'Lancer' };
   private handlers: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
   private menuItems: { el: HTMLElement; when?: (c: TouchContext) => boolean }[] = [];
+  /** ouvre le menu pause (branché par le village) */
+  onPause: () => void = () => undefined;
   /** fourni par le village : état du jeu pour adapter le menu */
-  context: () => TouchContext = () => ({ online: false, atOwnHome: false, decorating: false, hasPassengers: false, inCar: false });
+  context: () => TouchContext = () => ({ online: false, admin: false, atOwnHome: false, decorating: false, hasPassengers: false, inCar: false });
 
   constructor(private canvas: HTMLCanvasElement, private input: Input, private hud: Hud, private onStart: () => void) {}
 
@@ -136,6 +140,7 @@ export class TouchControls {
     this.button(r, 'menu', '☰', 'tbtn menu-btn', undefined, false, () => this.toggleMenu());
     this.menu.className = 'touch-menu hidden';
     const items: [string, string, () => void, ((c: TouchContext) => boolean)?][] = [
+      ['⏸️', 'Pause et réglages', () => this.onPause()],
       ['🛋️', 'Décorer ma maison', () => pressKey('KeyF'), (c) => c.atOwnHome && !c.decorating],
       ['✅', 'Terminer la décoration', () => pressKey('KeyF'), (c) => c.decorating],
       ['🔄', 'Tourner le meuble', () => pressKey('KeyR'), (c) => c.decorating],
@@ -145,7 +150,7 @@ export class TouchControls {
       ['🤝', 'Amis', () => pressKey('KeyL'), (c) => c.online],
       ['📜', 'Journal de quêtes', () => this.input.tapVirtual('journal')],
       ['📸', 'Photo', () => this.input.tapVirtual('photo')],
-      ['🕊️', 'Mode vol', () => this.input.tapVirtual('fly')],
+      ['🕊️', 'Mode vol', () => this.input.tapVirtual('fly'), (c) => c.admin],
       // le temps et la météo sont communs à tous en ligne : ces trois entrées ne servent qu'en solo
       ['⏩', 'Vitesse du temps', () => this.input.tapVirtual('time'), (c) => !c.online],
       ['🕒', '+3 heures', () => this.input.tapVirtual('skipTime'), (c) => !c.online],

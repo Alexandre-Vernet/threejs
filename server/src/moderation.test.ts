@@ -157,6 +157,11 @@ describe('administration sur le serveur', () => {
     );
   });
 
+  it('l’accueil dit qui est administrateur (seul à pouvoir voler)', () => {
+    assert.equal(join('Bob').conn.last('welcome')!.admin, false);
+    assert.equal(join('Modo', ADMIN).conn.last('welcome')!.admin, true);
+  });
+
   it('refuse les commandes aux joueurs ordinaires (et ne les diffuse pas)', () => {
     const bob = join('Bob');
     const alice = join('Alice');

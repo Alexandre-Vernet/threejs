@@ -1,4 +1,7 @@
 import {
+  STARTING_MONEY,
+  EVENT_GAP_MAX,
+  EVENT_GAP_MIN,
   AVATAR_COUNT,
   CHAT_MAX_LENGTH,
   INTEREST_RADIUS,
@@ -54,6 +57,7 @@ import {
 import { Housing, type HomeResult } from './housing';
 import { containsBannedWord, maskBannedWords } from './profanity';
 import { TokenBucket } from './ratelimit';
+import { LapBoard } from './laps';
 import { Friends, Trades, VillageProject, type Trader } from './social';
 import {
   MemoryStore,
@@ -83,6 +87,8 @@ export interface HubOptions {
   rng?: () => number;
   /** objets donnés à un nouveau joueur (une canne à pêche par défaut) */
   starterKit?: ItemStack[];
+  /** pièces d'un nouveau profil (`STARTING_MONEY` par défaut) */
+  startingMoney?: number;
   /** empreintes (hashToken) des codes de récupération des administrateurs */
   adminHashes?: string[];
 }
@@ -100,6 +106,8 @@ export interface Handle {
 
 interface Session {
   conn: Connection;
+  /** message à montrer au joueur juste après son arrivée (cadeau du rééquilibrage de l'économie…) */
+  pendingNotice?: string;
   phase: 'new' | 'queued' | 'playing' | 'closed';
   hello?: HelloMessage;
   id: number;
@@ -127,6 +135,12 @@ interface Session {
   /** amis, émotes et échanges : limités pour qu'un client ne puisse pas inonder les autres joueurs */
   socialBucket: TokenBucket;
   emoteBucket: TokenBucket;
+  /** effets visibles de tous (fusées, confettis…) */
+  fxBucket: TokenBucket;
+  /** tours de circuit et demandes d'événement */
+  lapBucket: TokenBucket;
+  /** demandes d'événement (quêtes) : une toutes les 30 s par joueur */
+  eventBucket: TokenBucket;
   /** modifications d'une offre d'échange (le client les groupe, mais un script pourrait en envoyer des centaines) */
   offerBucket: TokenBucket;
   /** frappes dans le ballon */
@@ -170,6 +184,7 @@ export class Hub {
   private readonly maxNewProfiles: number;
   private readonly rng: () => number;
   private readonly starterKit: ItemStack[];
+  private readonly startingMoney: number;
   /** emplacements de cueillette, communs à tous les joueurs */
   private spots: activities.Spots;
   /** vitrines du musée : objet → pseudo du donateur (communes à tous les joueurs) */
@@ -191,6 +206,9 @@ export class Hub {
   private readonly startedAt: number;
   /** créations de profils récentes par adresse IP (anti-abus) */
   private creations = new Map<string, number[]>();
+  private readonly laps: LapBoard;
+  /** prochain événement aléatoire du village, et le dernier lancé (ms) */
+  private nextEventAt = 0;
 
   constructor(opts: HubOptions = {}, clock?: WorldClock) {
     this.maxPlayers = Math.min(opts.maxPlayers ?? MAX_PLAYERS, MAX_PLAYERS);
@@ -202,12 +220,15 @@ export class Hub {
     this.maxNewProfiles = opts.maxNewProfilesPerHour ?? 10;
     this.rng = opts.rng ?? Math.random;
     this.starterKit = opts.starterKit ?? [{ id: 'rod', qty: 1, dur: ROD_DURABILITY }];
+    this.startingMoney = opts.startingMoney ?? STARTING_MONEY;
     this.spots = new activities.Spots(this.now);
     for (const e of this.store.museum()) this.exhibits.set(e.item, e.donor);
     this.friends = new Friends(this.store);
     this.housing = new Housing(this.store, this.now, (a, b) => this.friends.areFriends(a, b));
     this.trades = new Trades(this.now);
     this.project = new VillageProject(this.store);
+    this.laps = new LapBoard(this.store);
+    this.nextEventAt = this.now() + 70_000 + this.rng() * 40_000;
     this.football = new Football(this.now);
     this.races = new Races(this.now);
     this.festivals = new Festivals(this.now, () => this.clock.season);
@@ -242,6 +263,9 @@ export class Hub {
       mailBucket: new TokenBucket(2, 1 / 30, this.now),
       socialBucket: new TokenBucket(6, 1 / 2, this.now),
       emoteBucket: new TokenBucket(2, 1 / 2, this.now),
+      fxBucket: new TokenBucket(8, 4, this.now),
+      lapBucket: new TokenBucket(2, 1 / 10, this.now),
+      eventBucket: new TokenBucket(1, 1 / 30, this.now),
       offerBucket: new TokenBucket(8, 2, this.now),
       kickBucket: new TokenBucket(4, 5, this.now),
       progressBucket: new TokenBucket(10, 1 / 2, this.now),
@@ -304,9 +328,13 @@ export class Hub {
       }
       case 'buy':
         return this.wallet(s, economy.buy(s.profile!, msg.shop, msg.item), msg.rid);
-      case 'discard':
+      case 'sellItem':
         if (!s.offerBucket.take()) return this.wallet(s, { ok: false, error: 'cooldown' }, msg.rid);
-        return this.wallet(s, economy.discard(s.profile!, msg.item, msg.qty), msg.rid);
+        return this.wallet(
+          s,
+          economy.sellItem(s.profile!, msg.item, msg.qty, dayIndex(this.now())),
+          msg.rid,
+        );
       case 'sell':
         return this.wallet(s, economy.sell(s.profile!, msg.shop, dayIndex(this.now())), msg.rid);
       case 'gather': {
@@ -386,6 +414,23 @@ export class Hub {
       case 'emote':
         if (!s.emoteBucket.take()) return;
         return this.broadcast({ t: 'emote', id: s.id, name: msg.name });
+      case 'lap':
+        if (!s.lapBucket.take()) return;
+        if (this.laps.submit(s.name, s.profile!.tokenHash, msg.time, this.now()))
+          this.broadcast({ t: 'laps', records: this.laps.records() });
+        return;
+      case 'fx': {
+        // relayé aux autres : seulement près du joueur (on ne tire pas une fusée à l'autre bout du village)
+        if (!s.fxBucket.take() || !s.pos) return;
+        const [x, , z] = msg.o;
+        if (msg.kind !== 'show' && Math.hypot(x - s.pos.x, z - s.pos.z) > 12) return;
+        return this.broadcast({ t: 'fx', id: s.id, kind: msg.kind, o: msg.o, d: msg.d }, s);
+      }
+      case 'event':
+        // une quête lance l'événement : tout le village le voit (une demande toutes les 30 s par joueur ; elle passe
+        // même juste après un événement automatique, sinon la quête resterait sans voleur ni feu)
+        if (!s.eventBucket.take()) return;
+        return this.startEvent(msg.id);
       case 'trade':
         return this.onTrade(s, msg.op, msg.id);
       case 'offer':
@@ -470,8 +515,12 @@ export class Hub {
       // même pseudo à l'accent ou à la majuscule près : on prend la graphie demandée
       existing.name = name;
       if (this.housing.rename(hash, name)) this.broadcastHomes();
+      this.laps.rename(hash, name);
       existing.avatar = avatar;
       existing.lastSeen = now;
+      const bonus = economy.upgradeEconomy(existing, now, false, this.startingMoney);
+      if (bonus > 0)
+        s.pendingNotice = `🪙 Les récompenses ont été revues : vous recevez ${bonus} pièces (cadeau d'accueil et quêtes déjà terminées).`;
       this.store.save(existing);
       return existing;
     }
@@ -481,6 +530,7 @@ export class Hub {
     if (recent.length >= this.maxNewProfiles) return void this.reject(s, 'rate-limited');
     const profile = newProfile(hash, name, key, avatar, now);
     profile.inventory = structuredClone(this.starterKit);
+    economy.upgradeEconomy(profile, now, true, this.startingMoney);
     if (!this.store.create(profile)) return void this.reject(s, 'nickname-taken');
     recent.push(now);
     this.creations.set(s.ip, recent);
@@ -508,6 +558,7 @@ export class Hub {
       t: 'welcome',
       id: s.id,
       name: s.name,
+      admin: s.admin,
       players: [...this.players.values()].map((p) => this.info(p)),
       max: this.maxPlayers,
       hour: this.clock.hour(),
@@ -516,6 +567,7 @@ export class Hub {
       season: this.clock.season,
       money: s.profile!.money,
       inventory: s.profile!.inventory,
+      storage: s.profile!.storage ?? [],
       collected: s.profile!.collected,
       spawn: s.profile!.pos,
       depleted: this.spots.depleted(),
@@ -532,6 +584,7 @@ export class Hub {
         .map((p) => ({ id: p.id, ...p.car! })),
       friends: this.friendsState(s),
       project: this.project.state(),
+      laps: this.laps.records(),
     });
     this.broadcast({ t: 'join', player: info }, s);
     this.broadcast({ t: 'car', car: { id: s.id, ...s.car } }, s);
@@ -540,6 +593,10 @@ export class Hub {
     s.conn.send(this.ballMessage());
     const race = this.races.view();
     if (race) s.conn.send({ t: 'race', state: race });
+    if (s.pendingNotice) {
+      this.notice(s, s.pendingNotice);
+      s.pendingNotice = undefined;
+    }
     this.log(`+ ${s.name} (#${s.id}) — ${this.players.size}/${this.maxPlayers}`);
   }
 
@@ -799,8 +856,9 @@ export class Hub {
       const owner = this.store.findByToken(home.ownerHash);
       if (owner && owner.lastSeen > limit) continue;
       if (owner) {
+        // ce qui ne tient pas dans ses poches l'attend au garde-meuble : la libération n'échoue jamais
         const r = this.housing.release(owner);
-        if (!r.ok) continue; // poches pleines : la maison reste à lui
+        if (!r.ok) continue;
         this.store.save(owner);
       } else this.housing.drop(home.plot);
       freed++;
@@ -869,6 +927,7 @@ export class Hub {
       t: 'wallet',
       money: p.money,
       inventory: p.inventory,
+      storage: p.storage ?? [],
       ok: result.ok,
     };
     if (rid !== undefined) msg.rid = rid;
@@ -889,7 +948,7 @@ export class Hub {
   private homeResult(
     s: Session,
     op: string,
-    r: { ok: boolean; error?: HomeError },
+    r: { ok: boolean; error?: HomeError; stored?: number },
     plot?: number,
     rid?: number,
   ) {
@@ -897,6 +956,7 @@ export class Hub {
       t: 'homeResult',
       op,
       ok: r.ok,
+      ...(r.ok && r.stored ? { stored: r.stored } : {}),
       ...(r.ok ? {} : { error: r.error }),
       ...(plot !== undefined ? { plot } : {}),
       ...(rid !== undefined ? { rid } : {}),
@@ -954,7 +1014,7 @@ export class Hub {
     this.log(`🏠 ${s.name} déménage de la maison n°${r.old.plot} à la n°${plot}`);
     this.sendInventory(s);
     this.broadcastHomes();
-    this.homeResult(s, 'release', { ok: true }, r.old.plot);
+    this.homeResult(s, 'release', { ok: true, stored: r.stored }, r.old.plot);
     this.evictVisitors(r.old.plot);
     this.homeResult(s, 'claim', r, plot);
     this.pushMailbox(s.profile!.tokenHash);
@@ -1513,6 +1573,7 @@ export class Hub {
     const depleted = this.spots.changes();
     if (depleted) this.broadcast({ t: 'spots', depleted });
     this.tickMinigames(now);
+    this.tickEvents(now);
 
     const playing = [...this.players.values()].filter((p) => p.pos);
     for (const me of this.players.values()) {
@@ -1531,6 +1592,24 @@ export class Hub {
       me.sentPlayers = near.length > 0;
       me.conn.send({ t: 'snap', p: encodeSnap(near) });
     }
+  }
+
+  /** Lance un événement du village pour tous (graine commune : tout le monde voit la même chose). */
+  private startEvent(id: string | null) {
+    const now = this.now();
+    this.nextEventAt =
+      now + (EVENT_GAP_MIN + this.rng() * (EVENT_GAP_MAX - EVENT_GAP_MIN)) * 1000 + 60_000;
+    this.broadcast({ t: 'event', id, seed: Math.floor(this.rng() * 2 ** 31) });
+  }
+
+  /** Événements aléatoires : de temps en temps, quand il y a du monde. */
+  private tickEvents(now: number) {
+    if (now < this.nextEventAt) return;
+    if (this.players.size === 0) {
+      this.nextEventAt = now + 20_000;
+      return;
+    }
+    this.startEvent(null);
   }
 
   /** À appeler toutes les quelques secondes : recale l'horloge des clients et diffuse les changements de météo. */

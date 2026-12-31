@@ -4,7 +4,7 @@ import { headingY } from '../core/rng';
 import { Ctx } from './context';
 import { ROOM_LOOK } from './homes';
 import { box, brickTexture, cyl, gableRoof, mat, signTexture, sphere } from './kit';
-import { POIS, Rect } from './layout';
+import { PERIMETER, POIS, Rect } from './layout';
 import { Lot, NEON } from './lot';
 import { addBench, addBush } from './props';
 
@@ -20,7 +20,8 @@ import { addBench, addBush } from './props';
 
 /** Centre de l'allée (est-ouest) et de l'avenue du château (nord-sud). */
 export const TILLEULS = {
-  allee: { z: 230.5, x0: -340, x1: -8.5 },
+  /** l'allée va de l'avenue sud jusqu'au boulevard périphérique (à l'ouest) : pas de cul-de-sac */
+  allee: { z: 230.5, x0: -(PERIMETER.c - PERIMETER.half), x1: -8.5 },
   avenue: { x: -150, z0: 234, z1: 330 },
   cour: { x: -150, z: 340, r: 13 },
   /** zone de tout le quartier (POI, tests) */

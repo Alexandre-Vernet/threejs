@@ -46,6 +46,8 @@ export class Race {
   private lap = 0;
   private maxLap = 0;
   private records: { name: string; t: number }[] = [];
+  /** classement commun (en ligne) ; `null` en solo : le classement du navigateur */
+  private shared: { name: string; t: number }[] | null = null;
   private seed: { name: string; t: number }[];
   private lightMats: T.MeshStandardMaterial[];
 
@@ -61,6 +63,11 @@ export class Race {
     }
     this.refreshBoard();
     ctx.updaters.push((dt, t) => this.update(dt, t));
+    // en ligne : classement commun à tout le village (le serveur le garde et le diffuse)
+    ctx.game.on('laps:shared', (records) => {
+      this.shared = records as { name: string; t: number }[];
+      this.refreshBoard();
+    });
 
     const place = circuit.track.atStart(0);
     const startPos = new T.Vector3(place.x, 0, place.z);
@@ -86,6 +93,7 @@ export class Race {
   }
 
   private leaderboard() {
+    if (this.shared) return [...this.seed, ...this.shared].sort((a, b) => a.t - b.t);
     return [...this.seed, ...this.records].sort((a, b) => a.t - b.t);
   }
 
@@ -286,6 +294,7 @@ export class Race {
       const best = lapTime < this.bestLap;
       if (best) this.bestLap = lapTime;
       this.records.push({ name: 'Vous', t: lapTime });
+      ctx.game.emit('lap', lapTime);
       this.save();
       this.refreshBoard();
       ctx.hud.toast(`${best ? '⭐ Meilleur tour ! ' : '⏱️ '}Tour ${this.lap} : ${fmtTime(lapTime)}`, 3000);

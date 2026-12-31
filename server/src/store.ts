@@ -19,6 +19,8 @@ export interface Profile {
   avatar: number;
   money: number;
   inventory: ItemStack[];
+  /** garde-meuble : meubles qui ne tenaient pas dans les poches (sans limite de place) */
+  storage: ItemStack[];
   /** numéros des pièces dorées déjà ramassées */
   collected: number[];
   /** objets déjà trouvés (poissons, champignons, plats…) */
@@ -120,6 +122,7 @@ export function newProfile(
     avatar,
     money: 0,
     inventory: [],
+    storage: [],
     collected: [],
     collection: [],
     questsDone: [],
@@ -274,6 +277,7 @@ interface Row {
   avatar: number;
   money: number;
   inventory: string;
+  storage: string | null;
   collected: string;
   collection: string;
   quests: string;
@@ -376,6 +380,8 @@ export class SqliteStore implements ProfileStore {
       this.db.exec('ALTER TABLE profiles ADD COLUMN pets TEXT');
     if (!columns.some((c) => c.name === 'car'))
       this.db.exec('ALTER TABLE profiles ADD COLUMN car TEXT');
+    if (!columns.some((c) => c.name === 'storage'))
+      this.db.exec('ALTER TABLE profiles ADD COLUMN storage TEXT');
   }
 
   findByToken(tokenHash: string) {
@@ -390,6 +396,7 @@ export class SqliteStore implements ProfileStore {
       avatar: row.avatar,
       money: row.money,
       inventory: parse<ItemStack[]>(row.inventory, []),
+      storage: row.storage ? parse<ItemStack[]>(row.storage, []) : [],
       collected: parse<number[]>(row.collected, []),
       collection: parse<string[]>(row.collection, []),
       questsDone: parse<string[]>(row.quests, []),
@@ -418,8 +425,8 @@ export class SqliteStore implements ProfileStore {
     try {
       this.db
         .prepare(
-          `INSERT INTO profiles (token_hash, name, name_key, avatar, money, inventory, collected, collection, quests, progress, pets, car, claims, earned, x, y, z, yaw, created_at, last_seen)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO profiles (token_hash, name, name_key, avatar, money, inventory, storage, collected, collection, quests, progress, pets, car, claims, earned, x, y, z, yaw, created_at, last_seen)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           p.tokenHash,
@@ -428,6 +435,7 @@ export class SqliteStore implements ProfileStore {
           p.avatar,
           p.money,
           JSON.stringify(p.inventory),
+          JSON.stringify(p.storage),
           JSON.stringify(p.collected),
           JSON.stringify(p.collection),
           JSON.stringify(p.questsDone),
@@ -453,7 +461,7 @@ export class SqliteStore implements ProfileStore {
   save(p: Profile) {
     this.db
       .prepare(
-        `UPDATE profiles SET name = ?, name_key = ?, avatar = ?, money = ?, inventory = ?, collected = ?, collection = ?, quests = ?, progress = ?, pets = ?, car = ?, claims = ?, earned = ?,
+        `UPDATE profiles SET name = ?, name_key = ?, avatar = ?, money = ?, inventory = ?, storage = ?, collected = ?, collection = ?, quests = ?, progress = ?, pets = ?, car = ?, claims = ?, earned = ?,
            x = ?, y = ?, z = ?, yaw = ?, last_seen = ? WHERE token_hash = ?`,
       )
       .run(
@@ -462,6 +470,7 @@ export class SqliteStore implements ProfileStore {
         p.avatar,
         p.money,
         JSON.stringify(p.inventory),
+        JSON.stringify(p.storage),
         JSON.stringify(p.collected),
         JSON.stringify(p.collection),
         JSON.stringify(p.questsDone),

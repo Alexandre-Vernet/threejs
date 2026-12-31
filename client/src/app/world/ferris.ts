@@ -114,7 +114,8 @@ export function buildFerris(ctx: Ctx) {
       ctx.game.visit('ferris', '🎡', 'La grande roue');
     },
   });
-  ctx.npcSpawns.push({ pos: new T.Vector3(x + 8, 0, z + 11), yaw: Math.PI, name: 'Fernand', role: 'Forain', lines: ['Un tour de grande roue ? C\'est offert aujourd\'hui, c\'est le lendemain de Noël !', 'Du sommet, on voit le circuit, le moulin et même la montagne enneigée.'], anim: 'emote-yes', radius: 5 });
+  // devant le guichet, tourné vers les visiteurs (qui arrivent de l'avenue, côté +z), et non vers le mur du guichet
+  ctx.npcSpawns.push({ pos: new T.Vector3(x + 8, 0, z + 11), yaw: 0, name: 'Fernand', role: 'Forain', lines: ['Un tour de grande roue ? C\'est offert aujourd\'hui, c\'est le lendemain de Noël !', 'Du sommet, on voit le circuit, le moulin et même la montagne enneigée.'], anim: 'emote-yes', radius: 5 });
   ctx.noTree.push({ minX: x - 16, maxX: x + 16, minZ: z - 8, maxZ: z + 16 });
   POIS.push({ x, z, icon: '🎡', name: 'Grande roue' });
   ctx.landmarks.set('ferris', { x, z });

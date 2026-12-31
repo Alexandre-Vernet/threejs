@@ -6,6 +6,8 @@ import {
   PLOT_COUNT,
   STARTER_FURNITURE,
   addToInventory,
+  addToStorage,
+  takeFromStorage,
   checkPlacement,
   homeKind,
   furnitureDef,
@@ -170,7 +172,10 @@ export class Housing {
    * Déménagement : quitte la maison actuelle (meubles rendus dans les poches) et prend celle-ci, en une seule
    * opération. Rien ne change si la nouvelle maison n'est pas libre ou si les meubles ne tiennent pas dans les poches.
    */
-  move(p: Profile, plot: number): HomeResult<{ home: HomeRecord; old: HomeRecord }> {
+  move(
+    p: Profile,
+    plot: number,
+  ): HomeResult<{ home: HomeRecord; old: HomeRecord; stored: number }> {
     if (!Number.isInteger(plot) || plot < 0 || plot >= PLOT_COUNT) return fail('unknown');
     const current = this.byOwner(p.tokenHash);
     if (!current) return fail('no-home');
@@ -180,24 +185,29 @@ export class Housing {
     if (!left.ok) return left;
     const r = this.claim(p, plot);
     if (!r.ok) return r; // impossible ici : la maison est libre et le kit déjà reçu
-    return { ok: true, home: r.home, old: left.home };
+    return { ok: true, home: r.home, old: left.home, stored: left.stored };
   }
 
-  /** Quitte la maison : tous les meubles reviennent dans les poches (il faut la place nécessaire). */
-  release(p: Profile): HomeResult<{ home: HomeRecord }> {
+  /**
+   * Quitte la maison : les meubles reviennent dans les poches tant qu'il y a de la place, le reste part au
+   * garde-meuble (sans limite). Partir, déménager ou perdre sa maison après une longue absence ne bloque donc jamais.
+   */
+  release(p: Profile): HomeResult<{ home: HomeRecord; stored: number }> {
     const home = this.byOwner(p.tokenHash);
     if (!home) return fail('no-home');
-    let inventory = p.inventory;
+    let stored = 0;
     for (const f of home.furniture) {
-      const next = addToInventory(inventory, f.id, 1);
-      if (!next) return fail('full');
-      inventory = next;
+      const next = addToInventory(p.inventory, f.id, 1);
+      if (next) p.inventory = next;
+      else {
+        p.storage = addToStorage(p.storage ?? [], f.id, 1);
+        stored++;
+      }
     }
-    p.inventory = inventory;
     p.claims[KIT_CLAIM] ??= home.claimedAt; // maisons prises avant l'arrivée de cette marque : le kit a été donné
     this.homes.delete(home.plot);
     this.store.deleteHome(home.plot);
-    return { ok: true, home };
+    return { ok: true, home, stored };
   }
 
   // ---------- décoration ----------
@@ -217,9 +227,14 @@ export class Housing {
     if (home.furniture.length >= kind.maxFurniture) return fail('limit');
     const err = checkPlacement(home.furniture, itemId, x, z, rot, undefined, kind, y);
     if (err) return fail(err);
+    // les poches d'abord, puis le garde-meuble
     const inventory = removeFromInventory(p.inventory, itemId, 1);
-    if (!inventory) return fail('missing');
-    p.inventory = inventory;
+    if (inventory) p.inventory = inventory;
+    else {
+      const storage = takeFromStorage(p.storage ?? [], itemId);
+      if (!storage) return fail('missing');
+      p.storage = storage;
+    }
     home.furniture.push({ uid: home.nextUid++, id: itemId, x, z, rot, ...(y ? { y } : {}) });
     this.store.saveHome(home);
     return { ok: true, home };
@@ -257,9 +272,10 @@ export class Housing {
     if (!home) return fail('no-home');
     const piece = home.furniture.find((f) => f.uid === uid);
     if (!piece) return fail('unknown');
+    // poches pleines : le meuble rangé part au garde-meuble
     const inventory = addToInventory(p.inventory, piece.id, 1);
-    if (!inventory) return fail('full');
-    p.inventory = inventory;
+    if (inventory) p.inventory = inventory;
+    else p.storage = addToStorage(p.storage ?? [], piece.id, 1);
     home.furniture = home.furniture.filter((f) => f.uid !== uid);
     this.store.saveHome(home);
     return { ok: true, home };

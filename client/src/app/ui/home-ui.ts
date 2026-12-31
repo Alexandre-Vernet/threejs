@@ -201,11 +201,11 @@ export class HomeUi {
     this.decor.append(h('div', 'rv-decor-title', `🛋️ Décoration (${state.count}/${state.max})`));
     const touch = document.body.classList.contains('touch');
     this.decor.append(h('div', 'rv-decor-hint', state.holding
-      ? touch ? `✋ ${state.holding} en main : visez sa nouvelle place puis 🛋️ Poser · ☰ : tourner · « Déplacer » : annuler` : `✋ ${state.holding} en main : cliquez pour le reposer · R : tourner · clic droit : annuler`
-      : state.move ? touch ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le saisir.' : 'Visez un meuble et cliquez pour le saisir (ou clic droit sur n’importe quel meuble).'
+      ? touch ? `✋ ${state.holding} en main : visez sa nouvelle place puis 🛋️ Poser · ☰ : tourner · « Déplacer » : annuler` : `✋ ${state.holding} en main : cliquez pour le reposer · R : tourner · Échap ou clic droit : annuler`
+      : state.move ? touch ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le saisir.' : 'Cliquez sur un meuble pour le saisir (ou clic droit sur n’importe quel meuble) · Échap : annuler'
       : touch
         ? state.pickup ? 'Visez un meuble (centre de l’écran) puis 🛋️ pour le ranger.' : 'Visez le sol puis 🛋️ Poser · ☰ : tourner'
-        : state.pickup ? 'Visez un meuble et cliquez pour le ranger.' : 'Cliquez pour poser · R : tourner · ←/→ ou molette : objet · ↑/↓ : rayon · clic droit : déplacer un meuble'));
+        : state.pickup ? 'Cliquez sur un meuble pour le ranger · Échap : annuler' : 'Pointez et cliquez pour poser · R : tourner · molette ou ←/→ : objet · ↑/↓ : rayon · clic droit : déplacer un meuble · clic droit maintenu : tourner la vue'));
     if (state.tip && !state.pickup) this.decor.append(h('div', 'rv-decor-tip', state.tip));
     if (!state.items.length) this.decor.append(h('div', 'rv-decor-hint', 'Aucun meuble en poche : achetez-en chez l’antiquaire, la quincaillerie, le fleuriste, la librairie, le magasin de jouets ou l’animalerie.'));
     // rayons : on ne montre qu'une famille à la fois quand les poches se remplissent
@@ -237,7 +237,7 @@ export class HomeUi {
     const pick = h('button', state.pickup ? 'on rv-decor-pick' : 'rv-decor-pick', '🧺 Ranger un meuble');
     pick.type = 'button';
     pick.onclick = handlers.pickup;
-    const done = h('button', 'rv-decor-done', 'Terminer (F)');
+    const done = h('button', 'rv-decor-done', touch ? 'Terminer' : 'Terminer (F ou Échap)');
     done.type = 'button';
     done.onclick = handlers.done;
     list.append(move, pick, done);

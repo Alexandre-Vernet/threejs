@@ -117,8 +117,12 @@ export const EXTRA_BUILDERS: Record<string, Builder> = {
     bx(g, w - 0.1, 0.4, 1.0, c, 0, 0.3, back);
     bx(g, 1.0, 0.4, d - 1.05, c, w / 2 - 0.55, 0.3, -d / 2 + 1 + (d - 1.05) / 2);
     bx(g, w - 0.1, 0.55, 0.22, c, 0, 0.75, -d / 2 + 0.16);
-    bx(g, 0.22, 0.55, d - 0.9, c, w / 2 - 0.16, 0.75, -d / 2 + 0.16 + (d - 0.9) / 2 - 0.05);
-    bx(g, 0.22, 0.5, 1.0, dark, -w / 2 + 0.16, 0.5, back);
+    // dossier de côté : commence là où finit celui du fond (deux boîtes qui se chevauchent auraient des faces
+    // confondues, qui clignotent)
+    const sideZ0 = -d / 2 + 0.27, sideZ1 = d / 2 - 0.84;
+    bx(g, 0.22, 0.55, sideZ1 - sideZ0, c, w / 2 - 0.16, 0.75, (sideZ0 + sideZ1) / 2);
+    // accoudoir : un peu plus large que l'assise, pour ne partager aucune face avec elle
+    bx(g, 0.24, 0.5, 1.04, dark, -w / 2 + 0.14, 0.5, back);
     bx(g, w - 1.7, 0.14, 0.8, light, -0.35, 0.57, back + 0.05);
     bx(g, 0.78, 0.14, d - 1.4, light, w / 2 - 0.55, 0.57, 0.2 + 0.1);
     for (const x of [-w / 2 + 0.3, w / 2 - 0.4]) bx(g, 0.3, 0.3, 0.1, lighter(c, 0.4), x, 0.78, back + 0.25).rotation.z = 0.25;

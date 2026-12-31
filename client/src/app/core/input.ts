@@ -87,6 +87,17 @@ export class Input {
   touchMode = false;
   /** les flèches ne déplacent plus le joueur (un menu les utilise : décoration de la maison) */
   arrowsFree = false;
+  /**
+   * Curseur libre (décoration de la maison) : la souris n'est pas verrouillée, un clic sur le jeu compte sans la
+   * reprendre, le curseur vise (`cursor`) et le clic droit maintenu fait tourner la vue (`dragLook`). Un clic droit
+   * bref reste un clic droit (saisir un meuble).
+   */
+  freeCursor = false;
+  /** position du curseur sur le jeu, en coordonnées normalisées (-1…1, y vers le haut) */
+  readonly cursor = { x: 0, y: 0, inside: false };
+  /** clic droit maintenu et déplacé : la vue tourne */
+  dragLook = false;
+  private rightPress?: { x: number; y: number };
   /** joystick analogique : x = droite, y = avant (-1…1) ; 0 au repos */
   axisX = 0;
   axisY = 0;
@@ -123,16 +134,48 @@ export class Input {
       else this.held.clear();
     });
     this.on(document, 'mousemove', (e) => {
-      if (!this.locked || this.touchMode) return;
       const ev = e as MouseEvent;
+      if (this.freeCursor && !this.locked && !this.touchMode) {
+        const r = this.canvas.getBoundingClientRect();
+        this.cursor.x = ((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
+        this.cursor.y = -(((ev.clientY - r.top) / Math.max(1, r.height)) * 2 - 1);
+        this.cursor.inside = Math.abs(this.cursor.x) <= 1 && Math.abs(this.cursor.y) <= 1 && ev.target === this.canvas;
+        const p = this.rightPress;
+        if (p && (this.dragLook || Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > 6)) {
+          this.dragLook = true;
+          if (Math.abs(ev.movementX) < MAX_MOUSE_STEP && Math.abs(ev.movementY) < MAX_MOUSE_STEP) {
+            this.mouseDX += ev.movementX;
+            this.mouseDY += ev.movementY;
+          }
+        }
+        return;
+      }
+      if (!this.locked || this.touchMode) return;
       // filtre des sauts parasites : à la prise de la souris, et tout déplacement invraisemblable en un événement
       if (performance.now() - this.lockedAt < LOCK_SETTLE_MS) return;
       if (Math.abs(ev.movementX) > MAX_MOUSE_STEP || Math.abs(ev.movementY) > MAX_MOUSE_STEP) return;
       this.mouseDX += ev.movementX;
       this.mouseDY += ev.movementY;
     });
+    this.on(canvas, 'contextmenu', (e) => {
+      if (this.freeCursor) e.preventDefault();
+    });
+    this.on(window, 'mouseup', (e) => {
+      const ev = e as MouseEvent;
+      if (ev.button !== 2 || !this.rightPress) return;
+      // clic droit bref (sans glisser) : c'est un vrai clic droit
+      if (!this.dragLook) this.rightDownThisFrame = true;
+      this.rightPress = undefined;
+      this.dragLook = false;
+    });
     this.on(canvas, 'mousedown', (e) => {
       if (this.touchMode && performance.now() - this.lastTouch < 1000) return;
+      if (this.freeCursor && !this.locked) {
+        const ev = e as MouseEvent;
+        if (ev.button === 2) this.rightPress = { x: ev.clientX, y: ev.clientY };
+        else if (ev.button === 0) this.mouseDownThisFrame = true;
+        return;
+      }
       if (!this.locked) return void lockPointer(canvas);
       // le clic droit sert à saisir un meuble en décoration ; il ne compte pas comme un clic d'action
       if ((e as MouseEvent).button === 2) this.rightDownThisFrame = true;
@@ -195,6 +238,14 @@ export class Input {
   /** Vrai une seule fois par appui. */
   pressed(a: Action) {
     return this.pressedThisFrame.has(a);
+  }
+
+  /** Passe en curseur libre (décoration) ou en revient. */
+  setFreeCursor(on: boolean) {
+    this.freeCursor = on;
+    this.dragLook = false;
+    this.rightPress = undefined;
+    this.cursor.inside = false;
   }
 
   /** Clic gauche (verrouillé) depuis la dernière frame. */

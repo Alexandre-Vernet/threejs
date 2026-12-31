@@ -74,14 +74,16 @@ export default async function (browser, t) {
     'mode décoration',
     await waitFor(a, () => window.__village.multiplayer.homes.decorating, null, 8000),
   );
-  // la souris est prise dès la connexion : on ne clique (pour la reprendre) que si elle est libre, sinon le clic poserait un meuble
-  if (!(await a.evaluate(() => document.pointerLockElement === document.getElementById('app'))))
-    await a.mouse.click(940, 560);
-  await waitFor(
-    a,
-    () => document.pointerLockElement === document.getElementById('app'),
-    null,
-    8000,
+  // pendant la décoration, la souris reste libre : on vise avec le curseur, sans « Cliquez pour jouer »
+  const free = await a.evaluate(() => ({
+    locked: document.pointerLockElement === document.getElementById('app'),
+    free: window.__village.input.freeCursor,
+    start: !document.getElementById('start').classList.contains('hidden'),
+  }));
+  t.check(
+    'décoration : curseur libre, pas de pancarte',
+    !free.locked && free.free && !free.start,
+    JSON.stringify(free),
   );
 
   // ---------- molette : on fait défiler les meubles à poser ----------
@@ -192,6 +194,13 @@ export default async function (browser, t) {
     d: h.kits.get(h.currentPlot).d,
   }));
   await a.evaluate(([x, z]) => window.__village.teleport(x, z, 0, -40), [room.ox + 2, room.oz + 2]);
+  // le curseur au milieu du jeu : c'est lui qui vise (plus le centre de l'écran)
+  const mid = await a.evaluate(() => {
+    const r = document.getElementById('app').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await a.mouse.move(mid.x - 5, mid.y - 5);
+  await a.mouse.move(mid.x, mid.y);
   const ghost = await (async () => {
     for (let i = 0; i < 12; i++) {
       await sleep(1500);
@@ -211,11 +220,7 @@ export default async function (browser, t) {
     const fp = await homes(a, (h) => ({ w: 2, d: 1, rot: h.rot }));
     const expectX = Math.round(ghost.x - room.ox + room.w / 2 - (fp.rot % 2 ? fp.d : fp.w) / 2);
     const expectZ = Math.round(ghost.z - room.oz + room.d / 2 - (fp.rot % 2 ? fp.w : fp.d) / 2);
-    await a.evaluate(() =>
-      document
-        .getElementById('app')
-        .dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true })),
-    );
+    await a.mouse.click(mid.x, mid.y);
     t.check(
       'un clic repose la table à la nouvelle place',
       await waitFor(
@@ -245,18 +250,105 @@ export default async function (browser, t) {
     (await homes(a, (h) => h.views.get(h.currentPlot).furniture.length)) === 1,
   );
 
-  // clic droit sans rien viser : sans effet ; avec un meuble en main : il est abandonné
-  await homes(a, (h, uid) => h.grab(h.views.get(h.currentPlot), uid), table.uid);
-  await a.evaluate(() =>
-    document
-      .getElementById('app')
-      .dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true })),
+  t.check(
+    'le clic ne reprend pas la souris (on reste en curseur libre)',
+    await a.evaluate(() => document.pointerLockElement !== document.getElementById('app')),
   );
+
+  // le pointeur ailleurs sur l'écran : le fantôme le suit
+  const ghostAt = () => homes(a, (h) => [h.ghost.position.x, h.ghost.position.z]);
+  await homes(a, (h, uid) => h.grab(h.views.get(h.currentPlot), uid), table.uid);
+  await sleep(2500);
+  const g1 = await ghostAt();
+  // un point du jeu dégagé (pas sous un panneau de l'interface)
+  const spot = await a.evaluate(
+    ([x, y]) => {
+      const app = document.getElementById('app');
+      for (const [dx, dy] of [
+        [-160, 40],
+        [160, 40],
+        [-120, -60],
+        [120, -60],
+        [-200, 0],
+        [0, 80],
+      ])
+        if (document.elementFromPoint(x + dx, y + dy) === app) return { x: x + dx, y: y + dy };
+      return { x, y };
+    },
+    [mid.x, mid.y],
+  );
+  await a.mouse.move(spot.x, spot.y);
+  await sleep(3000);
+  const g2 = await ghostAt();
+  t.check(
+    'le fantôme suit le curseur',
+    Math.hypot(g2[0] - g1[0], g2[1] - g1[1]) > 0.8,
+    JSON.stringify([g1, g2]),
+  );
+
+  // clic droit maintenu et glissé : la vue tourne, le meuble reste en main
+  const yaw0 = await a.evaluate(() => window.__village.player.yaw);
+  await a.mouse.down({ button: 'right' });
+  for (let i = 1; i <= 6; i++) {
+    await a.mouse.move(spot.x + (spot.x < mid.x ? i : -i) * 25, spot.y);
+    await sleep(300);
+  }
+  await sleep(1500);
+  await a.mouse.up({ button: 'right' });
+  await sleep(800);
+  const yaw1 = await a.evaluate(() => window.__village.player.yaw);
+  t.check(
+    'clic droit glissé : la vue tourne',
+    Math.abs(yaw1 - yaw0) > 0.05,
+    `${yaw0.toFixed(2)} → ${yaw1.toFixed(2)}`,
+  );
+  t.check('…sans lâcher le meuble en main', await homes(a, (h) => !!h.holding));
+
+  // Échap : lâche le meuble en main ; encore Échap : fin de la décoration (jamais le menu pause)
+  await a.keyboard.press('Escape');
+  t.check(
+    'Échap : abandonne le meuble en main',
+    await waitFor(a, () => !window.__village.multiplayer.homes.holding, null, 8000),
+  );
+  t.check(
+    '…toujours en décoration, sans menu pause',
+    await a.evaluate(
+      () => window.__village.multiplayer.homes.decorating && !window.__village.pause.isOpen,
+    ),
+  );
+  // clic droit bref avec un meuble en main : il est abandonné aussi
+  await homes(a, (h, uid) => h.grab(h.views.get(h.currentPlot), uid), table.uid);
+  await a.mouse.click(spot.x, spot.y, { button: 'right' });
   t.check(
     'clic droit : abandonne le meuble en main',
     await waitFor(a, () => !window.__village.multiplayer.homes.holding, null, 8000),
   );
-  await a.keyboard.press('KeyF');
+  await a.keyboard.press('Escape');
+  t.check(
+    'Échap : sort d’abord du mode « Déplacer »',
+    await waitFor(
+      a,
+      () =>
+        !window.__village.multiplayer.homes.moveMode &&
+        window.__village.multiplayer.homes.decorating,
+      null,
+      8000,
+    ),
+  );
+  await a.keyboard.press('Escape');
+  t.check(
+    'Échap : fin de la décoration, sans ouvrir le menu pause',
+    await waitFor(
+      a,
+      () => !window.__village.multiplayer.homes.decorating && !window.__village.pause.isOpen,
+      null,
+      8000,
+    ),
+  );
+  t.check(
+    '…et le curseur libre est rendu',
+    await a.evaluate(() => !window.__village.input.freeCursor),
+  );
   await a.close();
 
   // ---------- téléphone ----------

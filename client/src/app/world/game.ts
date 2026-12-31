@@ -28,7 +28,10 @@ export function buildGame(ctx: Ctx) {
   const bonusCoins = 5;
   g.coinsTotal = coins.length + bonusCoins;
   let found = 0;
-  const refresh = () => ctx.hud.setCoins(g.coins, found, g.coinsTotal);
+  const refresh = () => {
+    g.coinsFound = found;
+    ctx.hud.setCoins(g.coins, found, g.coinsTotal);
+  };
 
   // en ligne, le serveur ne mémorise que les pièces dorées du village : seules elles comptent dans « trouvées »
   let serverCounts = false;

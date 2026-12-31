@@ -456,6 +456,27 @@ export function removeFromInventory(
   return next.filter((s) => s.qty > 0);
 }
 
+/**
+ * Garde-meuble : les meubles qui ne tiennent pas dans les poches (déménagement, maison libérée après une longue
+ * absence, meuble rangé poches pleines). Sans limite de place : une pile par article.
+ */
+export function addToStorage(storage: readonly ItemStack[], id: string, qty = 1): ItemStack[] {
+  const next = storage.map((s) => ({ ...s }));
+  const stack = next.find((s) => s.id === id);
+  if (stack) stack.qty += qty;
+  else next.push({ id, qty });
+  return next;
+}
+
+/** Retire un exemplaire du garde-meuble ; `null` s'il n'y en a pas. */
+export function takeFromStorage(storage: readonly ItemStack[], id: string): ItemStack[] | null {
+  const stack = storage.find((s) => s.id === id);
+  if (!stack) return null;
+  return storage
+    .map((s) => (s === stack ? { ...s, qty: s.qty - 1 } : { ...s }))
+    .filter((s) => s.qty > 0);
+}
+
 // ---------- marché ----------
 
 /** Jour (UTC) : le cours des objets change chaque jour. */
@@ -481,6 +502,19 @@ export function sellPrice(id: string, day: number): number {
   const d = ITEMS[id];
   if (!d?.sell) return 0;
   return Math.max(1, Math.round(d.sell * marketFactor(d.category, day)));
+}
+
+/**
+ * Prix de revente d'un objet depuis les poches (« Vendre ») : 100 % de son prix d'achat ; un outil usé vaut au prorata
+ * de ce qu'il lui reste (`dur`) ; un objet qui ne s'achète pas (poisson, insecte…) vaut son cours du jour.
+ */
+export function resalePrice(id: string, day: number, dur?: number): number {
+  const d = ITEMS[id];
+  if (!d) return 0;
+  if (d.price === undefined) return sellPrice(id, day);
+  if (d.durability && dur !== undefined)
+    return Math.round((d.price * Math.max(0, Math.min(dur, d.durability))) / d.durability);
+  return d.price;
 }
 
 /** Total obtenu en vendant tout ce qu'accepte un commerce, et les piles concernées. */
@@ -517,7 +551,7 @@ export interface EarnRule {
 
 /** Règles par type de source (début de l'identifiant, avant « : »). */
 export const EARN_RULES: Readonly<Record<string, EarnRule>> = {
-  event: { cooldown: 0, max: 5 },
+  event: { cooldown: 0, max: 6 },
   race: { cooldown: 45, max: 12 },
   npc: { cooldown: 24 * 3600, max: 1 },
   wish: { cooldown: 0, max: 2 },
@@ -527,6 +561,9 @@ export const EARN_RULES: Readonly<Record<string, EarnRule>> = {
 
 /** Total maximal de pièces gagnables par réclamation (toutes sources) sur une heure glissante. */
 export const EARN_CAP_PER_HOUR = 120;
+
+/** Pièces d'un nouveau profil : de quoi meubler un peu sa maison dès l'arrivée (un canapé, une table, une lampe…). */
+export const STARTING_MONEY = 25;
 
 export function earnRule(source: string): EarnRule | undefined {
   return EARN_RULES[source.split(':')[0] ?? ''];
